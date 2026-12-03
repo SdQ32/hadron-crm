@@ -1,5 +1,12 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.1.5a] - 2026-12-03
+### Corregido y Mejorado
+- **Corrección de compilación Rust (`parser_media.rs`):** resuelto error de tipo (`E0308`) en `existing_hashes.insert(h.to_string())` para compilar limpiamente en Windows 11, macOS Universal y Android.
+- **Notas automáticas desde `CHANGELOG.md` en GitHub Releases:** cada Release ahora extrae y publica automáticamente los cambios de la versión correspondiente desde `CHANGELOG.md`.
+- **Soporte de Releases Estables vs. Pre-releases / Nightly:** los tags con `-nightly`, `-beta`, `-alpha` o `-rc` se marcan automáticamente como *Pre-release* en GitHub; los tags estables (`v1.1.5a`, `v1.1.6`) se publican como *Latest*.
+- **Verificación rápida `cargo check` (`.github/workflows/check-rust.yml`):** valida la compilación Rust en ~1–2 minutos al hacer Push a `main`.
+
 ## [1.1.5] - 2026-12-03
 ### Corregido y Mejorado (Sprint M — Excel Ejecutivo HADRON, Publicación y Alertas con Sonido)
 - **Exportador Excel Ejecutivo estilo HADRON (`exports.rs`):** retomada la estética Cupertino Ejecutiva (paleta `#1C1C1E` / `#F2F2F7` / `#F9F9FB` / `#E8F8EE` / `#0A84FF`, tipografía `Segoe UI`, bordes, filas cebra, anchos automáticos, encabezados inmovilizados, autofiltros y gráficos nativos) volcando toda la información disponible en los 7 tipos de exportación:

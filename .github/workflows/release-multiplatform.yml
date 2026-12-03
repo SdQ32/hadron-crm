@@ -203,6 +203,9 @@ jobs:
     needs: [build-windows, build-macos, build-android]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repositorio (para leer CHANGELOG.md)
+        uses: actions/checkout@v6
+
       - name: Descargar artefactos compilados
         uses: actions/download-artifact@v8
         with:
@@ -214,13 +217,53 @@ jobs:
           find release-artifacts -type f \( -name "*.exe" -o -name "*.dmg" -o -name "*.apk" \) -exec cp {} release-files/ \;
           ls -lh release-files/
 
+      - name: Extraer notas desde CHANGELOG.md
+        run: |
+          python3 - << 'PYEOF'
+          import os, re
+          from pathlib import Path
+
+          tag = os.environ.get("GITHUB_REF_NAME", "").strip()
+          ver = tag.lstrip("vV")
+          base_ver = re.sub(r"[a-zA-Z]+.*$", "", ver).rstrip(".-")
+          cl_path = Path("CHANGELOG.md")
+          notes = f"Release multiplataforma de HADRON CRM ({tag}) para Windows 11, macOS Universal y Android."
+
+          if cl_path.exists():
+              text = cl_path.read_text(encoding="utf-8", errors="replace")
+              sections = re.split(r"(?m)^##\s+", text)
+              matched = None
+              for cand in [ver, base_ver]:
+                  if not cand:
+                      continue
+                  for sec in sections[1:]:
+                      first_line = sec.splitlines()[0] if sec.splitlines() else ""
+                      if f"[{cand}]" in first_line or first_line.strip().startswith(cand):
+                          matched = "## " + sec.strip()
+                          break
+                  if matched:
+                      break
+              if not matched and len(sections) > 1:
+                  matched = "## " + sections[1].strip()
+              if matched:
+                  notes = matched + "\n\n---\n**Archivos incluidos:** instalador Windows 11 (`setup.exe`), portable (`hadron.exe`), macOS Universal (`.dmg`) y Android firmado (`.apk`)."
+
+          Path("release_notes.md").write_text(notes, encoding="utf-8")
+          print(notes)
+          PYEOF
+
       - name: Crear GitHub Release pública
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${GITHUB_REF_NAME}"
+          if echo "$TAG" | grep -Eqi '(nightly|beta|alpha|rc|dev)'; then
+            REL_FLAG="--prerelease"
+          else
+            REL_FLAG="--latest"
+          fi
           gh release create "$TAG" release-files/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "HADRON $TAG" \
-            --notes "Release multiplataforma de HADRON CRM ($TAG) para Windows 11 (instalador NSIS y portable), macOS Universal (.dmg) y Android (.apk firmado)." \
-            --latest
+            --notes-file release_notes.md \
+            $REL_FLAG

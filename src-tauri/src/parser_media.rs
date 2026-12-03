@@ -1224,7 +1224,7 @@ fn persist_property_photos(
     for ph in &existing_arr {
         if let Some(h) = ph.get("hash").and_then(|v| v.as_str()) {
             if !h.is_empty() {
-                existing_hashes.insert(h);
+                existing_hashes.insert(h.to_string());
             }
         }
     }
@@ -1249,7 +1249,7 @@ fn persist_property_photos(
                 mobj.insert("webUrl".into(), json!(format!("/media/{folder}/fotos/{name}")));
             }
             if !h.is_empty() {
-                existing_hashes.insert(h.to_string());
+                existing_hashes.insert(h);
             }
             existing_arr.push(m);
         }
