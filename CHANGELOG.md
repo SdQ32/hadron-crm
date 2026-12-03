@@ -1,5 +1,11 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.1.4] - 2026-12-03
+### Corregido y Mejorado (Sprint L — Android UX/UI y Calendario Responsive)
+- **Ficha editable en Android:** corregida la delegación de toque en Cartera Local (fase *capture* + llamada directa a `openPropertyDetail()`), abriendo siempre la ficha editable completa al tocar cualquier propiedad.
+- **Arreglo de superposición (`z-index`) en Tareas y Proyecto de Negocios:** todos los modales del sistema (`newTaskModal`, `goalsModal`, `deleteRecurrenceModal`, `optionsModal`, `newPropModal`, etc.) ahora renderizan por encima del panel móvil de Tareas, Proyecto de Negocios, Ficha e Inspector con padding de área segura.
+- **Calendario mensual separado por semanas y escalable:** el calendario ahora agrupa los días en bloques visuales por semana (*Semana 1..5/6*) con contador de actividad semanal, grilla fluida `repeat(7, minmax(0, 1fr))` sin scroll horizontal e indicadores compactos en móvil que escalan a cualquier viewport (Android, tablet y Desktop).
+
 ## [1.1.3] - 2026-12-03
 ### Corregido y Mejorado (Sprint K)
 - **Motor de ingesta real en Rust (`parser_media.rs`, paridad `v0.6.8`):** extracción completa de metadatos en fichas HTML y PDF (código real, dirección, ubicación, tipología, operación, precios USD/ARS, expensas, superficies, características, servicios, URL, agente y descripción), filtrado de HTML auxiliares dentro de `_files/` (corrige la creación de propiedades fantasma/duplicadas), fusión inteligente por código real y rescate de fotos filtrando logos, QR, tiles de mapas y placas institucionales.

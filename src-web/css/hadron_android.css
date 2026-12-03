@@ -50,7 +50,7 @@ body.hadron-mobile #mobileDrawerBackdrop.open {
   inset: 0;
   background: rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(4px);
-  z-index: 9990;
+  z-index: 45;
 }
 
 body.hadron-mobile #mobileDrawerPanel.open {
@@ -66,7 +66,7 @@ body.hadron-mobile #mobileDrawerPanel.open {
   border-top-left-radius: 24px;
   border-bottom-left-radius: 24px;
   padding: 20px 16px;
-  z-index: 9995;
+  z-index: 46;
   box-shadow: -12px 0 40px rgba(0, 0, 0, 0.45);
   gap: 8px;
 }
@@ -144,7 +144,7 @@ body.hadron-mobile.mobile-prop-detail-open .hadron-prop-inspector {
   display: block !important;
   position: fixed !important;
   inset: 0 !important;
-  z-index: 9980 !important;
+  z-index: 40 !important;
   border-radius: 0 !important;
   overflow-y: auto !important;
   background: var(--bg-base) !important;
@@ -228,7 +228,7 @@ body.hadron-mobile #mobileTasksFabBtn {
   color: #ffffff;
   border: none;
   box-shadow: 0 10px 28px rgba(10, 132, 255, 0.45);
-  z-index: 9970;
+  z-index: 35;
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
@@ -242,7 +242,7 @@ body.hadron-mobile.mobile-tasks-sheet-open #rightRailColumn {
   width: 100vw !important;
   height: 100dvh !important;
   max-height: 100dvh !important;
-  z-index: 9985 !important;
+  z-index: 42 !important;
   background: var(--bg-base) !important;
   padding: 0 12px 14px 12px !important;
   gap: 10px !important;
@@ -354,4 +354,99 @@ body.hadron-mobile #sectionCrm textarea,
 body.hadron-mobile #sectionCrm button {
   max-width: 100% !important;
   min-width: 0 !important;
+}
+
+/* === FIXES v1.1.4 (SPRINT L: Z-INDEX MODALES + CALENDARIO SEMANAL ESCALABLE) === */
+/* Todos los modales y overlays del sistema SIEMPRE por encima de Tareas, Proyecto, Inspector y Drawer */
+#goalsModal,
+#newTaskModal,
+#deleteRecurrenceModal,
+#inquiryDetailModal,
+#clientEditModal,
+#restoreReportModal,
+#speechEditorModal,
+#optionsModal,
+#newPropModal,
+#excelDoneModal {
+  z-index: 10050 !important;
+}
+#loadingOverlay {
+  z-index: 10080 !important;
+}
+#toastContainer {
+  z-index: 10090 !important;
+}
+
+body.hadron-mobile #goalsModal,
+body.hadron-mobile #newTaskModal,
+body.hadron-mobile #deleteRecurrenceModal,
+body.hadron-mobile #inquiryDetailModal,
+body.hadron-mobile #clientEditModal,
+body.hadron-mobile #restoreReportModal,
+body.hadron-mobile #speechEditorModal,
+body.hadron-mobile #optionsModal,
+body.hadron-mobile #newPropModal,
+body.hadron-mobile #excelDoneModal {
+  padding-top: max(env(safe-area-inset-top, 0px), 34px) !important;
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 20px) !important;
+}
+
+/* Calendario mensual separado por semanas — escalable a todos los viewports (Android, Tablet, Desktop) */
+#calendarGridBody.hadron-cal-weeks-container {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  width: 100% !important;
+}
+.hadron-cal-week-block {
+  border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.08));
+  border-radius: 12px;
+  padding: 6px;
+  background: var(--bg-surface, rgba(255, 255, 255, 0.02));
+}
+.hadron-cal-week-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #8e8e93;
+  padding: 0 4px 5px 4px;
+}
+.hadron-cal-week-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+}
+.hadron-cal-day-cell {
+  min-width: 0;
+  min-height: 76px;
+  overflow: hidden;
+}
+body.hadron-mobile .hadron-cal-week-block {
+  padding: 5px 4px !important;
+  border-radius: 10px !important;
+}
+body.hadron-mobile .hadron-cal-week-row {
+  gap: 3px !important;
+}
+body.hadron-mobile .hadron-cal-day-cell {
+  min-height: 50px !important;
+  padding: 4px 3px !important;
+  border-radius: 8px !important;
+}
+body.hadron-mobile .hadron-cal-day-cell .hadron-cal-desktop-tasks {
+  display: none !important;
+}
+body.hadron-mobile .hadron-cal-day-cell .hadron-cal-mobile-dots {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 3px;
+}
+.hadron-cal-mobile-dots {
+  display: none;
 }

@@ -488,7 +488,12 @@
       });
 
       const cells = [];
-      for (let i = 0; i < startOffset; i++) cells.push('<div class="min-h-[88px] rounded-xl bg-black/20 border border-white/5"></div>');
+      for (let i = 0; i < startOffset; i++) {
+        cells.push({ html: '<div class="hadron-cal-day-cell rounded-xl bg-black/15 border border-white/5"></div>', count: 0 });
+      }
+
+      const prioBadge = (p) => p === 'Alta' ? 'bg-[#ff453a]/25 text-[#ff6961]' : (p === 'Media' ? 'bg-[#ff9f0a]/25 text-[#ff9f0a]' : 'bg-[#30d158]/20 text-[#30d158]');
+      const prioDot = (p) => p === 'Alta' ? '#ff453a' : (p === 'Media' ? '#ff9f0a' : '#30d158');
 
       for (let day = 1; day <= daysInMonth; day++) {
         const iso = `${this.calYear}-${String(this.calMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -499,24 +504,54 @@
         const isToday = iso === today;
         const isSel = iso === this.selectedDayIso;
 
-        const prioBadge = (p) => p === 'Alta' ? 'bg-[#ff453a]/25 text-[#ff6961]' : (p === 'Media' ? 'bg-[#ff9f0a]/25 text-[#ff9f0a]' : 'bg-[#30d158]/20 text-[#30d158]');
-        cells.push(`
-          <button type="button" data-cal-day="${iso}" class="text-left min-h-[88px] p-1.5 rounded-xl border transition-all flex flex-col justify-between ${isSel ? 'bg-[#0a84ff]/20 border-[#0a84ff]' : (isToday ? 'bg-[#2c2c2e] border-[#0a84ff]/60' : 'bg-[#1c1c1e] border-white/10 hover:bg-[#242426]')}">
-            <div class="flex items-center justify-between w-full">
+        const dotsHtml = [
+          ...tasksDay.slice(0, 4).map(t => `<span style="width:6px;height:6px;border-radius:999px;background:${prioDot(t.priority)};display:inline-block;opacity:${t.done ? '0.4' : '1'}"></span>`),
+          ...(inqsDay ? [`<span style="width:6px;height:6px;border-radius:999px;background:#30d158;display:inline-block" title="Consultas"></span>`] : []),
+          ...(agDay ? [`<span style="width:6px;height:6px;border-radius:999px;background:#bf5af2;display:inline-block" title="Agenda Semanal"></span>`] : [])
+        ].join('');
+
+        cells.push({
+          count: evs.length,
+          html: `
+          <button type="button" data-cal-day="${iso}" class="hadron-cal-day-cell text-left p-1.5 rounded-xl border transition-all flex flex-col justify-between ${isSel ? 'bg-[#0a84ff]/20 border-[#0a84ff]' : (isToday ? 'bg-[#2c2c2e] border-[#0a84ff]/60' : 'bg-[#1c1c1e] border-white/10 hover:bg-[#242426]')}">
+            <div class="flex items-center justify-between w-full gap-0.5">
               <span class="text-[11px] font-mono-code font-bold ${isToday ? 'text-[#64d2ff]' : 'text-[#d1d1d6]'}">${day}</span>
-              <div class="flex gap-1">
-                ${inqsDay ? `<span class="text-[9px] px-1 rounded bg-[#30d158]/20 text-[#30d158]" title="Consultas">${inqsDay}C</span>` : ''}
-                ${agDay ? `<span class="text-[9px] px-1 rounded bg-[#bf5af2]/20 text-[#d8b4fe]" title="Acciones Agenda">${agDay}A</span>` : ''}
+              <div class="flex gap-0.5 shrink-0">
+                ${inqsDay ? `<span class="text-[8.5px] px-1 rounded bg-[#30d158]/20 text-[#30d158]" title="Consultas">${inqsDay}C</span>` : ''}
+                ${agDay ? `<span class="text-[8.5px] px-1 rounded bg-[#bf5af2]/20 text-[#d8b4fe]" title="Agenda Semanal">${agDay}A</span>` : ''}
               </div>
             </div>
-            <div class="space-y-0.5 w-full mt-1">
+            <div class="hadron-cal-desktop-tasks space-y-0.5 w-full mt-1">
               ${tasksDay.slice(0, 3).map(t => `<div class="text-[9.5px] px-1 py-0.5 rounded truncate ${prioBadge(t.priority)} ${t.done ? 'line-through opacity-50' : ''}">${esc(t.title)}</div>`).join('')}
               ${tasksDay.length > 3 ? `<div class="text-[9px] text-[#98989d]">+${tasksDay.length - 3} más</div>` : ''}
             </div>
-          </button>`);
+            <div class="hadron-cal-mobile-dots">${dotsHtml}</div>
+          </button>`
+        });
       }
 
-      grid.innerHTML = cells.join('');
+      while (cells.length % 7 !== 0) {
+        cells.push({ html: '<div class="hadron-cal-day-cell rounded-xl bg-black/15 border border-white/5"></div>', count: 0 });
+      }
+
+      const weekBlocks = [];
+      for (let w = 0; w < cells.length; w += 7) {
+        const slice = cells.slice(w, w + 7);
+        const wkNum = (w / 7) + 1;
+        const wkTotal = slice.reduce((acc, c) => acc + c.count, 0);
+        weekBlocks.push(`
+          <div class="hadron-cal-week-block">
+            <div class="hadron-cal-week-label">
+              <span>Semana ${wkNum}</span>
+              ${wkTotal ? `<span class="text-[#64d2ff]">${wkTotal} activ.</span>` : '<span></span>'}
+            </div>
+            <div class="hadron-cal-week-row">${slice.map(c => c.html).join('')}</div>
+          </div>
+        `);
+      }
+
+      grid.classList.add('hadron-cal-weeks-container');
+      grid.innerHTML = weekBlocks.join('');
       grid.querySelectorAll('[data-cal-day]').forEach(b => b.addEventListener('click', () => {
         this.selectedDayIso = (this.selectedDayIso === b.dataset.calDay) ? null : b.dataset.calDay;
         this.renderCalendar();

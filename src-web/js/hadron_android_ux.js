@@ -207,22 +207,17 @@
       });
     }
 
-    // Delegación en Cartera Local: al tocar una propiedad en Android, abrir vista detalle por encima
+    // Delegación en Cartera Local (fase capture para disparar antes del re-render de innerHTML)
     const propList = document.getElementById('propertyList');
     if (propList && !propList.dataset.mobileDetailWired) {
       propList.dataset.mobileDetailWired = '1';
       propList.addEventListener('click', (e) => {
         if (!document.body.classList.contains('hadron-mobile')) return;
-        let node = e.target;
-        while (node && node.parentElement && node.parentElement !== propList) {
-          node = node.parentElement;
+        const cardBtn = e.target && e.target.closest ? e.target.closest('button') : null;
+        if (cardBtn && propList.contains(cardBtn)) {
+          openPropertyDetail();
         }
-        if (node && node.parentElement === propList) {
-          setTimeout(() => {
-            document.body.classList.add('mobile-prop-detail-open');
-          }, 30);
-        }
-      });
+      }, true);
     }
   }
 
@@ -239,5 +234,16 @@
     initAndroidUX();
   }
 
-  window.HadronAndroidUX = { applyMobileClass, isAndroidOrCompact };
+  function openPropertyDetail() {
+    if (!document.body.classList.contains('hadron-mobile')) return;
+    document.body.classList.add('mobile-prop-detail-open');
+    const insp = document.querySelector('.hadron-prop-inspector');
+    if (insp) insp.scrollTop = 0;
+  }
+
+  function closePropertyDetail() {
+    document.body.classList.remove('mobile-prop-detail-open');
+  }
+
+  window.HadronAndroidUX = { applyMobileClass, isAndroidOrCompact, openPropertyDetail, closePropertyDetail };
 })();

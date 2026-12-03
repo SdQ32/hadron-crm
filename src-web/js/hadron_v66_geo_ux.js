@@ -617,6 +617,9 @@
           app.state.selectedId = p.id;
           document.getElementById('deleteConfirmBar')?.classList.add('hidden');
           app.renderAll();
+          if (window.HadronAndroidUX && typeof window.HadronAndroidUX.openPropertyDetail === 'function') {
+            window.HadronAndroidUX.openPropertyDetail();
+          }
         });
         frag.appendChild(b);
       });
