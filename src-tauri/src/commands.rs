@@ -181,24 +181,25 @@ pub fn cmd_open_path(app: tauri::AppHandle, path: String) -> Result<Value, Strin
     Ok(json!({ "status": "ok" }))
 }
 
-#[cfg(desktop)]
 #[tauri::command]
 pub fn cmd_pick_folder(app: tauri::AppHandle) -> Result<Value, String> {
-    let picked = app.dialog().file().blocking_pick_folder();
-    match picked {
-        Some(fp) => {
-            let p = fp.into_path().map_err(|e| e.to_string())?;
-            Ok(json!({ "status": "ok", "path": p.to_string_lossy() }))
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let picked = app.dialog().file().blocking_pick_folder();
+        match picked {
+            Some(fp) => {
+                let p = fp.into_path().map_err(|e| e.to_string())?;
+                Ok(json!({ "status": "ok", "path": p.to_string_lossy() }))
+            }
+            None => Ok(json!({ "status": "cancelled" })),
         }
-        None => Ok(json!({ "status": "cancelled" })),
     }
-}
-
-#[cfg(not(desktop))]
-#[tauri::command]
-pub fn cmd_pick_folder(_app: tauri::AppHandle) -> Result<Value, String> {
-    let st = get_storage()?;
-    Ok(json!({ "status": "ok", "path": st.root.to_string_lossy() }))
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        let st = get_storage()?;
+        Ok(json!({ "status": "ok", "path": st.root.to_string_lossy() }))
+    }
 }
 
 #[tauri::command]
