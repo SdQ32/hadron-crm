@@ -1224,7 +1224,7 @@ fn persist_property_photos(
     for ph in &existing_arr {
         if let Some(h) = ph.get("hash").and_then(|v| v.as_str()) {
             if !h.is_empty() {
-                existing_hashes.insert(h.to_string());
+                existing_hashes.insert(h);
             }
         }
     }
@@ -1234,8 +1234,8 @@ fn persist_property_photos(
         if !included {
             continue;
         }
-        let h = meta.get("hash").and_then(|v| v.as_str()).unwrap_or("");
-        if !h.is_empty() && existing_hashes.contains(h) {
+        let h = meta.get("hash").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if !h.is_empty() && existing_hashes.contains(&h) {
             continue;
         }
         let name = meta
