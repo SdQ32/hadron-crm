@@ -1,0 +1,27 @@
+[package]
+name = "hadron"
+version = "1.0.0"
+description = "HADRON — CRM Inmobiliario Local-First Multiplataforma (Windows, macOS y Android)"
+authors = ["Matías Jesús Ragusa <EXCELLENCE SERVICIOS INMOBILIARIOS CCI MAT1269>"]
+license = "GPL-3.0-only"
+edition = "2021"
+
+[lib]
+name = "hadron_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+zip = "2"
+rust_xlsxwriter = "0.79"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "5"

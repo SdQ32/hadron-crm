@@ -1,0 +1,414 @@
+/**
+ * static/js/hadron_v8_shared_pdf.js
+ * HADRON v0.8.0 — Generador de PDF Compartido multipágina para colegas de Rosario (Ley 13.154 Santa Fe / COCIR):
+ * - Diferenciado del PDF Exposición de Seguimiento (que es interno para el propietario).
+ * - Excluye por completo: código interno (RAGUSA-xxxx / RAIZ-xxxx), propietario, documentación/papeles y seguimiento.
+ * - Página 1: Dirección + Precio destacados, 1 foto principal limpia, ficha técnica veraz y descripción comercial.
+ * - Página 2+: Encabezado compacto repitiendo Dirección + Precio, resumen acotado y collage ordenado de fotos (6 por pág.).
+ * - Pie normativo configurable (por defecto activado): EXCELLENCE SERVICIOS INMOBILIARIOS · MATIAS JESUS RAGUSA CCI MAT1269.
+ */
+(function () {
+  'use strict';
+
+  const DEFAULT_BROKER_AGENCY = 'EXCELLENCE SERVICIOS INMOBILIARIOS';
+  const DEFAULT_BROKER_CREDENTIAL = 'MATIAS JESUS RAGUSA CCI MAT1269';
+
+  function escHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatSharedPrice(prop) {
+    let usd = 0, ars = 0;
+    if (window.HadronV5 && typeof window.HadronV5.resolveEffectivePrice === 'function') {
+      const eff = window.HadronV5.resolveEffectivePrice(prop);
+      usd = eff.usd || 0;
+      ars = eff.ars || 0;
+    } else {
+      usd = Number(prop.priceUsd || 0) || 0;
+      ars = Number(prop.priceArs || 0) || 0;
+    }
+    const parts = [];
+    if (usd > 0) parts.push('U$D ' + usd.toLocaleString('es-AR'));
+    if (ars > 0) parts.push('$ ' + ars.toLocaleString('es-AR'));
+    if (parts.length) return parts.join('  ·  ');
+    return String(prop.price || 'Consultar').trim() || 'Consultar';
+  }
+
+  function extractSpecs(prop) {
+    const specs = [];
+    const add = (label, val) => {
+      const v = String(val || '').trim();
+      if (v && v !== '—' && v !== '-') specs.push({ label, value: v });
+    };
+    add('Tipología', prop.propertyType || prop.type || '');
+    add('Operación', prop.operationType || '');
+    add('Ubicación / Zona', prop.location || '');
+    if (prop.expenses && String(prop.expenses).trim()) add('Expensas', prop.expenses);
+
+    // Parse key:value pairs or bullet lines from features & services
+    const rawFeat = String(prop.features || '').trim();
+    if (rawFeat) {
+      rawFeat.split(/\r?\n|·|\|/).forEach(line => {
+        const clean = line.replace(/^[\s•\-\*]+/, '').trim();
+        if (!clean) return;
+        const m = clean.match(/^([^:]{2,32}):\s*(.+)$/);
+        if (m) {
+          const k = m[1].trim();
+          // Exclude any internal code or owner leaked into features
+          if (/c[oó]digo|ragusa|raiz|propietario|due[ñn]o|escritura|papeles|comisi[oó]n/i.test(k)) return;
+          add(k, m[2].trim());
+        } else if (clean.length <= 60 && !/ragusa-|raiz-/i.test(clean)) {
+          add('Característica', clean);
+        }
+      });
+    }
+
+    const rawServ = String(prop.services || '').trim();
+    if (rawServ) {
+      add('Servicios', rawServ.replace(/\r?\n/g, ' · '));
+    }
+
+    return specs;
+  }
+
+  function sanitizeCommercialText(text) {
+    if (!text) return '';
+    return String(text)
+      .replace(/\b(?:RAGUSA|RAIZ)[-\s]?\d{3,6}\b/gi, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  function getCleanPhotos(prop) {
+    const photos = Array.isArray(prop.photos) ? prop.photos : [];
+    const included = photos.filter(ph => ph && ph.included && ph.file);
+    if (!included.length) return [];
+
+    // Filter out institutional plaques / flyers
+    const isInst = (ph) => !!(
+      ph.isInstitutional ||
+      /(institucional|excellence|inmobiliaria|brochure|membrete|flyer|banner|logo)/i.test(String(ph.name || ''))
+    );
+    const clean = included.filter(ph => !isInst(ph));
+    const pool = clean.length ? clean : included;
+
+    // Place cover photo first if HadronV66 is available
+    let cover = null;
+    if (window.HadronV66 && typeof window.HadronV66.getBestCoverPhoto === 'function') {
+      cover = window.HadronV66.getBestCoverPhoto(prop);
+    }
+    if (cover) {
+      const rest = pool.filter(ph => ph.file !== cover.file);
+      return [cover, ...rest];
+    }
+    return pool;
+  }
+
+  function getBrokerSettings() {
+    const include = localStorage.getItem('hadron_pdf_include_broker');
+    const agency = localStorage.getItem('hadron_pdf_broker_agency') || DEFAULT_BROKER_AGENCY;
+    const cred = localStorage.getItem('hadron_pdf_broker_credential') || DEFAULT_BROKER_CREDENTIAL;
+    return {
+      includeBroker: include === null ? true : include === 'true',
+      brokerAgency: agency.trim() || DEFAULT_BROKER_AGENCY,
+      brokerCredential: cred.trim() || DEFAULT_BROKER_CREDENTIAL
+    };
+  }
+
+  function buildSharedPdfHtml(prop, opts) {
+    const cfg = Object.assign(getBrokerSettings(), opts || {});
+    const address = String(prop.address || 'Propiedad').trim();
+    const location = String(prop.location || '').trim();
+    const priceTxt = formatSharedPrice(prop);
+    const propType = String(prop.propertyType || prop.type || 'Inmueble').trim();
+    const opType = String(prop.operationType || '').trim();
+    const typePill = opType ? `${propType} · ${opType}` : propType;
+
+    const specs = extractSpecs(prop);
+    const desc = sanitizeCommercialText(prop.description || prop.postText || '');
+    const photos = getCleanPhotos(prop);
+    const folder = prop.folderName || '';
+    const photoUrl = (ph) => folder
+      ? `/api/photo/${encodeURIComponent(folder)}/${encodeURIComponent(ph.file)}`
+      : '';
+
+    const heroPhoto = photos[0] || null;
+    const galleryPhotos = photos.slice(1);
+    // Split gallery into pages of up to 6 photos each (2 columns x 3 rows)
+    const galleryPages = [];
+    for (let i = 0; i < galleryPhotos.length; i += 6) {
+      galleryPages.push(galleryPhotos.slice(i, i + 6));
+    }
+    // Always generate at least page 2 if there is at least 1 photo (or show hero if only 1 photo)
+    if (!galleryPages.length && heroPhoto) {
+      galleryPages.push([heroPhoto]);
+    }
+
+    const totalPages = 1 + galleryPages.length;
+    const compactSpecs = specs.slice(0, 6);
+
+    const footerHtml = (pageNum) => `
+      <footer class="pdf-footer">
+        <div class="footer-left">
+          ${cfg.includeBroker
+            ? `<div class="broker-agency">${escHtml(cfg.brokerAgency)}</div><div class="broker-cred">${escHtml(cfg.brokerCredential)}</div>`
+            : `<div class="broker-agency">Ficha Comercial Compartida</div>`}
+          <div class="legal-note">Información comercial veraz (Ley Prov. 13.154). Las medidas, superficies y expensas son aproximadas y sujetas a verificación documental y disponibilidad.</div>
+        </div>
+        <div class="footer-page">Página ${pageNum} de ${totalPages}</div>
+      </footer>`;
+
+    const page1Html = `
+      <section class="pdf-page">
+        <header class="p1-header">
+          <div class="p1-title-wrap">
+            <div class="type-pill">${escHtml(typePill)}</div>
+            <h1 class="prop-address">${escHtml(address)}</h1>
+            ${location ? `<div class="prop-location">${escHtml(location)}</div>` : ''}
+          </div>
+          <div class="price-box">
+            <div class="price-label">Valor</div>
+            <div class="price-value">${escHtml(priceTxt)}</div>
+          </div>
+        </header>
+
+        ${heroPhoto
+          ? `<div class="hero-wrap"><img src="${photoUrl(heroPhoto)}" alt="Foto principal" class="hero-img" /></div>`
+          : `<div class="hero-empty">Sin fotografía principal cargada</div>`}
+
+        <div class="section-title">Características y Especificaciones</div>
+        <div class="specs-grid">
+          ${specs.slice(0, 12).map(s => `
+            <div class="spec-item">
+              <div class="spec-label">${escHtml(s.label)}</div>
+              <div class="spec-value">${escHtml(s.value)}</div>
+            </div>`).join('')}
+        </div>
+
+        ${desc ? `
+          <div class="section-title">Descripción de la Propiedad</div>
+          <div class="desc-box">${escHtml(desc).replace(/\n/g, '<br/>')}</div>` : ''}
+
+        ${footerHtml(1)}
+      </section>`;
+
+    const galleryPagesHtml = galleryPages.map((chunk, idx) => {
+      const pageNum = idx + 2;
+      const gridCols = chunk.length === 1 ? 'grid-1' : (chunk.length <= 4 ? 'grid-2x2' : 'grid-2x3');
+      return `
+        <section class="pdf-page">
+          <header class="p2-header">
+            <div class="p2-addr-wrap">
+              <div class="p2-kicker">Galería Fotográfica · ${escHtml(typePill)}</div>
+              <div class="p2-address">${escHtml(address)}${location ? ` · ${escHtml(location)}` : ''}</div>
+            </div>
+            <div class="p2-price">${escHtml(priceTxt)}</div>
+          </header>
+
+          <div class="compact-strip">
+            ${compactSpecs.map(s => `
+              <div class="compact-pill">
+                <span class="cp-k">${escHtml(s.label)}:</span>
+                <span class="cp-v">${escHtml(s.value)}</span>
+              </div>`).join('')}
+          </div>
+
+          <div class="collage ${gridCols}">
+            ${chunk.map((ph, j) => `
+              <div class="collage-card">
+                <img src="${photoUrl(ph)}" alt="Foto ${j + 1}" />
+              </div>`).join('')}
+          </div>
+
+          ${footerHtml(pageNum)}
+        </section>`;
+    }).join('');
+
+    return `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Ficha Compartida — ${escHtml(address)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #1c1c1e;
+      background: #e5e5ea;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .toolbar {
+      position: sticky; top: 0; z-index: 20;
+      background: #1c1c1e; color: #f5f5f7;
+      padding: 10px 18px; display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; border-bottom: 1px solid rgba(255,255,255,0.12);
+    }
+    .toolbar button {
+      background: #0a84ff; color: #fff; border: none; border-radius: 8px;
+      padding: 7px 14px; font-weight: 600; font-size: 12px; cursor: pointer;
+    }
+    .toolbar button:hover { background: #0071e3; }
+    .pdf-page {
+      width: 210mm; min-height: 273mm;
+      margin: 14px auto; padding: 12mm 13mm 11mm 13mm;
+      background: #ffffff;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.14);
+      display: flex; flex-direction: column;
+      page-break-after: always;
+    }
+    .pdf-page:last-child { page-break-after: auto; }
+    .p1-header {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 14px;
+      border-bottom: 2px solid #1c1c1e; padding-bottom: 10px; margin-bottom: 12px;
+    }
+    .type-pill {
+      display: inline-block; font-size: 10px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.06em; color: #0a84ff; background: #eaf4ff;
+      padding: 3px 8px; border-radius: 999px; margin-bottom: 5px;
+    }
+    .prop-address { font-size: 20px; font-weight: 800; color: #111113; line-height: 1.2; }
+    .prop-location { font-size: 12px; color: #636366; margin-top: 2px; }
+    .price-box {
+      background: #1c1c1e; color: #ffffff; border-radius: 10px;
+      padding: 8px 14px; text-align: right; flex-shrink: 0;
+    }
+    .price-label { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: #aeaeb2; }
+    .price-value { font-size: 17px; font-weight: 800; color: #30d158; margin-top: 1px; white-space: nowrap; }
+    .hero-wrap {
+      width: 100%; height: 92mm; border-radius: 10px; overflow: hidden;
+      background: #f2f2f7; border: 1px solid #e5e5ea; margin-bottom: 12px;
+    }
+    .hero-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .hero-empty {
+      width: 100%; height: 55mm; border-radius: 10px; background: #f2f2f7;
+      display: flex; align-items: center; justify-content: center;
+      color: #8e8e93; font-size: 12px; margin-bottom: 12px;
+    }
+    .section-title {
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+      color: #3a3a3c; margin: 6px 0 7px 0; border-left: 3px solid #0a84ff; padding-left: 7px;
+    }
+    .specs-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px;
+    }
+    .spec-item {
+      background: #f7f7f9; border: 1px solid #e5e5ea; border-radius: 7px; padding: 6px 8px;
+    }
+    .spec-label { font-size: 9px; font-weight: 600; text-transform: uppercase; color: #8e8e93; }
+    .spec-value { font-size: 11px; font-weight: 600; color: #1c1c1e; margin-top: 2px; line-height: 1.25; }
+    .desc-box {
+      font-size: 11px; line-height: 1.5; color: #2c2c2e;
+      background: #fafafa; border: 1px solid #ececef; border-radius: 8px;
+      padding: 9px 11px; flex: 1;
+    }
+    .p2-header {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      border-bottom: 2px solid #1c1c1e; padding-bottom: 8px; margin-bottom: 9px;
+    }
+    .p2-kicker { font-size: 9.5px; font-weight: 700; text-transform: uppercase; color: #0a84ff; letter-spacing: 0.05em; }
+    .p2-address { font-size: 15px; font-weight: 800; color: #111113; margin-top: 1px; }
+    .p2-price {
+      background: #1c1c1e; color: #30d158; font-size: 14px; font-weight: 800;
+      padding: 6px 12px; border-radius: 8px; white-space: nowrap; flex-shrink: 0;
+    }
+    .compact-strip {
+      display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;
+      background: #f5f5f7; border: 1px solid #e5e5ea; border-radius: 8px; padding: 6px 9px;
+    }
+    .compact-pill { font-size: 10px; color: #1c1c1e; }
+    .cp-k { font-weight: 700; color: #636366; }
+    .cp-v { font-weight: 600; }
+    .collage { display: grid; gap: 7px; flex: 1; align-content: start; }
+    .collage.grid-1 { grid-template-columns: 1fr; }
+    .collage.grid-2x2 { grid-template-columns: repeat(2, 1fr); }
+    .collage.grid-2x3 { grid-template-columns: repeat(2, 1fr); }
+    .collage-card {
+      border-radius: 8px; overflow: hidden; border: 1px solid #e5e5ea; background: #f2f2f7;
+      height: 67mm;
+    }
+    .collage.grid-1 .collage-card { height: 155mm; }
+    .collage.grid-2x2 .collage-card { height: 96mm; }
+    .collage-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .pdf-footer {
+      margin-top: auto; padding-top: 8px; border-top: 1px solid #d1d1d6;
+      display: flex; justify-content: space-between; align-items: flex-end; gap: 10px;
+    }
+    .broker-agency { font-size: 10px; font-weight: 800; color: #1c1c1e; letter-spacing: 0.03em; }
+    .broker-cred { font-size: 9.5px; font-weight: 700; color: #0a84ff; margin-top: 1px; }
+    .legal-note { font-size: 8px; color: #636366; margin-top: 3px; line-height: 1.3; max-width: 155mm; }
+    .footer-page { font-size: 9px; font-weight: 600; color: #8e8e93; white-space: nowrap; }
+    @media print {
+      body { background: #ffffff; }
+      .toolbar { display: none !important; }
+      .pdf-page { margin: 0; padding: 0; width: auto; min-height: 270mm; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span><strong>Ficha Compartida (Ley 13.154)</strong> — ${escHtml(address)} · ${totalPages} páginas</span>
+    <button type="button" onclick="window.print()">Guardar / Imprimir PDF</button>
+  </div>
+  ${page1Html}
+  ${galleryPagesHtml}
+</body>
+</html>`;
+  }
+
+  function openSharedPdfPreview(prop) {
+    if (!prop) return;
+    const html = buildSharedPdfHtml(prop);
+    const w = window.open('', '_blank', 'width=940,height=860');
+    if (!w) {
+      if (window.HadronApp && window.HadronApp.toast) {
+        window.HadronApp.toast('Permití ventanas emergentes para generar el PDF Compartido.', 'warn');
+      }
+      return;
+    }
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+  }
+
+  window.HadronV8SharedPdf = {
+    DEFAULT_BROKER_AGENCY,
+    DEFAULT_BROKER_CREDENTIAL,
+    buildSharedPdfHtml,
+    openSharedPdfPreview,
+    getBrokerSettings,
+    init(app) {
+      this.app = app;
+      const btn = document.getElementById('btnSharedPdf');
+      if (btn) {
+        btn.addEventListener('click', () => {
+          const p = (app.state.properties || []).find(x => x.id === app.state.selectedId);
+          if (!p) return app.toast('Seleccioná una propiedad primero.', 'warn');
+          openSharedPdfPreview(p);
+        });
+      }
+
+      // Bind Options broker preferences (pre-filled with Matías Ragusa CCI MAT1269)
+      const cb = document.getElementById('cfgPdfIncludeBroker');
+      const ag = document.getElementById('cfgBrokerAgency');
+      const cr = document.getElementById('cfgBrokerCredential');
+      const cur = getBrokerSettings();
+      if (cb) cb.checked = cur.includeBroker;
+      if (ag) ag.value = cur.brokerAgency;
+      if (cr) cr.value = cur.brokerCredential;
+
+      const saveBroker = () => {
+        if (cb) localStorage.setItem('hadron_pdf_include_broker', cb.checked ? 'true' : 'false');
+        if (ag) localStorage.setItem('hadron_pdf_broker_agency', ag.value.trim() || DEFAULT_BROKER_AGENCY);
+        if (cr) localStorage.setItem('hadron_pdf_broker_credential', cr.value.trim() || DEFAULT_BROKER_CREDENTIAL);
+      };
+      cb?.addEventListener('change', saveBroker);
+      document.getElementById('btnSaveConfig')?.addEventListener('click', saveBroker);
+    }
+  };
+})();

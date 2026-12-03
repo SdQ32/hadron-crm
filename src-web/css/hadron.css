@@ -1,0 +1,184 @@
+/* static/css/hadron.css — HADRON v0.9.0 Cupertino Dark Stylesheet */
+:root {
+      --bg-base: #000000;
+      --bg-surface: #1c1c1e;
+      --bg-elevated: #2c2c2e;
+      --bg-hover: #3a3a3c;
+      --border-hairline: rgba(255, 255, 255, 0.1);
+      --text-primary: #f5f5f7;
+      --text-secondary: #98989d;
+      --accent-blue: #0a84ff;
+      --accent-green: #30d158;
+      --accent-orange: #ff9f0a;
+      --accent-red: #ff453a;
+      --accent-indigo: #5e5ce6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+      background: radial-gradient(circle at 50% -10%, rgba(10, 132, 255, 0.14), transparent 45%), var(--bg-base);
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-mono-code { font-family: "SF Mono", "JetBrains Mono", ui-monospace, monospace; }
+    .cu-glass {
+      background: rgba(28, 28, 30, 0.78);
+      backdrop-filter: blur(22px) saturate(180%);
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .cu-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: 16px;
+    }
+    .cu-elevated {
+      background: var(--bg-elevated);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+    }
+    .cu-input {
+      background: rgba(44, 44, 46, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #f5f5f7;
+      border-radius: 10px;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .cu-input:focus {
+      outline: none;
+      border-color: var(--accent-blue);
+      box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.25);
+    }
+    .cu-input::placeholder { color: #6e6e73; }
+    .cu-segmented {
+      background: rgba(44, 44, 46, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 3px;
+    }
+    .cu-seg-btn {
+      border-radius: 9px;
+      color: #aeaeb2;
+      transition: all 0.18s ease;
+    }
+    .cu-seg-btn.active {
+      background: #3a3a3c;
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    }
+    .cu-btn-primary {
+      background: var(--accent-blue);
+      color: #ffffff;
+      border-radius: 10px;
+      transition: filter 0.15s, transform 0.1s;
+    }
+    .cu-btn-primary:hover { filter: brightness(1.1); }
+    .cu-btn-secondary {
+      background: var(--bg-elevated);
+      color: #f5f5f7;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 10px;
+      transition: background 0.15s;
+    }
+    .cu-btn-secondary:hover { background: var(--bg-hover); }
+    .cu-btn-green { background: #248a3d; color: #ffffff; border-radius: 10px; }
+    .cu-btn-green:hover { background: #2fb34f; }
+    .cu-btn-danger { background: rgba(255, 69, 58, 0.16); color: #ff6961; border: 1px solid rgba(255, 69, 58, 0.3); border-radius: 10px; }
+    .cu-btn-danger:hover { background: rgba(255, 69, 58, 0.26); }
+    .drop-active { border-color: #0a84ff !important; background: rgba(10, 132, 255, 0.14) !important; }
+    @keyframes cuSpin { to { transform: rotate(360deg); } }
+    .cu-spinner {
+      width: 34px; height: 34px; border-radius: 9999px;
+      border: 3px solid rgba(255, 255, 255, 0.14);
+      border-top-color: #0a84ff;
+      animation: cuSpin 0.8s linear infinite;
+    }
+    @keyframes indeterminate {
+      0% { transform: translateX(-100%); width: 40%; }
+      50% { transform: translateX(60%); width: 55%; }
+      100% { transform: translateX(250%); width: 40%; }
+    }
+    .animate-indeterminate { animation: indeterminate 1.3s infinite ease-in-out; }
+    @keyframes cuFadeInOut { 0%, 100% { opacity: 0.92; transform: scale(0.99); } 50% { opacity: 1; transform: scale(1); } }
+    .cu-notif-pulse { animation: cuFadeInOut 2.6s ease-in-out infinite; }
+    @keyframes cuSweepIn { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: translateX(0); } }
+    .cu-sweep-in { animation: cuSweepIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .cu-marquee-wrap { overflow: hidden; white-space: nowrap; position: relative; }
+    .cu-marquee-text { display: inline-block; padding-right: 24px; animation: cuMarquee 11s linear infinite; }
+    .cu-marquee-wrap:hover .cu-marquee-text { animation-play-state: paused; }
+    @keyframes cuMarquee { 0%, 18% { transform: translateX(0); } 82%, 100% { transform: translateX(-55%); } }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #141416; }
+    ::-webkit-scrollbar-thumb { background: #3a3a3c; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #48484a; }
+
+    #printReportSheet { display: none; }
+    @media print {
+      @page { size: A4 portrait; margin: 6mm; }
+      html, body {
+        margin: 0 !important; padding: 0 !important; width: 100% !important;
+        height: auto !important; min-height: 0 !important;
+        background: #ffffff !important; color: #1c1c1e !important;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", sans-serif !important;
+        -webkit-print-color-adjust: exact; print-color-adjust: exact;
+      }
+      body > *:not(#printReportSheet) { display: none !important; }
+      #printReportSheet { display: block !important; width: 100% !important; color: #1c1c1e; font-size: 10.5px; line-height: 1.35; }
+      #printReportSheet .cu-print-page {
+        width: 100%; min-height: 278mm; display: flex; flex-direction: column; justify-content: space-between;
+        box-sizing: border-box;
+      }
+      #printReportSheet .cu-print-page-break { page-break-before: always; break-before: page; }
+      #printReportSheet table { width: 100%; border-collapse: collapse; border-radius: 8px; overflow: hidden; }
+      #printReportSheet th, #printReportSheet td { border: 1px solid #d1d1d6; padding: 5px 8px; }
+      #printReportSheet .hdr-dark { background: #1c1c1e !important; color: #ffffff !important; }
+      #printReportSheet .hdr-blue { background: #0a84ff !important; color: #ffffff !important; }
+      #printReportSheet .bg-soft { background: #f2f2f7 !important; color: #1c1c1e !important; }
+      #printReportSheet .cu-p-card { border: 1px solid #d1d1d6; border-radius: 10px; padding: 8px 10px; background: #f9f9fb !important; }
+    }
+
+    .cu-help-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 17px;
+      height: 17px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #aeaeb2;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      cursor: help;
+      flex-shrink: 0;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .cu-help-btn:hover, .cu-help-btn:focus {
+      background: rgba(10, 132, 255, 0.25);
+      border-color: rgba(100, 210, 255, 0.55);
+      color: #ffffff;
+      outline: none;
+    }
+    #hadronHelpTooltip {
+      position: fixed;
+      z-index: 9999;
+      max-width: 320px;
+      padding: 8px 11px;
+      border-radius: 10px;
+      background: rgba(28, 28, 30, 0.96);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      color: #e5e5ea;
+      font-size: 11px;
+      line-height: 1.45;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(3px);
+      transition: opacity 0.14s ease, transform 0.14s ease;
+      backdrop-filter: blur(14px);
+    }
+    #hadronHelpTooltip.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }

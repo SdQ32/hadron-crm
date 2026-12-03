@@ -1,0 +1,320 @@
+use chrono::Local;
+use rusqlite::{params, Connection};
+use serde_json::{json, Map, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const APP_VERSION: &str = "1.0.0";
+pub const SCHEMA_VERSION: i32 = 2;
+
+pub const DEFAULT_CRM_KEYS: [&str; 7] = [
+    "clients",
+    "inquiries",
+    "weekly_activity",
+    "sold_records",
+    "speech_templates",
+    "tasks",
+    "business_goals",
+];
+
+pub struct WorkspaceStorage {
+    pub root: PathBuf,
+    pub sqlite_file: PathBuf,
+}
+
+impl WorkspaceStorage {
+    pub fn default_workspace() -> PathBuf {
+        let base = dirs::document_dir()
+            .or_else(dirs::data_local_dir)
+            .unwrap_or_else(|| PathBuf::from("."));
+        base.join("GestionInmobiliaria_Datos")
+    }
+
+    pub fn new(root: PathBuf) -> Result<Self, String> {
+        fs::create_dir_all(&root).map_err(|e| format!("No se pudo crear workspace: {e}"))?;
+        for sub in ["propiedades", "exportaciones", "backups_manuales", "logs"] {
+            let _ = fs::create_dir_all(root.join(sub));
+        }
+        let sqlite_file = root.join("cartera.db");
+        let st = Self { root, sqlite_file };
+        st.init_sqlite()?;
+        Ok(st)
+    }
+
+    fn connect(&self) -> Result<Connection, String> {
+        let conn = Connection::open(&self.sqlite_file)
+            .map_err(|e| format!("Error abriendo SQLite: {e}"))?;
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA foreign_keys = ON;",
+        )
+        .map_err(|e| format!("Error configurando PRAGMA: {e}"))?;
+        Ok(conn)
+    }
+
+    fn init_sqlite(&self) -> Result<(), String> {
+        let conn = self.connect()?;
+        conn.execute_batch(&format!(
+            "CREATE TABLE IF NOT EXISTS properties (
+                code TEXT PRIMARY KEY,
+                id TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                payload_json TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS crm_collections (
+                key TEXT PRIMARY KEY,
+                updated_at TEXT NOT NULL,
+                payload_json TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS entity_links (
+                id TEXT PRIMARY KEY,
+                source_type TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                target_type TEXT NOT NULL,
+                target_id TEXT NOT NULL,
+                relation TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            PRAGMA user_version = {SCHEMA_VERSION};"
+        ))
+        .map_err(|e| format!("Error inicializando esquema SQLite: {e}"))?;
+        Ok(())
+    }
+
+    pub fn load_database(&self) -> Result<Value, String> {
+        let conn = self.connect()?;
+        let mut props: Vec<Value> = Vec::new();
+        {
+            let mut stmt = conn
+                .prepare("SELECT payload_json FROM properties ORDER BY rowid ASC")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(|e| e.to_string())?;
+            for r in rows.flatten() {
+                if let Ok(v) = serde_json::from_str::<Value>(&r) {
+                    props.push(v);
+                }
+            }
+        }
+
+        let crm = self.load_crm_collections()?;
+        let mut out = Map::new();
+        out.insert("version".into(), json!(4));
+        out.insert("schema_version".into(), json!(SCHEMA_VERSION));
+        out.insert("app_version".into(), json!(APP_VERSION));
+        out.insert("workspace_dir".into(), json!(self.root.to_string_lossy()));
+        out.insert("properties".into(), Value::Array(props));
+        for k in DEFAULT_CRM_KEYS {
+            out.insert(
+                k.into(),
+                crm.get(k).cloned().unwrap_or_else(|| Value::Array(vec![])),
+            );
+        }
+        Ok(Value::Object(out))
+    }
+
+    pub fn load_crm_collections(&self) -> Result<Map<String, Value>, String> {
+        let conn = self.connect()?;
+        let mut map = Map::new();
+        for k in DEFAULT_CRM_KEYS {
+            map.insert(k.into(), Value::Array(vec![]));
+        }
+        let mut stmt = conn
+            .prepare("SELECT key, payload_json FROM crm_collections")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows.flatten() {
+            if let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(&row.1) {
+                if row.0 == "tasks" {
+                    let norm: Vec<Value> = arr.into_iter().map(normalize_task_item).collect();
+                    map.insert(row.0, Value::Array(norm));
+                } else {
+                    map.insert(row.0, Value::Array(arr));
+                }
+            }
+        }
+        Ok(map)
+    }
+
+    pub fn save_database(&self, payload: &Value) -> Result<String, String> {
+        let now_iso = Local::now().to_rfc3339();
+        let mut conn = self.connect()?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+
+        if let Some(props) = payload.get("properties").and_then(|v| v.as_array()) {
+            tx.execute("DELETE FROM properties", [])
+                .map_err(|e| e.to_string())?;
+            for (idx, p) in props.iter().enumerate() {
+                let code = p
+                    .get("code")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| format!("RAIZ-{:04}", idx + 1));
+                let id = p
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&code)
+                    .to_string();
+                let raw = serde_json::to_string(p).map_err(|e| e.to_string())?;
+                tx.execute(
+                    "INSERT OR REPLACE INTO properties (code, id, updated_at, payload_json) VALUES (?1, ?2, ?3, ?4)",
+                    params![code, id, now_iso, raw],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+
+        for ck in DEFAULT_CRM_KEYS {
+            if let Some(Value::Array(arr)) = payload.get(ck) {
+                let to_save = if ck == "tasks" {
+                    Value::Array(arr.iter().cloned().map(normalize_task_item).collect())
+                } else {
+                    Value::Array(arr.clone())
+                };
+                let raw = serde_json::to_string(&to_save).map_err(|e| e.to_string())?;
+                tx.execute(
+                    "INSERT OR REPLACE INTO crm_collections (key, updated_at, payload_json) VALUES (?1, ?2, ?3)",
+                    params![ck, now_iso, raw],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(now_iso)
+    }
+
+    pub fn next_property_code(&self) -> Result<String, String> {
+        let db = self.load_database()?;
+        let mut max_num: u32 = 0;
+        if let Some(props) = db.get("properties").and_then(|v| v.as_array()) {
+            for p in props {
+                if let Some(code) = p.get("code").and_then(|v| v.as_str()) {
+                    let digits: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
+                    if let Ok(n) = digits.parse::<u32>() {
+                        if n > max_num {
+                            max_num = n;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(format!("RAIZ-{:04}", max_num + 1))
+    }
+
+    pub fn vacuum(&self) -> Result<(), String> {
+        let conn = self.connect()?;
+        conn.execute_batch("VACUUM;").map_err(|e| e.to_string())
+    }
+
+    pub fn log_file(&self) -> PathBuf {
+        self.root.join("logs").join("crm_inmobiliario.log")
+    }
+}
+
+pub fn normalize_task_item(item: Value) -> Value {
+    let mut obj = match item {
+        Value::Object(m) => m,
+        other => return other,
+    };
+    let is_event = obj.get("itemType").and_then(|v| v.as_str()) == Some("event");
+    obj.insert(
+        "itemType".into(),
+        Value::String(if is_event { "event" } else { "task" }.into()),
+    );
+    let dl = obj
+        .get("deadline")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    obj.insert("deadline".into(), Value::String(dl.clone()));
+    if is_event {
+        let end_at = obj
+            .get("endAt")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&dl)
+            .to_string();
+        obj.insert("endAt".into(), Value::String(end_at));
+        obj.insert("done".into(), Value::Bool(false));
+    } else {
+        obj.insert("endAt".into(), Value::String(String::new()));
+        let done = obj.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
+        obj.insert("done".into(), Value::Bool(done));
+    }
+    if !obj.contains_key("color") {
+        obj.insert("color".into(), Value::String(String::new()));
+    }
+    if !obj.get("reminders").map(|v| v.is_array()).unwrap_or(false) {
+        obj.insert("reminders".into(), Value::Array(vec![]));
+    }
+    if !obj
+        .get("completedDates")
+        .map(|v| v.is_array())
+        .unwrap_or(false)
+    {
+        obj.insert("completedDates".into(), Value::Array(vec![]));
+    }
+    if !obj
+        .get("excludedDates")
+        .map(|v| v.is_array())
+        .unwrap_or(false)
+    {
+        obj.insert("excludedDates".into(), Value::Array(vec![]));
+    }
+    Value::Object(obj)
+}
+
+/// Pipeline forward-only v1 -> v2 para que ningún backup viejo (v0.6.x - v0.9.0) quede obsoleto.
+pub fn migrate_backup_payload(raw_db: Value, manifest: Option<&Value>) -> (Value, i32, i32) {
+    let from_schema = manifest
+        .and_then(|m| m.get("schema_version"))
+        .or_else(|| raw_db.get("schema_version"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(1) as i32;
+
+    let mut obj = match raw_db {
+        Value::Object(m) => m,
+        _ => Map::new(),
+    };
+
+    if !obj.get("properties").map(|v| v.is_array()).unwrap_or(false) {
+        obj.insert("properties".into(), Value::Array(vec![]));
+    }
+    for ck in DEFAULT_CRM_KEYS {
+        if let Some(Value::Array(arr)) = obj.get(ck).cloned() {
+            if ck == "tasks" {
+                let norm: Vec<Value> = arr.into_iter().map(normalize_task_item).collect();
+                obj.insert(ck.into(), Value::Array(norm));
+            }
+        } else {
+            obj.insert(ck.into(), Value::Array(vec![]));
+        }
+    }
+    obj.insert("schema_version".into(), json!(SCHEMA_VERSION));
+    (Value::Object(obj), from_schema, SCHEMA_VERSION)
+}
+
+pub fn append_log_line(log_path: &Path, level: &str, msg: &str) {
+    if let Some(parent) = log_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let line = format!(
+        "[{}] [{}] {}\n",
+        Local::now().format("%Y-%m-%d %H:%M:%S"),
+        level,
+        msg
+    );
+    let _ = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes()));
+}

@@ -1,0 +1,1571 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HADRON</title>
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="./css/hadron.css" />
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Cupertino Loading Overlay -->
+  <div id="loadingOverlay" class="fixed inset-0 z-50 bg-black/70 backdrop-blur-md hidden items-center justify-center p-4">
+    <div class="cu-card shadow-2xl max-w-md w-full p-6 space-y-4">
+      <div class="flex items-center gap-3.5">
+        <div class="cu-spinner shrink-0"></div>
+        <div class="min-w-0">
+          <div id="loadingTitle" class="text-sm font-semibold text-white">Procesando...</div>
+          <div id="loadingSub" class="text-xs text-[#98989d] truncate">Actualizando base de datos SQLite</div>
+        </div>
+      </div>
+      <div class="w-full h-1.5 bg-[#2c2c2e] rounded-full overflow-hidden">
+        <div class="h-full bg-[#0a84ff] rounded-full animate-indeterminate"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Minimalist Cupertino Glass Header -->
+  <header class="cu-glass sticky top-0 z-30">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <!-- Minimalist Brand Mark: Proyecto: hadron (RAÍZ) -->
+      <div id="brandStatusTooltip" class="flex items-center gap-2.5 min-w-0 cursor-default" title="Todo guardado">
+        <div class="w-8 h-8 rounded-[10px] bg-gradient-to-br from-[#0a84ff] to-[#5e5ce6] flex items-center justify-center shrink-0 shadow-md shadow-blue-500/20">
+          <svg width="20" height="20" viewBox="0 0 32 32" fill="none">
+            <line x1="16" y1="16" x2="27" y2="16" stroke="rgba(255,255,255,0.8)" stroke-width="1.6"/>
+            <line x1="16" y1="16" x2="24" y2="7" stroke="rgba(255,255,255,0.8)" stroke-width="1.6"/>
+            <line x1="16" y1="16" x2="15" y2="5" stroke="rgba(255,255,255,0.8)" stroke-width="1.6"/>
+            <line x1="16" y1="16" x2="6" y2="10" stroke="rgba(255,255,255,0.8)" stroke-width="1.6"/>
+            <line x1="16" y1="16" x2="5" y2="21" stroke="rgba(255,255,255,0.8)" stroke-width="1.6"/>
+            <line x1="16" y1="16" x2="14" y2="27" stroke="rgba(255,255,255,0.8)" stroke-width="1.6"/>
+            <line x1="16" y1="16" x2="25" y2="24" stroke="rgba(255,255,255,0.8)" stroke-width="1.6"/>
+            <circle cx="27" cy="16" r="2.2" fill="#64d2ff"/>
+            <circle cx="24" cy="7" r="1.9" fill="#ffffff"/>
+            <circle cx="15" cy="5" r="2.1" fill="#30d158"/>
+            <circle cx="6" cy="10" r="1.9" fill="#d8b4fe"/>
+            <circle cx="5" cy="21" r="2.1" fill="#64d2ff"/>
+            <circle cx="14" cy="27" r="1.8" fill="#ffffff"/>
+            <circle cx="25" cy="24" r="2.1" fill="#30d158"/>
+            <circle cx="16" cy="16" r="4.6" fill="#ffffff"/>
+          </svg>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-[14px] font-semibold tracking-tight text-white">hadron</span>
+          <span class="text-[10px] font-semibold tracking-widest uppercase px-1.5 py-0.5 rounded-md bg-white/10 text-[#d1d1d6]">RAÍZ</span>
+          <span id="appVersionBadge" class="text-[10px] font-mono-code text-[#8e8e93]">v1.0.0</span>
+          <span id="saveDot" class="w-2 h-2 rounded-full bg-[#30d158] ml-0.5" title="Todo guardado"></span>
+          <span id="saveText" class="hidden sm:inline text-[11px] text-[#8e8e93]">Guardado</span>
+        </div>
+      </div>
+
+      <!-- Segmented Navigation + Gear Icon on the Right -->
+      <div class="flex items-center gap-2.5">
+        <nav class="cu-segmented flex items-center gap-1 text-xs font-medium">
+          <button type="button" data-main-tab="propiedades" class="main-tab-btn cu-seg-btn active px-3.5 py-1.5 inline-flex items-center gap-1.5">
+            <i data-lucide="building-2" class="w-3.5 h-3.5"></i><span>Propiedades</span>
+          </button>
+          <button type="button" data-main-tab="calendario" class="main-tab-btn cu-seg-btn px-3.5 py-1.5 inline-flex items-center gap-1.5">
+            <i data-lucide="calendar" class="w-3.5 h-3.5"></i><span>Calendario</span>
+          </button>
+          <button type="button" data-main-tab="crm" class="main-tab-btn cu-seg-btn px-3.5 py-1.5 inline-flex items-center gap-1.5">
+            <i data-lucide="users" class="w-3.5 h-3.5"></i><span>CRM</span>
+          </button>
+          <button type="button" data-main-tab="archivos" class="main-tab-btn cu-seg-btn px-3.5 py-1.5 inline-flex items-center gap-1.5">
+            <i data-lucide="folder-sync" class="w-3.5 h-3.5"></i><span>Archivos y Exportaciones</span>
+          </button>
+        </nav>
+
+        <button id="btnOpenOptions" type="button" class="w-9 h-9 rounded-xl bg-[#2c2c2e] hover:bg-[#3a3a3c] border border-white/10 text-[#d1d1d6] hover:text-white flex items-center justify-center transition-colors" title="Opciones, Guardado y Backups">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="max-w-[1680px] w-full mx-auto px-4 sm:px-5 py-4 flex-1 flex flex-col xl:flex-row gap-4 items-start">
+  <main class="flex-1 min-w-0 w-full space-y-5">
+
+    <!-- ===================================================================== -->
+    <!-- MAIN TAB 1: PROPIEDADES, FORMULARIOS Y GRÁFICOS                       -->
+    <!-- ===================================================================== -->
+    <section id="sectionPropiedades" class="space-y-4">
+      <!-- Top KPI Strip + View Switcher + New Property Button -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 flex-1 min-w-[280px]">
+          <div class="cu-card px-4 py-2.5 flex items-center justify-between">
+            <span class="text-[11px] text-[#98989d] font-medium">Propiedades</span>
+            <span id="statProps" class="text-lg font-bold font-mono-code text-white">0</span>
+          </div>
+          <div class="cu-card px-4 py-2.5 flex items-center justify-between">
+            <span class="text-[11px] text-[#98989d] font-medium">Fotos HD</span>
+            <span id="statPhotos" class="text-lg font-bold font-mono-code text-[#64d2ff]">0</span>
+          </div>
+          <div class="cu-card px-4 py-2.5 flex items-center justify-between">
+            <span class="text-[11px] text-[#98989d] font-medium">Consultas</span>
+            <span id="statInquiries" class="text-lg font-bold font-mono-code text-[#30d158]">0</span>
+          </div>
+          <div class="cu-card px-4 py-2.5 flex items-center justify-between">
+            <span class="text-[11px] text-[#98989d] font-medium">Publ. FB</span>
+            <span id="statPublished" class="text-lg font-bold font-mono-code text-[#ff9f0a]">0</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="cu-segmented inline-flex items-center gap-0.5 text-xs font-medium">
+            <button type="button" data-view-mode="split" class="view-mode-btn cu-seg-btn active px-2.5 py-1.5">Fichas</button>
+            <button type="button" data-view-mode="table" class="view-mode-btn cu-seg-btn px-2.5 py-1.5">Base de Datos</button>
+          </div>
+          <button id="btnOpenNewProp" type="button" class="cu-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 shadow-lg shadow-blue-500/20">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Nueva Propiedad</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- SPLIT WORKSPACE VIEW -->
+      <div id="workspaceSplit" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- Left Sidebar: Queue + Filters -->
+        <aside class="lg:col-span-4 cu-card overflow-hidden">
+          <div class="px-4 py-3 border-b border-white/10 bg-[#242426] space-y-2">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1.5">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-[#98989d]">Cartera local</h3>
+                <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Buscador interpretativo: lee toda la ficha, sinónimos (depto, cochera, pileta, patio), calles/barrios de Rosario y precios. Ej: 'depto 2 dorm centro hasta 120000 usd' o 'casa pileta fisherton'.">?</button>
+              </div>
+              <span id="queueCount" class="text-xs font-mono-code text-[#64d2ff]">0</span>
+            </div>
+            <div class="relative">
+              <i data-lucide="search" class="w-3.5 h-3.5 text-[#8e8e93] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+              <input id="searchInput" type="text" placeholder="Ej: depto 2 dorm centro hasta 120k usd..." class="cu-input w-full pl-8 pr-7 py-1.5 text-xs" />
+              <button id="btnClearPropSearch" type="button" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-[#8e8e93] hover:text-white text-sm font-bold" title="Limpiar búsqueda">×</button>
+            </div>
+          </div>
+          <div id="propertyList" class="divide-y divide-white/5 max-h-[720px] overflow-y-auto"></div>
+        </aside>
+
+        <!-- Right Inspector -->
+        <section class="lg:col-span-8 cu-card overflow-hidden">
+          <div id="emptyState" class="p-14 text-center space-y-3">
+            <div class="w-12 h-12 rounded-2xl bg-[#2c2c2e] mx-auto flex items-center justify-center">
+              <i data-lucide="home" class="w-6 h-6 text-[#98989d]"></i>
+            </div>
+            <p class="text-sm font-medium text-white">No hay ninguna propiedad seleccionada</p>
+            <p class="text-xs text-[#98989d]">Creá una propiedad manualmente con <strong>+ Nueva Propiedad</strong> o importá archivos desde la pestaña <strong>Subida de Archivos</strong>.</p>
+          </div>
+
+          <div id="inspectorContent" class="hidden">
+            <!-- Inspector Header -->
+            <div class="px-5 py-4 border-b border-white/10 bg-[#242426] flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span id="inspCode" class="font-mono-code text-xs font-bold px-2.5 py-0.5 rounded-md bg-[#0a84ff]/20 text-[#64d2ff] border border-[#0a84ff]/30"></span>
+                  <span id="inspSource" class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white/10 text-[#d1d1d6]"></span>
+                  <span id="inspFolder" class="font-mono-code text-[11px] text-[#98989d]"></span>
+                </div>
+                <h2 id="inspTitle" class="text-base font-semibold text-white mt-1 truncate"></h2>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <a id="btnOpenWeb" href="#" target="_blank" rel="noopener noreferrer" class="cu-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium">
+                  <i data-lucide="external-link" class="w-3.5 h-3.5 text-[#0a84ff]"></i><span>Ver en Excellence</span>
+                </a>
+                <button id="btnClientExcel" type="button" class="cu-btn-green px-2.5 py-1.5 text-xs font-semibold">Excel Cliente</button>
+                <button id="btnClientPdf" type="button" class="cu-btn-primary px-2.5 py-1.5 text-xs font-semibold" title="Informe de seguimiento interno para el propietario">PDF Exposición</button>
+                <button id="btnSharedPdf" type="button" class="cu-btn-secondary px-2.5 py-1.5 text-xs font-semibold text-[#64d2ff] border border-[#0a84ff]/40" title="Ficha comercial multipágina para colegas y clientes (Ley 13.154, sin datos internos)">PDF Compartido</button>
+                <button id="btnAskDelete" type="button" class="cu-btn-danger px-2.5 py-1.5 text-xs font-semibold" title="Eliminar propiedad">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Delete Confirmation Bar -->
+            <div id="deleteConfirmBar" class="hidden bg-[#ff453a]/15 border-b border-[#ff453a]/30 px-5 py-3 flex items-center justify-between gap-3">
+              <span class="text-xs font-medium text-[#ff6961]">¿Eliminar esta propiedad de la base local?</span>
+              <div class="flex items-center gap-2">
+                <button id="btnCancelDelete" type="button" class="cu-btn-secondary px-3 py-1 text-xs">Cancelar</button>
+                <button id="btnConfirmDelete" type="button" class="px-3 py-1 bg-[#ff453a] text-white text-xs font-semibold rounded-lg">Sí, eliminar</button>
+              </div>
+            </div>
+
+            <!-- Property Sub-Tabs -->
+            <div class="px-5 pt-3 pb-2 border-b border-white/10 flex flex-wrap gap-1.5 text-xs font-medium">
+              <button type="button" data-tab="datos" class="tab-btn px-3 py-1.5 rounded-lg">Datos, Servicios y Papeles</button>
+              <button type="button" data-tab="seguimiento" class="tab-btn px-3 py-1.5 rounded-lg">Seguimiento y Gráficos</button>
+              <button type="button" data-tab="marketplace" class="tab-btn px-3 py-1.5 rounded-lg">Ficha Marketplace</button>
+              <button type="button" data-tab="fotos" class="tab-btn px-3 py-1.5 rounded-lg">Fotos (<span id="photoCountTab">0</span>)</button>
+            </div>
+
+            <!-- SUB-TAB 1: SEGUIMIENTO Y GRÁFICOS -->
+            <div id="tabSeguimiento" class="p-5 space-y-5">
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                <div class="cu-elevated p-3">
+                  <div class="text-[11px] text-[#98989d]">Días mercado</div>
+                  <div id="kpiDays" class="text-xl font-bold font-mono-code text-white mt-0.5">0</div>
+                </div>
+                <div class="cu-elevated p-3">
+                  <div class="text-[11px] text-[#98989d]">Visitas Web</div>
+                  <div id="kpiVisits" class="text-xl font-bold font-mono-code text-[#64d2ff] mt-0.5">0</div>
+                  <div id="kpiClicksDay" class="text-[10px] text-[#98989d]">0 clics/día</div>
+                </div>
+                <div class="cu-elevated p-3">
+                  <div class="text-[11px] text-[#98989d]">Consultas</div>
+                  <div id="kpiInq" class="text-xl font-bold font-mono-code text-[#30d158] mt-0.5">0</div>
+                </div>
+                <div class="cu-elevated p-3">
+                  <div class="text-[11px] text-[#98989d]">Muestras</div>
+                  <div id="kpiShowings" class="text-xl font-bold font-mono-code text-[#ff9f0a] mt-0.5">0</div>
+                </div>
+                <div class="cu-elevated p-3">
+                  <div class="text-[11px] text-[#98989d]">% Excedido</div>
+                  <div id="kpiExcedido" class="text-xl font-bold font-mono-code text-[#bf5af2] mt-0.5">0%</div>
+                  <div class="text-[10px] text-[#98989d]">Pub. vs Tasado</div>
+                </div>
+              </div>
+
+              <!-- Comercialización -->
+              <div class="cu-elevated p-4 space-y-3">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-[#98989d]">Datos de comercialización y autorización</h3>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label class="block text-[11px] text-[#98989d] mb-1">Propietario</label>
+                    <input id="trkOwner" type="text" list="dlClients" placeholder="Elegir cliente o escribir..." class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-[#98989d] mb-1">Inicio comercialización</label>
+                    <input id="trkStart" type="date" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-[#98989d] mb-1">Fin comercialización</label>
+                    <input id="trkEnd" type="date" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+                  <div>
+                    <label class="block text-[11px] text-[#98989d] mb-1">Precio tasado</label>
+                    <input id="trkAppraised" type="number" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-[#98989d] mb-1">Precio publicado</label>
+                    <input id="trkPublished" type="number" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-[#98989d] mb-1">Reservas</label>
+                    <input id="trkReserves" type="number" min="0" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-[#98989d] mb-1">Autorización</label>
+                    <select id="trkAuthType" class="cu-input w-full px-2 py-1.5 text-xs">
+                      <option value="Exclusiva">Exclusiva</option>
+                      <option value="No Exclusiva">No Exclusiva</option>
+                      <option value="Sin Autorización">Sin Autorización</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-[#98989d] mb-1">Cartel</label>
+                    <select id="trkSign" class="cu-input w-full px-2 py-1.5 text-xs">
+                      <option value="SI">SI</option>
+                      <option value="NO">NO</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-[#98989d] mb-1">Estatus</label>
+                    <select id="trkStatus" class="cu-input w-full px-2 py-1.5 text-xs">
+                      <option value="Activa">Activa</option>
+                      <option value="Reservada">Reservada</option>
+                      <option value="Vendida">Vendida</option>
+                      <option value="Suspendida">Suspendida</option>
+                      <option value="Bajada">Bajada</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Control de Visitas Web (ordenado por Desde) -->
+              <div class="cu-elevated p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-xs font-semibold uppercase tracking-wider text-[#98989d]">Control de visitas web (ordenado por fecha Desde)</h3>
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <input id="vpFrom" type="date" class="cu-input px-2 py-1 text-xs" />
+                    <input id="vpTo" type="date" class="cu-input px-2 py-1 text-xs" />
+                    <input id="vpCount" type="number" min="0" placeholder="Visitas" class="cu-input w-20 px-2 py-1 text-xs font-mono-code" />
+                    <button id="btnAddVp" type="button" class="cu-btn-primary px-2.5 py-1 text-xs font-semibold">+ Período</button>
+                    <button id="btnAddVisitReminder" type="button" class="cu-btn-secondary px-2.5 py-1 text-xs font-semibold text-[#ff9f0a]" title="Crear tarea recordatorio para controlar visitas y armar exposición">+ Recordatorio</button>
+                  </div>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-xs text-left border-collapse">
+                    <thead class="text-[#98989d] border-b border-white/10">
+                      <tr><th class="py-1.5 px-2">Desde</th><th class="py-1.5 px-2">Hasta</th><th class="py-1.5 px-2 text-right">Días</th><th class="py-1.5 px-2 text-right">Visitas</th><th class="py-1.5 px-2 text-right">Var.</th><th class="py-1.5 px-2 w-8"></th></tr>
+                    </thead>
+                    <tbody id="vpList" class="divide-y divide-white/5"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Consultas por Canal + Control Mensual -->
+              <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                <div class="cu-elevated p-4 space-y-2">
+                  <h3 class="text-xs font-semibold uppercase tracking-wider text-[#98989d]">Consultas por medio / canal</h3>
+                  <table class="w-full text-xs text-left border-collapse">
+                    <thead class="text-[#98989d] border-b border-white/10">
+                      <tr><th class="py-1.5 px-1">Medio</th><th class="py-1.5 px-1 text-center">Últ. mes</th><th class="py-1.5 px-1 text-center">Acum.</th><th class="py-1.5 px-1 text-right">Tot.</th><th class="py-1.5 px-1 text-right">%</th></tr>
+                    </thead>
+                    <tbody id="channelsList" class="divide-y divide-white/5"></tbody>
+                  </table>
+                </div>
+                <div class="cu-elevated p-4 space-y-2">
+                  <div class="flex items-center justify-between">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-[#98989d]">Control mensual (consultas y muestras)</h3>
+                    <button id="btnAddMonth" type="button" class="cu-btn-secondary px-2 py-1 text-[11px] font-medium">+ Mes</button>
+                  </div>
+                  <table class="w-full text-xs text-left border-collapse">
+                    <thead class="text-[#98989d] border-b border-white/10">
+                      <tr><th class="py-1.5 px-1">Mes</th><th class="py-1.5 px-1 text-center">Consultas</th><th class="py-1.5 px-1 text-center">Muestras</th><th class="py-1.5 px-1 w-6"></th></tr>
+                    </thead>
+                    <tbody id="monthlyList" class="divide-y divide-white/5"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Consultas CRM vinculadas a esta propiedad (sin duplicar) -->
+              <div class="cu-elevated p-4 space-y-2">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-xs font-semibold uppercase tracking-wider text-[#98989d]">Consultas CRM vinculadas a esta propiedad</h3>
+                  <span id="propLinkedInqCount" class="text-[11px] font-mono-code text-[#30d158]">0</span>
+                </div>
+                <div id="propLinkedInqList" class="text-xs space-y-1.5"></div>
+              </div>
+
+              <!-- Gráficos -->
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="cu-elevated p-4">
+                  <div class="text-[11px] font-semibold text-[#98989d] text-center mb-2 uppercase">Control Mensual de Consultas y Muestras</div>
+                  <div class="relative h-52"><canvas id="chartMonthly"></canvas></div>
+                </div>
+                <div class="cu-elevated p-4">
+                  <div class="text-[11px] font-semibold text-[#98989d] text-center mb-2 uppercase">Consultas Generales por Tipo (%)</div>
+                  <div class="relative h-52"><canvas id="chartChannels"></canvas></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SUB-TAB 2: MARKETPLACE -->
+            <div id="tabMarketplace" class="hidden p-5 space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Estado Facebook Marketplace</label>
+                  <select id="mpStatus" class="cu-input w-full px-2.5 py-1.5 text-xs font-semibold">
+                    <option value="Pendiente">Pendiente</option><option value="Publicado">Publicado</option><option value="Pausado">Pausado</option><option value="Vendido">Vendido</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Precio numérico (copiar)</label>
+                  <div class="flex gap-1.5 min-w-0 w-full">
+                    <input id="mpNumericPrice" type="text" class="cu-input flex-1 min-w-0 w-0 px-2.5 py-1.5 text-xs font-mono-code" />
+                    <button type="button" data-copy="mpNumericPrice" class="copy-btn cu-btn-secondary shrink-0 px-2.5 py-1 text-[11px] font-medium whitespace-nowrap">Copiar</button>
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Fecha publicación FB</label>
+                  <input id="mpDate" type="date" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                </div>
+              </div>
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <label class="text-[11px] text-[#98989d]">Título Marketplace</label>
+                  <button type="button" data-copy="mpTitle" class="copy-btn text-[11px] font-medium text-[#0a84ff]">Copiar título</button>
+                </div>
+                <input id="mpTitle" type="text" class="cu-input w-full px-3 py-1.5 text-xs" />
+              </div>
+              <div>
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label class="text-[11px] text-[#98989d]">Texto de publicación (informativo y sobrio)</label>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <button id="btnOpenPropPhotosFolder" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-semibold text-[#64d2ff]">Abrir carpeta de fotos</button>
+                    <button id="btnGeminiOne" type="button" class="px-2.5 py-1 text-[11px] font-semibold bg-[#5e5ce6] hover:brightness-110 text-white rounded-lg">Depurar con Gemini</button>
+                    <button type="button" data-copy="mpPostText" class="copy-btn cu-btn-secondary px-2.5 py-1 text-[11px] font-medium">Copiar texto</button>
+                  </div>
+                </div>
+                <textarea id="mpPostText" rows="9" class="cu-input w-full px-3 py-2 text-xs leading-relaxed"></textarea>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Link publicación FB</label>
+                  <input id="mpFbLink" type="url" placeholder="https://www.facebook.com/marketplace/item/..." class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Notas internas</label>
+                  <input id="mpNotes" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                </div>
+              </div>
+            </div>
+
+            <!-- SUB-TAB 3: DATOS, SERVICIOS Y PAPELES (DOCUMENTACION) -->
+            <div id="tabDatos" class="hidden p-5 space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Código único</label>
+                  <input id="fCode" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code font-bold" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Tipología de Propiedad</label>
+                  <select id="fPropType" class="cu-input w-full px-2.5 py-1.5 text-xs"></select>
+                </div>
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Tipología de Operación</label>
+                  <select id="fOpType" class="cu-input w-full px-2.5 py-1.5 text-xs"></select>
+                </div>
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Precio completo (texto)</label>
+                  <input id="fPrice" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-[#30d158] mb-1">Precio USD</label>
+                  <input id="fPriceUsd" type="number" min="0" placeholder="Ej. 19500" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-[#64d2ff] mb-1">Precio Pesos (ARS $)</label>
+                  <input id="fPriceArs" type="number" min="0" placeholder="Ej. 450000" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-[#ff9f0a] mb-1">Expensas</label>
+                  <input id="fExpensesAmount" type="number" min="0" placeholder="Ej. 45000" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Moneda Expensas</label>
+                  <select id="fExpensesCurrency" class="cu-input w-full px-2 py-1.5 text-xs"><option value="ARS">ARS ($)</option><option value="USD">USD</option></select>
+                </div>
+              </div>
+              <div id="expensesRuleHint" class="hidden text-[11px] px-3 py-1.5 rounded-lg bg-[#ff9f0a]/15 text-[#ff9f0a] border border-[#ff9f0a]/30">
+                Aviso preventivo: al figurar 1 USD o 1 ARS, el sistema toma las expensas como valor principal de la publicación.
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Dirección</label>
+                  <input id="fAddress" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Entre calles</label>
+                  <input id="fBetween" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Localidad / Barrio</label>
+                  <input id="fLocation" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Superficies y medidas</label>
+                  <textarea id="fSurfaces" rows="2" class="cu-input w-full px-2.5 py-1.5 text-xs"></textarea>
+                </div>
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Características</label>
+                  <textarea id="fFeatures" rows="2" class="cu-input w-full px-2.5 py-1.5 text-xs"></textarea>
+                </div>
+              </div>
+              <div>
+                <label class="block text-[11px] text-[#98989d] mb-1">Servicios detallados</label>
+                <input id="fServices" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                <div id="servicesPills" class="flex flex-wrap gap-1.5 mt-2"></div>
+              </div>
+
+              <!-- Checklist Documental (Del Vault Trabajo y Datos) -->
+              <div class="cu-elevated p-4 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <h4 class="text-xs font-semibold uppercase tracking-wider text-[#98989d]">Checklist de Papeles y Documentación</h4>
+                  <span id="docsProgressBadge" class="text-[11px] font-mono-code text-[#30d158]">0/6</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 text-xs">
+                  <label class="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-white/5 hover:bg-white/10"><input type="checkbox" data-doc-key="autorizacion" class="accent-[#0a84ff]" /><span>Autorización de Venta</span></label>
+                  <label class="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-white/5 hover:bg-white/10"><input type="checkbox" data-doc-key="escritura" class="accent-[#0a84ff]" /><span>Escritura / Boleto</span></label>
+                  <label class="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-white/5 hover:bg-white/10"><input type="checkbox" data-doc-key="dni" class="accent-[#0a84ff]" /><span>DNI de Propietarios</span></label>
+                  <label class="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-white/5 hover:bg-white/10"><input type="checkbox" data-doc-key="mensura" class="accent-[#0a84ff]" /><span>Plano de Mensura</span></label>
+                  <label class="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-white/5 hover:bg-white/10"><input type="checkbox" data-doc-key="construccion" class="accent-[#0a84ff]" /><span>Plano Obra / Final</span></label>
+                  <label class="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-white/5 hover:bg-white/10"><input type="checkbox" data-doc-key="impuestos" class="accent-[#0a84ff]" /><span>Boletas API, TGI y Aguas</span></label>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Link web institucional</label>
+                  <input id="fUrl" type="url" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Agente / Contacto</label>
+                  <input id="fAgent" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Descripción completa</label>
+                  <textarea id="fDescription" rows="4" class="cu-input w-full px-2.5 py-1.5 text-xs"></textarea>
+                </div>
+                <div>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Notas de tasación / observaciones</label>
+                  <textarea id="fValuationNotes" rows="4" placeholder="Comparables, margen de negociación, observaciones legales..." class="cu-input w-full px-2.5 py-1.5 text-xs"></textarea>
+                </div>
+              </div>
+            </div>
+
+            <!-- SUB-TAB 4: FOTOS + SUBIDA MANUAL + DESCARTADAS -->
+            <div id="tabFotos" class="hidden p-5 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <button id="btnManualPhotoUpload" type="button" class="cu-btn-primary px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5">
+                    <i data-lucide="image-plus" class="w-3.5 h-3.5"></i><span>Subir fotos a esta propiedad</span>
+                  </button>
+                  <input id="manualPhotoInput" type="file" accept="image/*" multiple class="hidden" />
+                  <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Hacé clic en cualquier foto para incluirla o descartarla.">?</button>
+                </div>
+                <label class="inline-flex items-center gap-2 text-xs text-[#d1d1d6] cursor-pointer">
+                  <input id="toggleDiscarded" type="checkbox" class="accent-[#0a84ff]" />
+                  <span>Ver descartadas (<span id="discardedCount">0</span>)</span>
+                </label>
+              </div>
+              <div id="photoGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- DATABASE TABLE VIEW -->
+      <section id="workspaceTable" class="hidden cu-card overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-white/10 bg-[#242426] flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-1.5">
+              <h2 class="text-sm font-semibold text-white">Base de Datos de Propiedades</h2>
+              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Filtrá por moneda, rango de precio o texto y abrí cualquier ficha al instante.">?</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <input id="tableSearch" type="text" placeholder="Filtrar tabla..." class="cu-input px-3 py-1.5 text-xs" />
+            <select id="tableFilterCurrency" class="cu-input px-2.5 py-1.5 text-xs">
+              <option value="ALL">Moneda: Todas</option><option value="USD">Solo USD</option><option value="ARS">Solo ARS ($)</option>
+            </select>
+            <input id="tableFilterMin" type="number" min="0" placeholder="Mín." class="cu-input w-24 px-2.5 py-1.5 text-xs font-mono-code" />
+            <input id="tableFilterMax" type="number" min="0" placeholder="Máx." class="cu-input w-24 px-2.5 py-1.5 text-xs font-mono-code" />
+            <button id="btnTableExportExcel" type="button" class="cu-btn-green px-3.5 py-1.5 text-xs font-semibold">Exportar Excel</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-[#1c1c1e] border-b border-white/10 text-[#98989d] font-semibold whitespace-nowrap">
+              <tr>
+                <th data-sort-col="code" class="py-2.5 px-2.5">Código<span class="sort-ind"> ▲</span></th>
+                <th data-sort-col="owner" class="py-2.5 px-2.5">Propietario<span class="sort-ind"></span></th>
+                <th data-sort-col="address" class="py-2.5 px-2.5">Dirección<span class="sort-ind"></span></th>
+                <th data-sort-col="location" class="py-2.5 px-2.5">Localidad<span class="sort-ind"></span></th>
+                <th data-sort-col="type" class="py-2.5 px-2.5">Tipología / Op.<span class="sort-ind"></span></th>
+                <th data-sort-col="usd" class="py-2.5 px-2.5 text-right">Precio USD<span class="sort-ind"></span></th>
+                <th data-sort-col="ars" class="py-2.5 px-2.5 text-right">Precio ARS<span class="sort-ind"></span></th>
+                <th data-sort-col="exp" class="py-2.5 px-2.5 text-right">Expensas<span class="sort-ind"></span></th>
+                <th data-sort-col="mpStatus" class="py-2.5 px-2.5">Estado FB<span class="sort-ind"></span></th>
+                <th data-sort-col="marketStatus" class="py-2.5 px-2.5">Mercado<span class="sort-ind"></span></th>
+                <th data-sort-col="days" class="py-2.5 px-2.5 text-right">Días<span class="sort-ind"></span></th>
+                <th data-sort-col="visits" class="py-2.5 px-2.5 text-right">Visitas<span class="sort-ind"></span></th>
+                <th data-sort-col="inq" class="py-2.5 px-2.5 text-right">Cons.<span class="sort-ind"></span></th>
+                <th data-sort-col="showings" class="py-2.5 px-2.5 text-right">Muest.<span class="sort-ind"></span></th>
+                <th data-sort-col="photos" class="py-2.5 px-2.5 text-center">Fotos<span class="sort-ind"></span></th>
+              </tr>
+            </thead>
+            <tbody id="dbTableBody" class="divide-y divide-white/5"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- MAIN TAB: CALENDARIO (VISTA MENSUAL Y CRONOLOGÍA)                     -->
+    <!-- ===================================================================== -->
+    <section id="sectionCalendario" class="hidden space-y-4">
+      <div id="workspaceCalendar" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div class="lg:col-span-8 cu-card p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <button id="btnCalPrev" type="button" class="cu-btn-secondary px-2.5 py-1 text-xs">‹</button>
+              <h2 id="calendarMonthTitle" class="text-sm font-semibold text-white min-w-[140px] text-center">Mes Año</h2>
+              <button id="btnCalNext" type="button" class="cu-btn-secondary px-2.5 py-1 text-xs">›</button>
+              <button id="btnCalToday" type="button" class="cu-btn-secondary px-2.5 py-1 text-xs text-[#64d2ff]">Hoy</button>
+            </div>
+            <div class="flex items-center gap-2 text-[10px] text-[#98989d]">
+              <span class="px-1.5 py-0.5 rounded bg-[#ff453a]/25 text-[#ff6961]">Alta</span>
+              <span class="px-1.5 py-0.5 rounded bg-[#ff9f0a]/25 text-[#ff9f0a]">Media</span>
+              <span class="px-1.5 py-0.5 rounded bg-[#30d158]/20 text-[#30d158]">Baja / C: Consultas</span>
+              <span class="px-1.5 py-0.5 rounded bg-[#bf5af2]/20 text-[#d8b4fe]">A: Agenda</span>
+            </div>
+          </div>
+          <div class="grid grid-cols-7 gap-1.5 text-[10px] font-semibold text-[#98989d] text-center uppercase">
+            <div>Lun</div><div>Mar</div><div>Mié</div><div>Jue</div><div>Vie</div><div>Sáb</div><div>Dom</div>
+          </div>
+          <div id="calendarGridBody" class="grid grid-cols-7 gap-1.5"></div>
+        </div>
+        <aside class="lg:col-span-4 cu-card p-4 space-y-3 max-h-[660px] flex flex-col">
+          <div class="border-b border-white/10 pb-2 flex items-center gap-1.5">
+            <h3 id="calendarChronoTitle" class="text-xs font-semibold text-white">Cronología del Mes</h3>
+            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Hacé clic en un día del calendario para filtrar o ver el mes completo.">?</button>
+          </div>
+          <div id="calendarChronoList" class="overflow-y-auto flex-1 space-y-3 pr-1"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- MAIN TAB 2: CRM INMOBILIARIO (INSPIRED BY VAULT "TRABAJO Y DATOS")    -->
+    <!-- ===================================================================== -->
+    <section id="sectionCrm" class="hidden space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="cu-segmented inline-flex flex-wrap gap-1 text-xs font-medium">
+          <button type="button" data-crm-tab="clientes" class="crm-tab-btn cu-seg-btn active px-3.5 py-1.5">Clientes (A/B/C)</button>
+          <button type="button" data-crm-tab="consultas" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">Consultas y Matching</button>
+          <button type="button" data-crm-tab="agenda" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">Actividad Semanal</button>
+          <button type="button" data-crm-tab="vendido" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">Vendido Acumulado</button>
+          <button type="button" data-crm-tab="speech" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">Speech y Mensajería</button>
+        </div>
+        <div id="crmQuickSummary" class="text-xs text-[#98989d] font-mono-code"></div>
+      </div>
+
+      <!-- CRM 1: CLIENTES (A/B/C) -->
+      <div id="crmClientes" class="cu-card p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-1.5">
+              <h2 class="text-sm font-semibold text-white">Cartera de Clientes (Calificación A / B / C)</h2>
+              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="A: Exclusivos / Vendedores-Compradores activos · B: Prospectos / ACM presentada · C: Directorio / Nuevos contactos.">?</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="filterClientRating" class="cu-input px-2.5 py-1.5 text-xs">
+              <option value="ALL">Todas (A/B/C)</option><option value="A">Calificación A</option><option value="B">Calificación B</option><option value="C">Calificación C</option>
+            </select>
+            <input id="searchClients" type="text" placeholder="Buscar cliente..." class="cu-input px-3 py-1.5 text-xs" />
+          </div>
+        </div>
+        <form id="formAddClient" class="cu-elevated p-4 grid grid-cols-1 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
+          <input id="clName" type="text" required placeholder="Nombre y apellido *" class="cu-input px-2.5 py-1.5 text-xs sm:col-span-2" />
+          <select id="clRating" class="cu-input px-2 py-1.5 text-xs">
+            <option value="A">Calificación A</option><option value="B" selected>Calificación B</option><option value="C">Calificación C</option>
+          </select>
+          <select id="clType" class="cu-input px-2 py-1.5 text-xs">
+            <option value="Vendedor">Vendedor</option><option value="Comprador">Comprador</option><option value="Locador">Locador</option><option value="Inquilino">Inquilino</option><option value="Referido / Indirecto">Referido / Indirecto</option>
+          </select>
+          <input id="clPhone" type="text" placeholder="Teléfono / WhatsApp" class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
+          <input id="clLocation" type="text" placeholder="Localidad" class="cu-input px-2.5 py-1.5 text-xs" />
+          <input id="clEmail" type="email" placeholder="E-mail" class="cu-input px-2.5 py-1.5 text-xs" />
+          <input id="clProfession" type="text" placeholder="Profesión / Trabajo" class="cu-input px-2.5 py-1.5 text-xs" />
+          <input id="clRelationship" type="text" placeholder="Relación / Referido por" class="cu-input px-2.5 py-1.5 text-xs" />
+          <div class="sm:col-span-2 min-w-0 flex flex-col gap-1">
+            <div class="flex gap-1.5 min-w-0 w-full">
+              <input id="clPropInput" type="text" list="dlProperties" placeholder="Buscar propiedad o escribir nombre libre..." class="cu-input flex-1 min-w-0 w-0 px-2.5 py-1.5 text-xs" />
+              <button id="btnAddClientPropFree" type="button" class="cu-btn-secondary shrink-0 px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap">+ Vincular</button>
+            </div>
+            <div id="clPendingChips" class="flex flex-wrap gap-1"></div>
+          </div>
+          <input id="clNotes" type="text" placeholder="Observaciones" class="cu-input px-2.5 py-1.5 text-xs" />
+          <button type="submit" class="cu-btn-primary px-3 py-1.5 text-xs font-semibold">+ Agregar Cliente</button>
+        </form>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead class="text-[#98989d] border-b border-white/10">
+              <tr><th class="py-2 px-2">Calif.</th><th class="py-2 px-2">Nombre</th><th class="py-2 px-2">Tipo</th><th class="py-2 px-2">Teléfono / Email</th><th class="py-2 px-2">Localidad / Profesión</th><th class="py-2 px-2">Propiedad / Notas</th><th class="py-2 px-2 w-10"></th></tr>
+            </thead>
+            <tbody id="clientsTableBody" class="divide-y divide-white/5"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- CRM 2: CONSULTAS / LEADS + MATCHING AUTOMÁTICO -->
+      <div id="crmConsultas" class="hidden cu-card p-5 space-y-4">
+        <div>
+          <div class="flex items-center gap-1.5">
+            <h2 class="text-sm font-semibold text-white">Seguimiento de Consultas / Leads y Matching Automático</h2>
+            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Registrá cada consulta (C = Comprador, BDD = Base de Datos, POT = Potencial) y cruzá automáticamente su presupuesto con tu cartera activa.">?</button>
+          </div>
+        </div>
+        <form id="formAddInquiry" class="cu-elevated p-4 grid grid-cols-1 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
+          <input id="inqDate" type="date" class="cu-input px-2.5 py-1.5 text-xs" />
+          <input id="inqName" type="text" list="dlClients" required placeholder="Cliente o nombre nuevo *" class="cu-input px-2.5 py-1.5 text-xs" />
+          <input id="inqPhone" type="text" placeholder="Teléfono" class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
+          <select id="inqChannel" class="cu-input px-2 py-1.5 text-xs">
+            <option value="WhatsApp">WhatsApp</option><option value="Facebook Marketplace">Facebook Marketplace</option><option value="Llamada">Llamada</option><option value="Web Excellence">Web Excellence</option><option value="Cartel">Cartel</option><option value="Instagram">Instagram</option><option value="Referido">Referido</option>
+          </select>
+          <input id="inqPropCode" type="text" list="dlProperties" placeholder="Propiedad (RAIZ-...)" class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
+          <select id="inqBusinessType" class="cu-input px-2 py-1.5 text-xs">
+            <option value="Compra">Negocio: Compra</option><option value="Alquiler">Negocio: Alquiler</option><option value="Alquiler Temporario">Alq. Temporario</option><option value="Tasación / Venta">Tasación / Venta</option><option value="Inversión">Inversión</option>
+          </select>
+          <select id="inqTag" class="cu-input px-2 py-1.5 text-xs">
+            <option value="POT">POT (Potencial)</option><option value="C">C (Comprador)</option><option value="BDD">BDD (Base Datos)</option>
+          </select>
+          <select id="inqLoyalty" class="cu-input px-2 py-1.5 text-xs">
+            <option value="En Proceso">Fidelizado: En Proceso</option><option value="Sí">Fidelizado: Sí</option><option value="Sin Respuesta">Sin Respuesta</option><option value="No">No</option>
+          </select>
+          <select id="inqCurrency" class="cu-input px-2 py-1.5 text-xs"><option value="USD">Presupuesto USD</option><option value="ARS">Presupuesto ARS</option></select>
+          <input id="inqBudget" type="number" min="0" placeholder="Presupuesto máx." class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
+          <input id="inqNotes" type="text" placeholder="Qué busca (ej. terreno +15m frente)..." class="cu-input px-2.5 py-1.5 text-xs sm:col-span-2" />
+          <button type="submit" class="cu-btn-primary px-3 py-1.5 text-xs font-semibold">+ Registrar Consulta</button>
+        </form>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead class="text-[#98989d] border-b border-white/10">
+              <tr><th class="py-2 px-2">Fecha</th><th class="py-2 px-2">Lead</th><th class="py-2 px-2">Medio / Tag</th><th class="py-2 px-2">Propiedad / Búsqueda</th><th class="py-2 px-2 text-right">Presupuesto</th><th class="py-2 px-2">Matching Cartera</th><th class="py-2 px-2 w-10"></th></tr>
+            </thead>
+            <tbody id="inquiriesTableBody" class="divide-y divide-white/5"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- CRM 3: AGENDA DE ACTIVIDAD SEMANAL (LUNES A DOMINGO + 3 CATEGORÍAS + ETIQUETAS) -->
+      <div id="crmAgenda" class="hidden cu-card p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-1.5">
+              <h2 class="text-sm font-semibold text-white">Agenda Semanal (Lunes a Domingo)</h2>
+              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Elegí cualquier día en el calendario para seleccionar su semana completa (Lunes a Domingo).">?</button>
+            </div>
+          </div>
+          <div class="flex flex-col items-end gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <select id="wkMonthSelect" class="cu-input px-2.5 py-1.5 text-xs font-semibold">
+                <option value="0">Enero</option><option value="1">Febrero</option><option value="2">Marzo</option><option value="3">Abril</option>
+                <option value="4">Mayo</option><option value="5">Junio</option><option value="6">Julio</option><option value="7">Agosto</option>
+                <option value="8">Septiembre</option><option value="9">Octubre</option><option value="10">Noviembre</option><option value="11">Diciembre</option>
+              </select>
+              <select id="wkYearSelect" class="cu-input px-2.5 py-1.5 text-xs font-mono-code">
+                <option value="2025">2025</option><option value="2026" selected>2026</option><option value="2027">2027</option>
+              </select>
+              <input id="wkCalendarPick" type="hidden" />
+              <span id="wkComputedLabel" class="text-xs font-mono-code font-semibold px-2.5 py-1.5 rounded-lg bg-[#0a84ff]/20 text-[#64d2ff]">Semana actual</span>
+            </div>
+            <div id="wkWeekButtons" class="flex flex-wrap gap-1.5 justify-end"></div>
+          </div>
+        </div>
+        <form id="formAddWeekAction" class="cu-elevated p-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-2.5">
+          <select id="wkActionCategory" class="cu-input px-2.5 py-1.5 text-xs font-semibold">
+            <option value="Contactación">Contactación</option>
+            <option value="Seguimientos">Seguimientos</option>
+            <option value="Comercialización">Comercialización</option>
+          </select>
+          <select id="wkActionType" class="cu-input px-2.5 py-1.5 text-xs sm:col-span-2"></select>
+          <input id="wkActionTag" type="text" list="dlClients" placeholder="Etiqueta / Cliente / Origen" class="cu-input px-2.5 py-1.5 text-xs" />
+          <input id="wkActionNotes" type="text" placeholder="Detalle opcional..." class="cu-input px-2.5 py-1.5 text-xs" />
+          <button type="submit" class="cu-btn-primary px-3 py-1.5 text-xs font-semibold">+ Registrar Acción</button>
+        </form>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="cu-elevated p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between border-b border-white/10 pb-2">
+              <span class="text-xs font-semibold text-[#64d2ff]">Contactación</span>
+              <span id="wkCountC" class="text-xs font-mono-code font-bold text-white">0</span>
+            </div>
+            <div id="wkColContactacion" class="space-y-2 max-h-80 overflow-y-auto"></div>
+          </div>
+          <div class="cu-elevated p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between border-b border-white/10 pb-2">
+              <span class="text-xs font-semibold text-[#bf5af2]">Seguimientos</span>
+              <span id="wkCountS" class="text-xs font-mono-code font-bold text-white">0</span>
+            </div>
+            <div id="wkColSeguimientos" class="space-y-2 max-h-80 overflow-y-auto"></div>
+          </div>
+          <div class="cu-elevated p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between border-b border-white/10 pb-2">
+              <span class="text-xs font-semibold text-[#30d158]">Comercialización + Consultas</span>
+              <span id="wkCountM" class="text-xs font-mono-code font-bold text-white">0</span>
+            </div>
+            <div id="wkColComercializacion" class="space-y-2 max-h-80 overflow-y-auto"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CRM 4: VENDIDO ACUMULADO + ANÁLISIS ANUAL DE VENTAS -->
+      <div id="crmVendido" class="hidden cu-card p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3 flex-wrap">
+            <div class="cu-segmented inline-flex gap-1 text-xs font-medium">
+              <button type="button" data-sold-subtab="lista" class="sold-subtab-btn cu-seg-btn active px-3 py-1">Lista y Total Anual</button>
+              <button type="button" data-sold-subtab="analisis" class="sold-subtab-btn cu-seg-btn px-3 py-1">Análisis de Ventas (Gráficos)</button>
+            </div>
+            <select id="soldYearFilter" class="cu-input px-2.5 py-1 text-xs font-mono-code">
+              <option value="ALL">Todos los años</option>
+              <option value="2026" selected>Año 2026</option>
+              <option value="2025">Año 2025</option>
+              <option value="2027">Año 2027</option>
+            </select>
+          </div>
+          <div class="flex gap-2.5 flex-wrap">
+            <div class="cu-elevated px-3.5 py-2 text-right">
+              <div class="text-[10px] text-[#98989d]">Volumen Anual USD</div>
+              <div id="kpiVolUsd" class="text-sm font-bold font-mono-code text-white">U$D 0</div>
+            </div>
+            <div class="cu-elevated px-3.5 py-2 text-right">
+              <div class="text-[10px] text-[#98989d]">Comisiones USD</div>
+              <div id="kpiSoldUsd" class="text-sm font-bold font-mono-code text-[#30d158]">U$D 0</div>
+            </div>
+            <div class="cu-elevated px-3.5 py-2 text-right">
+              <div class="text-[10px] text-[#98989d]">Comisiones ARS</div>
+              <div id="kpiSoldArs" class="text-sm font-bold font-mono-code text-[#64d2ff]">$ 0</div>
+            </div>
+          </div>
+        </div>
+
+        <div id="soldPanelLista" class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/30 border border-white/10 text-[11px]">
+            <span id="dollarRateBadge" class="font-mono-code text-[#64d2ff]">Dólar Oficial Prom.: cargando...</span>
+            <button id="btnRefreshDollar" type="button" class="text-[#0a84ff] hover:underline font-medium">Actualizar cotización</button>
+          </div>
+          <form id="formAddSold" class="cu-elevated p-4 grid grid-cols-1 sm:grid-cols-3 md:grid-cols-8 gap-2.5">
+            <input id="sdCode" type="text" list="dlAvailableForSale" placeholder="Propiedad (no vendida)" class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
+            <input id="sdAddress" type="text" required placeholder="Dirección *" class="cu-input px-2.5 py-1.5 text-xs sm:col-span-2" />
+            <input id="sdYear" type="number" value="2026" class="cu-input px-2 py-1.5 text-xs font-mono-code" />
+            <input id="sdAmountUsd" type="number" min="0" placeholder="Monto USD" class="cu-input px-2.5 py-1.5 text-xs font-mono-code text-[#30d158]" />
+            <input id="sdAmountArs" type="number" min="0" placeholder="Monto ARS ($)" class="cu-input px-2.5 py-1.5 text-xs font-mono-code text-[#64d2ff]" />
+            <input id="sdPct" type="number" step="0.1" placeholder="Com. %" class="cu-input px-2 py-1.5 text-xs font-mono-code" />
+            <button type="submit" class="cu-btn-green px-3 py-1.5 text-xs font-semibold">+ Registrar</button>
+            <input id="sdNotes" type="text" placeholder="Observaciones (podés sobreescribir USD o ARS libremente sin alterar la otra moneda)..." class="cu-input px-2.5 py-1.5 text-xs col-span-full" />
+          </form>
+          <div class="overflow-x-auto">
+            <table class="w-full text-xs text-left border-collapse">
+              <thead class="text-[#98989d] border-b border-white/10">
+                <tr><th class="py-2 px-2">Año</th><th class="py-2 px-2">Código</th><th class="py-2 px-2">Dirección / Tipología</th><th class="py-2 px-2 text-right">Monto Final</th><th class="py-2 px-2 text-right">Comisión</th><th class="py-2 px-2">Observaciones</th><th class="py-2 px-2 w-8"></th></tr>
+              </thead>
+              <tbody id="soldTableBody" class="divide-y divide-white/5"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="soldPanelAnalisis" class="hidden space-y-4">
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div class="cu-elevated p-3.5"><div class="text-[11px] text-[#98989d]">Sale-to-List Ratio Promedio</div><div id="kpiAvgSaleRatio" class="text-xl font-bold font-mono-code text-[#bf5af2] mt-0.5">100%</div></div>
+            <div class="cu-elevated p-3.5"><div class="text-[11px] text-[#98989d]">Días Promedio en Mercado (DOM)</div><div id="kpiAvgDom" class="text-xl font-bold font-mono-code text-[#64d2ff] mt-0.5">0 días</div></div>
+            <div class="cu-elevated p-3.5"><div class="text-[11px] text-[#98989d]">Salario Mensual Prom. (USD)</div><div id="kpiAvgSalaryAnalysis" class="text-xl font-bold font-mono-code text-[#30d158] mt-0.5">U$D 0</div></div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="cu-elevated p-4"><div class="text-[11px] font-semibold text-[#98989d] text-center mb-2 uppercase">Estacionalidad Mensual de Comisiones</div><div class="relative h-52"><canvas id="chartSalesMonthly"></canvas></div></div>
+            <div class="cu-elevated p-4"><div class="text-[11px] font-semibold text-[#98989d] text-center mb-2 uppercase">Ventas por Tipología de Propiedad</div><div class="relative h-52"><canvas id="chartSalesByType"></canvas></div></div>
+          </div>
+          <div class="cu-elevated p-4"><div class="text-[11px] font-semibold text-[#98989d] text-center mb-2 uppercase">Ratio Cierre vs. Precio Publicado por Operación (%)</div><div class="relative h-48"><canvas id="chartSalesRatio"></canvas></div></div>
+        </div>
+      </div>
+
+      <!-- CRM 5: SPEECH Y MENSAJERÍA -->
+      <div id="crmSpeech" class="hidden cu-card p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-1.5">
+              <h2 class="text-sm font-semibold text-white">Speech, Mensajería y Mails Intraempresa</h2>
+              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Autocompletá cualquier plantilla con la propiedad seleccionada y copiala en 1 clic.">?</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="speechPropSelect" class="cu-input px-2.5 py-1.5 text-xs min-w-[190px]"></select>
+            <select id="speechClientSelect" class="cu-input px-2.5 py-1.5 text-xs min-w-[170px]"></select>
+            <button id="btnNewSpeech" type="button" class="cu-btn-primary px-3 py-1.5 text-xs font-semibold">+ Nuevo Speech</button>
+          </div>
+        </div>
+        <div id="speechCardsGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- MAIN TAB 3: SUBIDA DE ARCHIVOS (DEDICATED VIEW)                       -->
+    <!-- ===================================================================== -->
+    <section id="sectionArchivos" class="hidden space-y-5">
+      <div class="cu-card p-6 space-y-5">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-1.5">
+              <h2 class="text-base font-semibold text-white">Importación Masiva y Carga de Propiedades</h2>
+              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Motor de tareas asíncronas en segundo plano: procesa carpetas de 3.900+ archivos, archivos .ZIP masivos, PDFs multipágina y páginas web guardadas (HTML + _files) filtrando duplicados, logos, QR y teselas del mapa.">?</button>
+            </div>
+          </div>
+          <button id="btnGoManualFromUpload" type="button" class="cu-btn-secondary px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
+            <i data-lucide="plus" class="w-3.5 h-3.5 text-[#0a84ff]"></i><span>O crear propiedad manualmente</span>
+          </button>
+        </div>
+
+        <div id="dropZone" class="border-2 border-dashed border-white/15 hover:border-[#0a84ff] bg-[#141416] rounded-2xl p-10 text-center transition-colors space-y-4">
+          <div class="w-14 h-14 rounded-2xl bg-[#0a84ff]/15 text-[#0a84ff] mx-auto flex items-center justify-center">
+            <i data-lucide="upload-cloud" class="w-7 h-7"></i>
+          </div>
+          <div>
+            <div class="inline-flex items-center justify-center gap-1.5">
+              <p class="text-sm font-semibold text-white">Arrastrá acá archivos PDF, carpetas HTML + _files o un archivo .ZIP</p>
+              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Los archivos originales se respaldan en backups_fuentes/ y se fusionan automáticamente por código RAGUSA-xxxx.">?</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+            <button id="btnSystemFolder" type="button" class="cu-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
+              <i data-lucide="folder-open" class="w-4 h-4"></i><span>Carpeta masiva (3.900+ archivos)</span>
+            </button>
+            <button id="btnSystemZip" type="button" class="px-4 py-2 text-xs font-semibold rounded-[10px] bg-[#5e5ce6] hover:brightness-110 text-white inline-flex items-center gap-1.5">
+              <i data-lucide="file-archive" class="w-4 h-4"></i><span>Cargar .ZIP masivo</span>
+            </button>
+            <button id="btnSystemFiles" type="button" class="cu-btn-secondary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
+              <i data-lucide="files" class="w-4 h-4"></i><span>Elegir PDF / HTML sueltos</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Live Batch Job Progress Panel -->
+        <div id="batchJobPanel" class="hidden cu-elevated p-4 space-y-2.5 border border-[#0a84ff]/40">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#0a84ff] animate-ping shrink-0"></span>
+              <span id="batchJobTitle" class="text-xs font-semibold text-white truncate">Procesando lote...</span>
+            </div>
+            <button id="btnCancelJob" type="button" class="cu-btn-danger px-2.5 py-1 text-[11px] font-semibold">Cancelar</button>
+          </div>
+          <div class="w-full h-2 bg-black/50 rounded-full overflow-hidden">
+            <div id="batchJobBar" class="h-full bg-[#0a84ff] transition-all duration-300" style="width: 0%"></div>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-[#98989d] font-mono-code">
+            <span id="batchJobStats">0 / 0 (0%)</span>
+            <span id="batchJobCurrent" class="truncate max-w-[320px]">Preparando...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- EXPORTACIONES (Excel Ejecutivo) -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="cu-card p-5 flex flex-col justify-between space-y-4 md:col-span-2">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl bg-[#30d158]/15 text-[#30d158] flex items-center justify-center shrink-0">
+                <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <h3 class="text-sm font-semibold text-white">Excel Ejecutivo (.XLSX)</h3>
+                <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Genera el libro con Dashboard navegable, Base de Datos con precios separados en USD y ARS, hojas de Exposición con gráficos nativos y PMKT.">?</button>
+              </div>
+            </div>
+            <button id="btnExportExcel" type="button" class="cu-btn-green px-5 py-2.5 text-xs font-semibold inline-flex items-center justify-center gap-2">
+              <i data-lucide="file-spreadsheet" class="w-4 h-4"></i><span>Exportar Excel Ejecutivo</span>
+            </button>
+          </div>
+          <div class="pt-3 border-t border-white/10 space-y-2">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Exportaciones por Base de Datos (.XLSX)</span>
+              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Genera libros Excel independientes y filtrables para cada módulo del CRM (Vendido incluye gráficas nativas de Excel).">?</button>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+              <button id="btnExpCal" type="button" class="cu-btn-secondary py-2 px-2.5 text-xs font-medium inline-flex items-center justify-center gap-1.5">
+                <i data-lucide="calendar" class="w-3.5 h-3.5 text-[#64d2ff]"></i><span>Solo Calendario</span>
+              </button>
+              <button id="btnExpClients" type="button" class="cu-btn-secondary py-2 px-2.5 text-xs font-medium inline-flex items-center justify-center gap-1.5">
+                <i data-lucide="users" class="w-3.5 h-3.5 text-[#30d158]"></i><span>Clientes</span>
+              </button>
+              <button id="btnExpInq" type="button" class="cu-btn-secondary py-2 px-2.5 text-xs font-medium inline-flex items-center justify-center gap-1.5">
+                <i data-lucide="message-square" class="w-3.5 h-3.5 text-[#ff9f0a]"></i><span>Consultas</span>
+              </button>
+              <button id="btnExpAgenda" type="button" class="cu-btn-secondary py-2 px-2.5 text-xs font-medium inline-flex items-center justify-center gap-1.5">
+                <i data-lucide="clipboard-list" class="w-3.5 h-3.5 text-[#bf5af2]"></i><span>Agenda Semanal</span>
+              </button>
+              <button id="btnExpSold" type="button" class="cu-btn-secondary py-2 px-2.5 text-xs font-medium inline-flex items-center justify-center gap-1.5">
+                <i data-lucide="bar-chart-3" class="w-3.5 h-3.5 text-[#30d158]"></i><span>Vendido + Gráficas</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Diagnostic Log Center -->
+      <div class="cu-card p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-[#ff9f0a]/15 text-[#ff9f0a] flex items-center justify-center">
+              <i data-lucide="terminal" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <div class="flex items-center gap-1.5">
+                <h3 class="text-sm font-semibold text-white">Centro de Logs y Diagnóstico de Errores</h3>
+                <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Registra automáticamente errores de Python, endpoints, importaciones y JavaScript en logs/crm_inmobiliario.log.">?</button>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <select id="logLevelFilter" class="cu-input px-2.5 py-1.5 text-xs">
+              <option value="ALL">Todos los eventos</option><option value="ERROR">Solo Errores</option><option value="WARNING">Advertencias</option><option value="INFO">Info</option>
+            </select>
+            <button id="btnRefreshLogs" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-medium">Actualizar</button>
+            <button id="btnExportLogs" type="button" class="cu-btn-primary px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5">
+              <i data-lucide="file-text" class="w-3.5 h-3.5"></i><span>Exportar Reporte de Logs (.txt)</span>
+            </button>
+          </div>
+        </div>
+        <div id="logViewerBox" class="bg-[#0d0d0f] border border-white/10 rounded-xl p-3 font-mono-code text-[11px] leading-relaxed text-[#d1d1d6] max-h-72 overflow-y-auto space-y-1">
+          <div class="text-[#98989d]">Cargando registros diagnósticos...</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- RIGHT FIXED COLUMN: 1/3 OBJETIVOS ("PROYECTO DE NEGOCIOS") + 2/3 TASKS / TAREAS -->
+  <aside id="rightRailColumn" class="w-full xl:w-[310px] shrink-0 xl:sticky xl:top-[66px] xl:h-[calc(100vh-84px)] flex flex-col gap-3">
+    <!-- TOP 1/3: OBJETIVOS + OVERLAY DIFUMINADO DE NOTIFICACIONES -->
+    <div class="cu-card p-3.5 flex flex-col xl:h-1/3 min-h-[225px] overflow-hidden relative">
+      <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-white/10 shrink-0">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <i data-lucide="target" class="w-3.5 h-3.5 text-[#0a84ff] shrink-0"></i>
+          <h3 class="text-xs font-semibold text-white truncate">Proyecto de Negocios</h3>
+        </div>
+        <button id="btnEditGoals" type="button" class="text-[11px] text-[#0a84ff] hover:underline font-medium shrink-0">Metas</button>
+      </div>
+      <div id="railGoalsBody" class="overflow-y-auto flex-1 pr-0.5 transition-all duration-500"></div>
+      <div id="goalsNotifOverlay" class="hidden absolute inset-0 z-10 p-3 bg-black/55 backdrop-blur-md items-center justify-center"></div>
+    </div>
+
+    <!-- BOTTOM 2/3: TASKS / TAREAS CON DEADLINES (MODAL FLOTANTE PARA AGREGAR) -->
+    <div class="cu-card p-3.5 flex flex-col xl:h-2/3 min-h-[340px] overflow-hidden">
+      <div class="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-white/10 shrink-0">
+        <div class="flex items-center gap-1.5">
+          <i data-lucide="check-square" class="w-3.5 h-3.5 text-[#30d158]"></i>
+          <h3 class="text-xs font-semibold text-white">Tareas y Eventos</h3>
+          <span id="railTasksCount" class="text-[10px] font-mono-code px-1.5 py-0.5 rounded-full bg-white/10 text-[#d1d1d6]">0</span>
+        </div>
+        <button id="btnOpenNewTaskModal" type="button" class="cu-btn-primary px-2.5 py-1 text-[11px] font-semibold">+ Nuevo</button>
+      </div>
+      <div class="relative mb-2 shrink-0">
+        <i data-lucide="search" class="w-3 h-3 text-[#8e8e93] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input id="railTaskSearch" type="text" placeholder="Buscar tareas o eventos..." class="cu-input w-full pl-7 pr-6 py-1 text-[11px]" />
+        <button id="btnClearTaskSearch" type="button" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-[#8e8e93] hover:text-white text-xs font-bold" title="Limpiar búsqueda">×</button>
+      </div>
+      <div class="cu-segmented grid grid-cols-3 gap-0.5 text-[10.5px] font-medium mb-2 shrink-0">
+        <button type="button" data-task-filter="hoy" class="task-filter-btn cu-seg-btn active py-1">Hoy (<span id="cntTaskHoy">0</span>)</button>
+        <button type="button" data-task-filter="pendientes" class="task-filter-btn cu-seg-btn py-1">Pend. (<span id="cntTaskPend">0</span>)</button>
+        <button type="button" data-task-filter="completadas" class="task-filter-btn cu-seg-btn py-1">Hechas (<span id="cntTaskComp">0</span>)</button>
+      </div>
+      <div id="railTasksList" class="overflow-y-auto flex-1 space-y-1.5 pr-0.5"></div>
+    </div>
+  </aside>
+  </div>
+
+  <!-- Relational Datalists for Cross-Database Auto-Fill -->
+  <datalist id="dlClients"></datalist>
+  <datalist id="dlProperties"></datalist>
+
+  <datalist id="dlAvailableForSale"></datalist>
+
+  <!-- MODAL FLOTANTE CENTRAL: PROYECTO DE NEGOCIOS (METAS SEMANALES + FÓRMULAS AUTOMÁTICAS) -->
+  <div id="goalsModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
+    <form id="formGoals" class="cu-card shadow-2xl max-w-lg w-full p-6 space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <div>
+          <div class="flex items-center gap-1.5">
+            <h3 class="text-sm font-semibold text-white">Proyecto de Negocios — Metas Semanales y Salario</h3>
+            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="El volumen anual y las ventas anuales necesarias se calculan automáticamente.">?</button>
+          </div>
+        </div>
+        <button id="btnCloseGoalsModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div><label class="block text-[11px] text-[#64d2ff] mb-1">Contactación semanal</label><input id="gWeeklyContactacion" type="number" min="1" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
+        <div><label class="block text-[11px] text-[#bf5af2] mb-1">Seguimientos semanales</label><input id="gWeeklySeguimientos" type="number" min="1" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
+        <div><label class="block text-[11px] text-[#30d158] mb-1">Comercialización semanal</label><input id="gWeeklyComercializacion" type="number" min="1" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div><label class="block text-[11px] text-[#30d158] font-semibold mb-1">Salario mensual propuesto (USD)</label><input id="gMonthlySalaryUsd" type="number" min="1" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
+        <div><label class="block text-[11px] text-[#ff9f0a] font-semibold mb-1">Comisión de ticket promedio (USD)</label><input id="gAvgTicketCommUsd" type="number" min="1" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-black/40 border border-white/10 rounded-xl p-3">
+        <div><label class="block text-[10px] text-[#98989d] mb-1">Volumen / Ingreso anual (auto: Salario × 12)</label><input id="gComputedAnnualVolume" type="text" readonly class="cu-input w-full px-2.5 py-1 text-xs font-mono-code text-white opacity-85" /></div>
+        <div><label class="block text-[10px] text-[#98989d] mb-1">Ventas anuales necesarias (auto)</label><input id="gComputedAnnualSales" type="text" readonly class="cu-input w-full px-2.5 py-1 text-xs font-mono-code text-[#ff9f0a] font-bold opacity-90" /></div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
+        <button id="btnCancelGoalsModal" type="button" class="cu-btn-secondary px-4 py-1.5 text-xs">Cancelar</button>
+        <button type="submit" class="cu-btn-primary px-5 py-1.5 text-xs font-semibold">Guardar Objetivos</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODAL FLOTANTE: NUEVA TAREA O EVENTO (v0.7.0: TIPO, COLOR, RECORDATORIOS MÚLTIPLES Y REPETICIÓN) -->
+  <div id="newTaskModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
+    <form id="formNewTaskModal" class="cu-card shadow-2xl max-w-xl w-full p-5 space-y-3.5 my-auto max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+        <div class="flex items-center gap-2">
+          <h3 class="text-sm font-semibold text-white">Nueva Tarea o Evento</h3>
+          <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Tarea: fecha y hora puntual con casilla de completado. Evento: rango desde/hasta (puede durar varios días) sin casilla de completado.">?</button>
+        </div>
+        <button id="btnCloseNewTaskModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+      </div>
+
+      <!-- Tipo: Tarea vs Evento -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <input type="hidden" id="mtItemType" value="task" />
+        <div class="cu-segmented inline-flex gap-1 text-xs font-medium">
+          <button type="button" data-mt-type="task" class="mt-type-btn cu-seg-btn active px-3 py-1">✓ Tarea</button>
+          <button type="button" data-mt-type="event" class="mt-type-btn cu-seg-btn px-3 py-1">📅 Evento (Rango)</button>
+        </div>
+        <!-- Color de casilla -->
+        <div class="flex items-center gap-1.5">
+          <span class="text-[10px] text-[#98989d]">Color:</span>
+          <div id="mtColorPalette" class="flex items-center gap-1">
+            <button type="button" data-mt-color="" class="mt-color-swatch w-4 h-4 rounded-full bg-[#3a3a3c] border border-white/30 transition-transform" title="Predeterminado"></button>
+            <button type="button" data-mt-color="blue" class="mt-color-swatch w-4 h-4 rounded-full bg-[#0a84ff] transition-transform" title="Azul"></button>
+            <button type="button" data-mt-color="green" class="mt-color-swatch w-4 h-4 rounded-full bg-[#30d158] transition-transform" title="Verde"></button>
+            <button type="button" data-mt-color="orange" class="mt-color-swatch w-4 h-4 rounded-full bg-[#ff9f0a] transition-transform" title="Naranja"></button>
+            <button type="button" data-mt-color="red" class="mt-color-swatch w-4 h-4 rounded-full bg-[#ff453a] transition-transform" title="Rojo"></button>
+            <button type="button" data-mt-color="purple" class="mt-color-swatch w-4 h-4 rounded-full bg-[#bf5af2] transition-transform" title="Violeta"></button>
+            <button type="button" data-mt-color="cyan" class="mt-color-swatch w-4 h-4 rounded-full bg-[#64d2ff] transition-transform" title="Celeste"></button>
+            <button type="button" data-mt-color="pink" class="mt-color-swatch w-4 h-4 rounded-full bg-[#ff375f] transition-transform" title="Rosa"></button>
+            <button type="button" data-mt-color="yellow" class="mt-color-swatch w-4 h-4 rounded-full bg-[#ffd60a] transition-transform" title="Amarillo"></button>
+          </div>
+        </div>
+      </div>
+
+      <div><label class="block text-[11px] text-[#98989d] mb-1">Título *</label><input id="mtTitle" type="text" required placeholder="Ej. Llamar a propietario / Muestra en Fisherton" class="cu-input w-full px-3 py-1.5 text-xs" /></div>
+      <div><label class="block text-[11px] text-[#98989d] mb-1">Detalles</label><textarea id="mtDetails" rows="2" placeholder="Notas, dirección o pasos a seguir..." class="cu-input w-full px-3 py-1.5 text-xs"></textarea></div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label id="mtStartLabel" class="block text-[11px] text-[#98989d] mb-1">Fecha y hora límite</label>
+          <input id="mtDeadline" type="datetime-local" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+        </div>
+        <div id="mtEndWrap" class="hidden">
+          <label class="block text-[11px] text-[#98989d] mb-1">Hasta (fecha y hora fin) *</label>
+          <input id="mtEndAt" type="datetime-local" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+        </div>
+        <div>
+          <div class="flex items-center gap-1 mb-1">
+            <label class="block text-[11px] text-[#98989d]">Prioridad</label>
+            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Alta: sonido de alerta y aviso difuminado. Media: aviso visual sin sonido. Baja: solo listado sin interrumpir.">?</button>
+          </div>
+          <select id="mtPriority" class="cu-input w-full px-2.5 py-1.5 text-xs">
+            <option value="Alta">Alta (Visual + Sonido)</option>
+            <option value="Media" selected>Media (Visual sin sonido)</option>
+            <option value="Baja">Baja (Solo listado)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Recordatorios múltiples + personalizado -->
+      <div class="cu-elevated p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-semibold text-white">🔔 Recordatorios</span>
+          <div class="flex flex-wrap gap-1">
+            <button type="button" data-rem-val="15" data-rem-unit="minutes" class="mt-rem-preset px-1.5 py-0.5 rounded text-[10px] bg-white/10 hover:bg-[#0a84ff]/30 text-[#d1d1d6]">+15m</button>
+            <button type="button" data-rem-val="1" data-rem-unit="hours" class="mt-rem-preset px-1.5 py-0.5 rounded text-[10px] bg-white/10 hover:bg-[#0a84ff]/30 text-[#d1d1d6]">+1h</button>
+            <button type="button" data-rem-val="1" data-rem-unit="days" class="mt-rem-preset px-1.5 py-0.5 rounded text-[10px] bg-white/10 hover:bg-[#0a84ff]/30 text-[#d1d1d6]">+1d</button>
+            <button type="button" data-rem-val="1" data-rem-unit="weeks" class="mt-rem-preset px-1.5 py-0.5 rounded text-[10px] bg-white/10 hover:bg-[#0a84ff]/30 text-[#d1d1d6]">+1sem</button>
+            <button type="button" data-rem-val="1" data-rem-unit="months" class="mt-rem-preset px-1.5 py-0.5 rounded text-[10px] bg-white/10 hover:bg-[#0a84ff]/30 text-[#d1d1d6]">+1mes</button>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <input id="mtCustomRemVal" type="number" min="1" value="30" class="cu-input w-16 px-2 py-1 text-xs font-mono-code" />
+          <select id="mtCustomRemUnit" class="cu-input flex-1 px-2 py-1 text-xs">
+            <option value="minutes">minutos antes</option>
+            <option value="hours">horas antes</option>
+            <option value="days">días antes</option>
+            <option value="weeks">semanas antes</option>
+            <option value="months">meses antes</option>
+          </select>
+          <button id="btnAddCustomRem" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px]">Agregar</button>
+        </div>
+        <div id="mtReminderChips" class="flex flex-wrap gap-1 pt-0.5"></div>
+      </div>
+
+      <!-- Repetición -->
+      <div class="cu-elevated p-3 space-y-2">
+        <label class="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
+          <input id="mtRecEnabled" type="checkbox" class="accent-[#0a84ff]" />
+          <span>↻ Repetir periódicamente</span>
+        </label>
+        <div id="mtRecBody" class="hidden space-y-2 pt-1">
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="text-[#98989d]">Cada</span>
+            <input id="mtRecInterval" type="number" min="1" value="1" class="cu-input w-16 px-2 py-1 text-xs font-mono-code" />
+            <select id="mtRecUnit" class="cu-input px-2 py-1 text-xs">
+              <option value="days">día(s)</option>
+              <option value="weeks" selected>semana(s)</option>
+              <option value="months">mes(es)</option>
+            </select>
+            <span class="text-[#98989d] ml-auto">Hasta (opc.):</span>
+            <input id="mtRecEndDate" type="date" class="cu-input px-2 py-1 text-xs font-mono-code" />
+          </div>
+          <div id="mtRecWeekdaysWrap" class="flex items-center gap-1 flex-wrap">
+            <span class="text-[10px] text-[#98989d] mr-1">Días:</span>
+            <button type="button" data-wd="1" class="mt-wd-btn w-7 h-6 rounded text-[10px] font-semibold border border-white/10">L</button>
+            <button type="button" data-wd="2" class="mt-wd-btn w-7 h-6 rounded text-[10px] font-semibold border border-white/10">M</button>
+            <button type="button" data-wd="3" class="mt-wd-btn w-7 h-6 rounded text-[10px] font-semibold border border-white/10">X</button>
+            <button type="button" data-wd="4" class="mt-wd-btn w-7 h-6 rounded text-[10px] font-semibold border border-white/10">J</button>
+            <button type="button" data-wd="5" class="mt-wd-btn w-7 h-6 rounded text-[10px] font-semibold border border-white/10">V</button>
+            <button type="button" data-wd="6" class="mt-wd-btn w-7 h-6 rounded text-[10px] font-semibold border border-white/10">S</button>
+            <button type="button" data-wd="0" class="mt-wd-btn w-7 h-6 rounded text-[10px] font-semibold border border-white/10">D</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div class="flex gap-1 min-w-0"><select id="taskPropSelect" class="cu-input flex-1 min-w-0 w-0 px-2 py-1 text-xs truncate"></select><button id="btnAddTaskProp" type="button" class="cu-btn-secondary shrink-0 px-2 py-1 text-[11px]">+ Prop</button></div>
+          <div class="flex gap-1 min-w-0"><select id="taskClientSelect" class="cu-input flex-1 min-w-0 w-0 px-2 py-1 text-xs truncate"></select><button id="btnAddTaskClient" type="button" class="cu-btn-secondary shrink-0 px-2 py-1 text-[11px]">+ Cliente</button></div>
+        </div>
+        <div id="mtLinkedChips" class="flex flex-wrap gap-1"></div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
+        <button id="btnCancelNewTaskModal" type="button" class="cu-btn-secondary px-4 py-1.5 text-xs">Cancelar</button>
+        <button type="submit" class="cu-btn-primary px-5 py-1.5 text-xs font-semibold">Crear Tarea</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODAL FLOTANTE: ELIMINAR OCURRENCIA REPETITIVA (3 OPCIONES) -->
+  <div id="deleteRecurrenceModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4">
+    <div class="cu-card shadow-2xl max-w-sm w-full p-5 space-y-3">
+      <div class="flex items-center justify-between border-b border-white/10 pb-2">
+        <h3 class="text-sm font-semibold text-white">Eliminar elemento repetitivo</h3>
+        <button id="btnCloseDelRecModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-1">×</button>
+      </div>
+      <p id="delRecTargetLabel" class="text-xs text-[#d1d1d6] font-medium"></p>
+      <div class="space-y-2 pt-1">
+        <button id="btnDelRecSingle" type="button" class="cu-btn-secondary w-full py-2 px-3 text-xs text-left hover:border-[#0a84ff]">Solo esta ocurrencia puntual</button>
+        <button id="btnDelRecFuture" type="button" class="cu-btn-secondary w-full py-2 px-3 text-xs text-left text-[#ff9f0a] hover:border-[#ff9f0a]">Esta y las futuras (conservar pasadas)</button>
+        <button id="btnDelRecAll" type="button" class="w-full py-2 px-3 rounded-xl bg-[#ff453a]/20 border border-[#ff453a]/50 text-[#ff6961] hover:bg-[#ff453a]/30 text-xs font-semibold text-left">Todas (pasadas y futuras)</button>
+      </div>
+      <div class="flex justify-end pt-1">
+        <button id="btnDelRecCancel" type="button" class="cu-btn-secondary px-3 py-1 text-xs">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL FLOTANTE: VER Y EDITAR CONSULTA -->
+  <div id="inquiryDetailModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
+    <form id="formEditInquiry" class="cu-card shadow-2xl max-w-xl w-full p-6 space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <h3 class="text-sm font-semibold text-white">Detalle y Edición de Consulta</h3>
+        <button id="btnCloseInqModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Fecha</label><input id="edInqDate" type="date" class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
+        <div class="sm:col-span-2"><label class="block text-[11px] text-[#98989d] mb-1">Nombre y Apellido</label><input id="edInqName" type="text" required class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Teléfono</label><input id="edInqPhone" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">E-mail</label><input id="edInqEmail" type="email" class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Medio</label><select id="edInqChannel" class="cu-input w-full px-2 py-1.5 text-xs"><option value="WhatsApp">WhatsApp</option><option value="Facebook Marketplace">Facebook Marketplace</option><option value="Llamada">Llamada</option><option value="Web Excellence">Web Excellence</option><option value="Cartel">Cartel</option><option value="Instagram">Instagram</option><option value="Referido">Referido</option></select></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Propiedad consultada</label><input id="edInqPropCode" type="text" list="dlProperties" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Tipo de búsqueda / negocio</label><select id="edInqBusinessType" class="cu-input w-full px-2 py-1.5 text-xs"><option value="Compra">Compra</option><option value="Alquiler">Alquiler</option><option value="Alquiler Temporario">Alquiler Temporario</option><option value="Tasación / Venta">Tasación / Venta</option><option value="Inversión">Inversión</option></select></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Tag / Fidelizado</label><div class="flex gap-1"><select id="edInqTag" class="cu-input w-1/2 px-1.5 py-1.5 text-xs"><option value="POT">POT</option><option value="C">C</option><option value="BDD">BDD</option></select><select id="edInqLoyalty" class="cu-input w-1/2 px-1.5 py-1.5 text-xs"><option value="En Proceso">En Proceso</option><option value="Sí">Sí</option><option value="Sin Respuesta">Sin Resp.</option><option value="No">No</option></select></div></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Moneda</label><select id="edInqCurrency" class="cu-input w-full px-2 py-1.5 text-xs"><option value="USD">USD</option><option value="ARS">ARS ($)</option></select></div>
+        <div class="sm:col-span-2"><label class="block text-[11px] text-[#98989d] mb-1">Presupuesto máximo</label><input id="edInqBudget" type="number" min="0" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
+      </div>
+      <div><label class="block text-[11px] text-[#98989d] mb-1">Notas y requerimientos completos</label><textarea id="edInqNotes" rows="3" class="cu-input w-full px-3 py-1.5 text-xs"></textarea></div>
+      <div class="space-y-1.5">
+        <div class="text-[11px] font-semibold text-[#30d158] uppercase tracking-wider">Coincidencias con tu cartera (clic para ver o quitar)</div>
+        <div id="edInqMatchesBox" class="space-y-1.5 max-h-40 overflow-y-auto"></div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
+        <button id="btnCancelInqModal" type="button" class="cu-btn-secondary px-4 py-1.5 text-xs">Cerrar</button>
+        <button type="submit" class="cu-btn-primary px-5 py-1.5 text-xs font-semibold">Guardar Cambios</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODAL FLOTANTE: EDITAR CLIENTE -->
+  <div id="clientEditModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
+    <form id="formEditClient" class="cu-card shadow-2xl max-w-xl w-full p-6 space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <h3 class="text-sm font-semibold text-white">Ficha y Edición de Cliente</h3>
+        <button id="btnCloseClientModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="sm:col-span-2"><label class="block text-[11px] text-[#98989d] mb-1">Nombre y Apellido *</label><input id="edClName" type="text" required class="cu-input w-full px-3 py-1.5 text-xs" /></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Calificación</label><select id="edClRating" class="cu-input w-full px-2 py-1.5 text-xs"><option value="A">A</option><option value="B">B</option><option value="C">C</option></select></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Tipo</label><select id="edClType" class="cu-input w-full px-2 py-1.5 text-xs"><option value="Vendedor">Vendedor</option><option value="Comprador">Comprador</option><option value="Locador">Locador</option><option value="Inquilino">Inquilino</option><option value="Referido / Indirecto">Referido / Indirecto</option></select></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Teléfono</label><input id="edClPhone" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">E-mail</label><input id="edClEmail" type="email" class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Localidad</label><input id="edClLocation" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Profesión</label><input id="edClProfession" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Relación / Referido</label><input id="edClRelationship" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
+      </div>
+      <div class="space-y-1.5">
+        <label class="block text-[11px] text-[#98989d]">Propiedades vinculadas (buscá una existente o escribí texto libre)</label>
+        <div class="flex gap-1.5">
+          <input id="edClPropInput" type="text" list="dlProperties" placeholder="Código o nombre de propiedad..." class="cu-input flex-1 px-2.5 py-1.5 text-xs" />
+          <button id="btnEdClientAddProp" type="button" class="cu-btn-secondary px-3 py-1 text-xs font-semibold">+ Agregar</button>
+        </div>
+        <div id="edClPropChips" class="flex flex-wrap gap-1"></div>
+      </div>
+      <div><label class="block text-[11px] text-[#98989d] mb-1">Observaciones</label><textarea id="edClNotes" rows="3" class="cu-input w-full px-3 py-1.5 text-xs"></textarea></div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
+        <button id="btnCancelClientModal" type="button" class="cu-btn-secondary px-4 py-1.5 text-xs">Cancelar</button>
+        <button type="submit" class="cu-btn-primary px-5 py-1.5 text-xs font-semibold">Guardar Cliente</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODAL CONFIRMACIÓN DE RESTAURACIÓN DE BACKUP -->
+  <div id="restoreReportModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4">
+    <div class="cu-card shadow-2xl max-w-md w-full p-6 space-y-4">
+      <h3 id="restoreReportTitle" class="text-sm font-semibold text-white">Resultado de Restauración</h3>
+      <div id="restoreReportStatus" class="text-xs leading-relaxed"></div>
+      <div id="restoreReportCounts" class="grid grid-cols-2 gap-2 text-xs text-[#98989d] cu-elevated p-3 font-mono-code"></div>
+      <div class="flex justify-end">
+        <button id="btnCloseRestoreModal" type="button" class="cu-btn-primary px-5 py-1.5 text-xs font-semibold">Entendido</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL FLOTANTE: EDITOR DE SPEECHS CON VARIABLES $...$ Y CATEGORÍAS -->
+  <div id="speechEditorModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
+    <form id="formSpeechEditor" class="cu-card shadow-2xl max-w-xl w-full p-6 space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <h3 class="text-sm font-semibold text-white">Editor de Speech / Mensajería</h3>
+        <button id="btnCloseSpeechModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Título del Speech *</label><input id="spEditTitle" type="text" required placeholder="Ej. Primer contacto por WhatsApp" class="cu-input w-full px-3 py-1.5 text-xs" /></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Categoría / Sección *</label><input id="spEditCategory" type="text" list="dlSpeechCats" value="WhatsApp" class="cu-input w-full px-3 py-1.5 text-xs" /><datalist id="dlSpeechCats"><option value="WhatsApp"></option><option value="E-mail"></option><option value="Captación"></option><option value="Seguimiento Propietario"></option><option value="Post-Muestra"></option></datalist></div>
+      </div>
+      <div class="space-y-1.5">
+        <div class="flex items-center gap-1.5 text-[10px] text-[#98989d]"><span>Variables dinámicas</span><button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Hacé clic en una variable para insertarla (se autocompleta con la propiedad y cliente elegidos).">?</button></div>
+        <div id="speechKeywordChips" class="flex flex-wrap gap-1"></div>
+      </div>
+      <div><label class="block text-[11px] text-[#98989d] mb-1">Mensaje / Plantilla</label><textarea id="spEditBody" rows="7" required class="cu-input w-full p-3 text-xs leading-relaxed"></textarea></div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
+        <button id="btnCancelSpeechModal" type="button" class="cu-btn-secondary px-4 py-1.5 text-xs">Cancelar</button>
+        <button type="submit" class="cu-btn-primary px-5 py-1.5 text-xs font-semibold">Guardar Speech</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODAL FLOTANTE CENTRAL: OPCIONES, GUARDADO, CARPETA Y BACKUPS -->
+  <div id="optionsModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="cu-card shadow-2xl max-w-xl w-full p-6 space-y-5 my-auto">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-[#0a84ff]/20 text-[#0a84ff] flex items-center justify-center">
+            <i data-lucide="settings" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <div class="flex items-center gap-1.5">
+              <h3 class="text-sm font-semibold text-white">Opciones — Proyecto: hadron (RAÍZ)</h3>
+              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Configuración, guardado, carpeta de datos y respaldos manuales.">?</button>
+            </div>
+          </div>
+        </div>
+        <button id="btnCloseOptions" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+      </div>
+
+      <!-- Carpeta y Guardado -->
+      <div class="cu-elevated p-4 space-y-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Base de datos y carpeta local</div>
+        <div class="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-[11px] font-mono-code text-[#64d2ff] break-all">
+          <span id="workspacePathLabel">Cargando carpeta...</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btnSaveNow" type="button" class="cu-btn-green py-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
+            <i data-lucide="save" class="w-3.5 h-3.5"></i><span>Guardar ahora</span>
+          </button>
+          <button id="btnPickFolder" type="button" class="cu-btn-secondary py-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
+            <i data-lucide="folder-cog" class="w-3.5 h-3.5 text-[#0a84ff]"></i><span>Cambiar carpeta de datos</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Optimización y Compresión de Espacio -->
+      <div class="cu-elevated p-4 space-y-2.5">
+        <div class="flex items-center gap-1.5">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Compresión y ahorro de espacio</div>
+          <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Archiva en frío (.zip) fotos descartadas y propiedades vendidas (conservando portada WebP) y ejecuta SQLite VACUUM.">?</button>
+        </div>
+        <button id="btnOptimizeStorage" type="button" class="cu-btn-secondary w-full py-2 text-xs font-semibold text-[#30d158] inline-flex items-center justify-center gap-1.5">
+          <i data-lucide="minimize-2" class="w-3.5 h-3.5"></i><span>Optimizar y Comprimir Base de Datos</span>
+        </button>
+        <div id="optimizeResultBox" class="hidden text-[11px] font-mono-code text-[#64d2ff] bg-black/40 border border-white/10 rounded-lg p-2"></div>
+      </div>
+
+      <!-- Backups Manuales -->
+      <div class="cu-elevated p-4 space-y-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Respaldos manuales (.ZIP legible)</div>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btnOptBackupExport" type="button" class="cu-btn-primary py-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
+            <i data-lucide="archive" class="w-3.5 h-3.5"></i><span>Crear Backup (.ZIP)</span>
+          </button>
+          <button id="btnOptBackupRestore" type="button" class="cu-btn-secondary py-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
+            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i><span>Restaurar Backup (.ZIP)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Configuración general -->
+      <div class="cu-elevated p-4 space-y-3">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Preferencias e integración Gemini</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] text-[#98989d] mb-1">Dominio base inmobiliaria</label>
+            <input id="cfgBaseUrl" type="text" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[#98989d] mb-1">Autoguardado (seg)</label>
+            <input id="cfgAutosave" type="number" min="10" max="300" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[#98989d] mb-1">Gemini API Key</label>
+            <input id="cfgApiKey" type="password" placeholder="AIzaSy..." class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[#98989d] mb-1">Modelo Gemini</label>
+            <select id="cfgModel" class="cu-input w-full px-3 py-1.5 text-xs">
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+            </select>
+          </div>
+        </div>
+        <div class="pt-2 border-t border-white/10 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Matrícula en PDF Compartido (Ley 13.154)</span>
+            <label class="inline-flex items-center gap-1.5 text-xs text-white cursor-pointer">
+              <input id="cfgPdfIncludeBroker" type="checkbox" checked class="accent-[#0a84ff]" />
+              <span>Incluir matrícula</span>
+            </label>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[10px] text-[#98989d] mb-1">Inmobiliaria</label>
+              <input id="cfgBrokerAgency" type="text" value="EXCELLENCE SERVICIOS INMOBILIARIOS" class="cu-input w-full px-3 py-1.5 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-[#98989d] mb-1">Corredor y Matrícula</label>
+              <input id="cfgBrokerCredential" type="text" value="MATIAS JESUS RAGUSA CCI MAT1269" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
+            </div>
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-1">
+          <button id="btnCloseOptionsBottom" type="button" class="cu-btn-secondary px-4 py-1.5 text-xs font-medium">Cerrar</button>
+          <button id="btnSaveConfig" type="button" class="cu-btn-primary px-4 py-1.5 text-xs font-semibold">Aplicar cambios</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CREAR PROPIEDAD MANUALMENTE -->
+  <div id="newPropModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
+    <form id="formNewProp" class="cu-card shadow-2xl max-w-2xl w-full p-6 space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <div>
+          <div class="flex items-center gap-1.5">
+            <h3 class="text-base font-semibold text-white">Nueva Propiedad (Carga Manual)</h3>
+            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Completá los datos base. Luego podrás subir sus fotos y gestionar su seguimiento completo.">?</button>
+          </div>
+        </div>
+        <button id="btnCloseNewProp" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        <div>
+          <label class="block text-[11px] text-[#98989d] mb-1">Código automático único</label>
+          <input id="npCode" type="text" placeholder="Auto: RAIZ-0001" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code text-[#64d2ff]" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-[#98989d] mb-1">Tipología de Propiedad *</label>
+          <select id="npPropType" required class="cu-input w-full px-2.5 py-1.5 text-xs"></select>
+        </div>
+        <div>
+          <label class="block text-[11px] text-[#98989d] mb-1">Operación *</label>
+          <select id="npOpType" required class="cu-input w-full px-2.5 py-1.5 text-xs"></select>
+        </div>
+        <div>
+          <label class="block text-[11px] text-[#98989d] mb-1">Propietario (CRM)</label>
+          <input id="npOwner" type="text" list="dlClients" placeholder="Cliente o nombre..." class="cu-input w-full px-2.5 py-1.5 text-xs" />
+        </div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="sm:col-span-2">
+          <label class="block text-[11px] text-[#98989d] mb-1">Dirección *</label>
+          <input id="npAddress" type="text" required placeholder="Ej. Bv. Oroño 1250" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-[#98989d] mb-1">Localidad / Barrio</label>
+          <input id="npLocation" type="text" value="Rosario, Santa Fe" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+        </div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-[11px] text-[#30d158] font-medium mb-1">Precio USD</label>
+          <input id="npPriceUsd" type="number" min="0" placeholder="Ej. 85000" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-[#64d2ff] font-medium mb-1">Precio Pesos (ARS $)</label>
+          <input id="npPriceArs" type="number" min="0" placeholder="Ej. 450000" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-[#ff9f0a] font-medium mb-1">Expensas (ARS/USD)</label>
+          <div class="flex gap-1">
+            <input id="npExpensesAmount" type="number" min="0" placeholder="0" class="cu-input w-full px-2 py-1.5 text-xs font-mono-code" />
+            <select id="npExpensesCurrency" class="cu-input px-1.5 py-1.5 text-[11px]"><option value="ARS">ARS</option><option value="USD">USD</option></select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-[11px] text-[#98989d] mb-1">Autorización</label>
+          <select id="npAuthType" class="cu-input w-full px-2.5 py-1.5 text-xs">
+            <option value="Exclusiva">Exclusiva</option><option value="No Exclusiva">No Exclusiva</option><option value="Sin Autorización">Sin Autorización</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[11px] text-[#98989d] mb-1">Superficies y medidas</label>
+          <input id="npSurfaces" type="text" placeholder="Ej. 120 m² cubiertos · 250 m² totales" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-[#98989d] mb-1">Servicios</label>
+          <input id="npServices" type="text" placeholder="Agua, Gas natural, Cloacas, Luz..." class="cu-input w-full px-2.5 py-1.5 text-xs" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-[11px] text-[#98989d] mb-1">Descripción</label>
+        <textarea id="npDescription" rows="3" placeholder="Detalles técnicos del inmueble..." class="cu-input w-full px-2.5 py-1.5 text-xs"></textarea>
+      </div>
+      <div>
+        <label class="block text-[11px] text-[#98989d] mb-1">Subir fotos iniciales (opcional)</label>
+        <input id="npPhotos" type="file" accept="image/*" multiple class="cu-input w-full px-2.5 py-1.5 text-xs" />
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+        <button id="btnCancelNewProp" type="button" class="cu-btn-secondary px-4 py-2 text-xs font-medium">Cancelar</button>
+        <button type="submit" class="cu-btn-primary px-5 py-2 text-xs font-semibold">Crear Propiedad</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODAL: EXPORTACIÓN / BACKUP / LOG LISTO -->
+  <div id="excelDoneModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4">
+    <div class="cu-card shadow-2xl max-w-lg w-full p-6 space-y-4">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-full bg-[#30d158]/20 text-[#30d158] flex items-center justify-center shrink-0">
+          <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+        </div>
+        <div class="min-w-0 flex-1">
+          <h3 id="excelDoneTitle" class="text-sm font-semibold text-white">¡Archivo listo!</h3>
+          <p id="excelDoneSub" class="text-xs text-[#98989d] mt-1"></p>
+        </div>
+      </div>
+      <div class="cu-elevated p-3 space-y-1">
+        <div class="text-[10px] font-semibold text-[#98989d] uppercase tracking-wider">Ubicación guardada</div>
+        <div id="excelDonePath" class="text-xs font-mono-code text-[#64d2ff] break-all select-all"></div>
+      </div>
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <button id="btnExcelCopyPath" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-medium">Copiar ruta</button>
+        <button id="btnExcelOpenFolder" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-medium">Abrir carpeta</button>
+        <button id="btnExcelOpenFile" type="button" class="cu-btn-green px-3.5 py-1.5 text-xs font-semibold">Abrir archivo</button>
+        <button id="btnExcelCloseModal" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-medium">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="printReportSheet"></div>
+  <script src="./js/hadron_api_bridge.js"></script>
+  <script src="./js/hadron_v5_modules.js"></script>
+  <script src="./js/hadron_v6_calendar.js"></script>
+  <script src="./js/hadron_v65_core.js"></script>
+  <script src="./js/hadron_v66_geo_ux.js"></script>
+  <script src="./js/hadron_v7_tasks_events.js"></script>
+  <script src="./js/hadron_v8_search.js"></script>
+  <script src="./js/hadron_v8_shared_pdf.js"></script>
+  <div id="toastBox" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <script src="./js/hadron_core_app.js"></script>
+
+  <div id="hadronHelpTooltip" role="tooltip"></div>
+  <script src="./js/hadron_ui_helpers.js"></script>
+</body>
+</html>

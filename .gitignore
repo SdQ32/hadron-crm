@@ -1,0 +1,18 @@
+# Rust / Tauri build artifacts
+/src-tauri/target/
+/src-tauri/gen/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
+
+# Local user data & backups (nunca subir datos privados a GitHub)
+*.db
+*.db-wal
+*.db-shm
+backups_manuales/
+GestionInmobiliaria_Datos/
+.env
