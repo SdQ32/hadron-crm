@@ -84,21 +84,9 @@ jobs:
             UNSIGNED_APK=$(find gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
           fi
           echo "Firmando APK: $UNSIGNED_APK"
-          keytool -genkeypair -v -keystore /tmp/hadron.keystore -alias hadron \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass hadron123 -keypass hadron123 \
-            -dname "CN=HADRON, OU=Excellence, O=Excellence Servicios Inmobiliarios, L=Rosario, ST=Santa Fe, C=AR"
+          keytool -genkeypair -v -keystore /tmp/hadron.keystore -alias hadron             -keyalg RSA -keysize 2048 -validity 10000             -storepass hadron123 -keypass hadron123             -dname "CN=HADRON, OU=Excellence, O=Excellence Servicios Inmobiliarios, L=Rosario, ST=Santa Fe, C=AR"
           "$ANDROID_HOME/build-tools/34.0.0/zipalign" -p -f 4 "$UNSIGNED_APK" /tmp/hadron-aligned.apk
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign \
-            --ks /tmp/hadron.keystore \
-            --ks-key-alias hadron \
-            --ks-pass pass:hadron123 \
-            --key-pass pass:hadron123 \
-            --v1-signing-enabled true \
-            --v2-signing-enabled true \
-            --v3-signing-enabled true \
-            --out /tmp/HADRON-Android-signed.apk \
-            /tmp/hadron-aligned.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign             --ks /tmp/hadron.keystore             --ks-key-alias hadron             --ks-pass pass:hadron123             --key-pass pass:hadron123             --v1-signing-enabled true             --v2-signing-enabled true             --v3-signing-enabled true             --out /tmp/HADRON-Android-signed.apk             /tmp/hadron-aligned.apk
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose /tmp/HADRON-Android-signed.apk
           mkdir -p gen/android/signed
           cp /tmp/HADRON-Android-signed.apk gen/android/signed/HADRON-Android-signed.apk

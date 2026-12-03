@@ -50,3 +50,59 @@
       });
       window.addEventListener('scroll', hideTip, true);
     })();
+
+
+// HADRON v1.0.2 — Validador estricto de Teléfono / WhatsApp (solo números, + inicial, espacios, guiones y paréntesis)
+(function () {
+  'use strict';
+  const PHONE_IDS = ['clPhone', 'inqPhone', 'edInqPhone', 'edClPhone'];
+
+  function sanitizePhoneValue(raw) {
+    let s = String(raw || '').replace(/[^0-9+\-\s()]/g, '');
+    // Permitir '+' únicamente al inicio
+    const hasLeadingPlus = s.startsWith('+');
+    s = s.replace(/\+/g, '');
+    if (hasLeadingPlus) s = '+' + s;
+    return s;
+  }
+
+  function isValidPhone(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return true;
+    const digits = s.replace(/\D/g, '');
+    return digits.length >= 7 && digits.length <= 16;
+  }
+
+  function attachPhoneGuards() {
+    PHONE_IDS.forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el || el.dataset.phoneGuarded === '1') return;
+      el.dataset.phoneGuarded = '1';
+      el.setAttribute('type', 'tel');
+      el.setAttribute('inputmode', 'tel');
+      if (!el.getAttribute('placeholder') || el.getAttribute('placeholder').toLowerCase().includes('tel')) {
+        el.setAttribute('placeholder', 'Ej.: +54 9 341 217-3959');
+      }
+      el.addEventListener('input', () => {
+        const clean = sanitizePhoneValue(el.value);
+        if (el.value !== clean) el.value = clean;
+        el.style.borderColor = '';
+      });
+      el.addEventListener('blur', () => {
+        if (!isValidPhone(el.value)) {
+          el.style.borderColor = '#ff453a';
+          el.title = 'Ingresá un número telefónico válido (ej.: +54 9 341 217-3959)';
+        } else {
+          el.style.borderColor = '';
+          el.title = '';
+        }
+      });
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', attachPhoneGuards);
+  } else {
+    attachPhoneGuards();
+  }
+})();

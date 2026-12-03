@@ -1,6 +1,6 @@
 [package]
 name = "hadron"
-version = "1.0.1"
+version = "1.0.2"
 description = "HADRON — CRM Inmobiliario Local-First Multiplataforma (Windows, macOS y Android)"
 authors = ["Matías Jesús Ragusa <EXCELLENCE SERVICIOS INMOBILIARIOS CCI MAT1269>"]
 license = "GPL-3.0-only"

@@ -6,8 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 
-pub const APP_VERSION: &str = "1.0.1";
+pub const APP_VERSION: &str = "1.0.2";
 pub const SCHEMA_VERSION: i32 = 2;
+pub const DEFAULT_BASE_URL: &str = "https://www.inmobiliariaexcellence.com/";
 
 pub const DEFAULT_CRM_KEYS: [&str; 7] = [
     "clients",
@@ -24,6 +25,10 @@ pub struct HadronConfig {
     pub workspace_dir: Option<String>,
     pub autosave_seconds: Option<u64>,
     pub first_run_configured: Option<bool>,
+    pub base_url: Option<String>,
+    pub gemini_api_key: Option<String>,
+    pub gemini_model: Option<String>,
+    pub dollar_cache: Option<Value>,
 }
 
 pub struct WorkspaceStorage {
@@ -34,6 +39,20 @@ pub struct WorkspaceStorage {
 impl WorkspaceStorage {
     pub fn is_mobile() -> bool {
         cfg!(any(target_os = "android", target_os = "ios"))
+    }
+
+    pub fn platform_name() -> &'static str {
+        if cfg!(target_os = "android") {
+            "android"
+        } else if cfg!(target_os = "ios") {
+            "ios"
+        } else if cfg!(target_os = "windows") {
+            "windows"
+        } else if cfg!(target_os = "macos") {
+            "macos"
+        } else {
+            "linux"
+        }
     }
 
     pub fn config_dir(app: &tauri::AppHandle) -> PathBuf {
@@ -67,11 +86,19 @@ impl WorkspaceStorage {
             .map_err(|e| format!("No se pudo guardar configuración: {e}"))?;
         if let Some(ws) = cfg.workspace_dir.as_deref() {
             if !ws.trim().is_empty() {
-                // Archivo plano de 1 línea sin salto de línea para lectura directa del desinstalador NSIS
                 let _ = fs::write(dir.join("workspace_path.txt"), ws.trim().as_bytes());
             }
         }
         Ok(())
+    }
+
+    pub fn effective_base_url(cfg: &HadronConfig) -> String {
+        cfg.base_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(DEFAULT_BASE_URL)
+            .to_string()
     }
 
     pub fn default_workspace_for_app(app: &tauri::AppHandle) -> PathBuf {
@@ -114,6 +141,19 @@ impl WorkspaceStorage {
     pub fn for_app(app: &tauri::AppHandle) -> Result<Self, String> {
         let (root, _, _) = Self::resolve_workspace_for_app(app);
         Self::new(root)
+    }
+
+    pub fn empty_state_payload(workspace_dir: &Path) -> Value {
+        let mut out = Map::new();
+        out.insert("version".into(), json!(APP_VERSION));
+        out.insert("schema_version".into(), json!(SCHEMA_VERSION));
+        out.insert("app_version".into(), json!(APP_VERSION));
+        out.insert("workspace_dir".into(), json!(workspace_dir.to_string_lossy()));
+        out.insert("properties".into(), Value::Array(vec![]));
+        for k in DEFAULT_CRM_KEYS {
+            out.insert(k.into(), Value::Array(vec![]));
+        }
+        Value::Object(out)
     }
 
     pub fn new(root: PathBuf) -> Result<Self, String> {
@@ -187,7 +227,7 @@ impl WorkspaceStorage {
 
         let crm = self.load_crm_collections()?;
         let mut out = Map::new();
-        out.insert("version".into(), json!(4));
+        out.insert("version".into(), json!(APP_VERSION));
         out.insert("schema_version".into(), json!(SCHEMA_VERSION));
         out.insert("app_version".into(), json!(APP_VERSION));
         out.insert("workspace_dir".into(), json!(self.root.to_string_lossy()));
@@ -404,4 +444,18 @@ pub fn append_log_line(log_path: &Path, level: &str, msg: &str) {
         .append(true)
         .open(log_path)
         .and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes()));
+}
+
+pub fn append_structured_log(
+    log_path: &Path,
+    status: &str,
+    action: &str,
+    expected: &str,
+    actual: &str,
+) {
+    let plat = WorkspaceStorage::platform_name();
+    let msg = format!(
+        "[{plat}] [{action}] ESPERADO: {expected} | REALIZADO: {actual}"
+    );
+    append_log_line(log_path, status, &msg);
 }

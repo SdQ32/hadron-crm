@@ -256,11 +256,20 @@
   function postponeItemByHours(item, hours) {
     if (!item) return null;
     const h = Number(hours) || 1;
-    item.deadline = shiftDateTimeByHours(item.deadline, h);
+    const now = new Date();
+    const curDt = item.deadline ? new Date(item.deadline) : null;
+    const baseIso = (curDt && !isNaN(curDt.getTime()) && curDt.getTime() > now.getTime())
+      ? item.deadline
+      : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    item.deadline = shiftDateTimeByHours(baseIso, h);
     if (item.itemType === 'event' && item.endAt) {
       item.endAt = shiftDateTimeByHours(item.endAt, h);
     }
-    delete item.snoozeUntil;
+    // Ocultar inmediatamente el cartel en pantalla durante h horas
+    item.snoozeUntil = Date.now() + (h * 3600000);
+    if (window.HadronApi && window.HadronApi.logContractAudit) {
+      window.HadronApi.logContractAudit('REMINDER_SNOOZE', 'Postergar +1h y quitar recordatorio de pantalla', `Nuevo deadline=${item.deadline}`, 'OK');
+    }
     return item.deadline;
   }
 

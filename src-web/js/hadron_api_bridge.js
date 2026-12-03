@@ -1,8 +1,6 @@
 /**
  * src-web/js/hadron_api_bridge.js
- * HADRON v1.0.1 — Puente Transparente de Transporte (Tauri 2.0 Rust invoke / FastAPI local).
- * - Windows / macOS: intercepta fetch('/api/...') hacia Rust y muestra selector inicial de carpeta de datos.
- * - Android: guarda backups locales + abre hoja nativa de compartir/descargar .ZIP y restaura vía selector de archivos por bytes.
+ * HADRON v1.0.2 — Puente Transparente de Transporte + Auditor de Contratos (Realizado vs. Esperado).
  */
 (function () {
   'use strict';
@@ -46,6 +44,50 @@
       binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
     }
     return btoa(binary);
+  }
+
+  function logContractAudit(action, expected, actual, status) {
+    if (detectRuntime() !== 'tauri') return;
+    try {
+      window.__TAURI__.core.invoke('cmd_log_client', {
+        payload: { action, expected, actual, status: status || 'OK' }
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
+  async function fetchLiveDollarOfficial(nativeFetch) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const r = await nativeFetch('https://dolarapi.com/v1/dolares/oficial', { signal: controller.signal });
+      clearTimeout(timer);
+      if (r && r.ok) {
+        const d = await r.json();
+        const buy = Number(d.compra) || 0;
+        const sell = Number(d.venta) || 0;
+        const avg = (buy > 0 && sell > 0) ? Math.round((buy + sell) / 2) : (sell || buy);
+        if (avg > 0) {
+          const payload = {
+            status: 'ok',
+            avg,
+            buy,
+            sell,
+            source: 'DolarAPI Oficial',
+            updated_at: d.fechaActualizacion || new Date().toISOString()
+          };
+          // Persistir caché local para uso offline
+          window.__TAURI__.core.invoke('cmd_save_config', { payload: { dollar_cache: payload } }).catch(() => {});
+          logContractAudit('DOLLAR_OFFICIAL', 'Obtener cotización oficial > 0 y guardar caché', `avg=${avg} (compra=${buy}, venta=${sell})`, 'OK');
+          return payload;
+        }
+      }
+    } catch (_) {
+      clearTimeout(timer);
+    }
+    // Fallback a caché local guardada en Rust
+    const cached = await window.__TAURI__.core.invoke('cmd_dollar_official', {});
+    logContractAudit('DOLLAR_OFFICIAL', 'Cotización en vivo o caché local > 0', `Usando caché local: avg=${cached && cached.avg}`, (cached && Number(cached.avg) > 0) ? 'WARNING' : 'CONTRACT_MISMATCH');
+    return cached;
   }
 
   async function shareOrDownloadZip(filename, zipBase64) {
@@ -130,49 +172,50 @@
 
     const overlay = document.createElement('div');
     overlay.id = 'hadronFirstRunWorkspaceModal';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.72);backdrop-filter:blur(6px);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(10,12,18,0.94);backdrop-filter:blur(10px);z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;';
     overlay.innerHTML = `
-      <div style="background:#ffffff;color:#0f172a;max-width:520px;width:100%;border-radius:16px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,0.35);font-family:system-ui,-apple-system,sans-serif;">
-        <h2 style="margin:0 0 8px 0;font-size:20px;font-weight:700;">Elegí dónde guardar tus datos de HADRON</h2>
-        <p style="margin:0 0 14px 0;font-size:14px;line-height:1.5;color:#475569;">
-          Tus propiedades, clientes, tareas y backups se guardan 100% en tu computadora. Podés elegir cualquier carpeta (o un pendrive) o usar la carpeta recomendada en Documentos.
+      <div style="background:#1c1c1e;color:#f5f5f7;max-width:540px;width:100%;border-radius:20px;padding:28px;border:1px solid rgba(255,255,255,0.14);box-shadow:0 30px 80px rgba(0,0,0,0.65);font-family:system-ui,-apple-system,sans-serif;">
+        <div style="font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#0a84ff;margin-bottom:6px;">Configuración inicial de HADRON</div>
+        <h2 style="margin:0 0 10px 0;font-size:21px;font-weight:700;color:#ffffff;">¿Dónde querés guardar tu carpeta de datos?</h2>
+        <p style="margin:0 0 16px 0;font-size:13.5px;line-height:1.55;color:#aeaeb2;">
+          Todavía no se creó ninguna carpeta en tu PC. Elegí dónde guardar tus propiedades, clientes, tareas y backups locales (podés usar cualquier carpeta o un pendrive).
         </p>
-        <div style="background:#f1f5f9;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;font-size:12px;color:#334155;margin-bottom:18px;word-break:break-all;">
-          <strong>Carpeta por defecto:</strong><br>${String(defaultDir || '')}
+        <div style="background:#2c2c2e;border:1px solid rgba(255,255,255,0.1);border-radius:12px;padding:12px 14px;font-size:12px;color:#d1d1d6;margin-bottom:20px;word-break:break-all;">
+          <strong style="color:#ffffff;">Opción rápida (Documentos):</strong><br>${String(defaultDir || '')}
         </div>
         <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
-          <button id="hadronBtnUseDefaultWs" style="padding:10px 16px;border-radius:10px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-weight:600;cursor:pointer;">
+          <button id="hadronBtnUseDefaultWs" style="padding:10px 16px;border-radius:10px;border:1px solid rgba(255,255,255,0.18);background:#2c2c2e;color:#ffffff;font-weight:600;cursor:pointer;">
             Usar Documentos
           </button>
-          <button id="hadronBtnPickCustomWs" style="padding:10px 18px;border-radius:10px;border:none;background:#2563eb;color:#ffffff;font-weight:600;cursor:pointer;">
-            Elegir otra carpeta...
+          <button id="hadronBtnPickCustomWs" style="padding:10px 18px;border-radius:10px;border:none;background:#0a84ff;color:#ffffff;font-weight:600;cursor:pointer;">
+            Elegir carpeta...
           </button>
         </div>
       </div>
     `;
     document.body.appendChild(overlay);
 
-    const saveAndClose = async (chosenPath) => {
+    const saveDefaultAndReload = async () => {
       try {
         await window.__TAURI__.core.invoke('cmd_save_config', {
-          payload: { workspace_dir: chosenPath, first_run_configured: true }
+          payload: { workspace_dir: defaultDir || '', first_run_configured: true }
         });
         overlay.remove();
         window.location.reload();
       } catch (err) {
-        alert('No se pudo guardar la carpeta elegida: ' + String(err));
+        alert('No se pudo inicializar la carpeta: ' + String(err));
       }
     };
 
-    document.getElementById('hadronBtnUseDefaultWs').addEventListener('click', () => {
-      saveAndClose(defaultDir || '');
-    });
+    document.getElementById('hadronBtnUseDefaultWs').addEventListener('click', saveDefaultAndReload);
 
     document.getElementById('hadronBtnPickCustomWs').addEventListener('click', async () => {
       try {
+        // cmd_pick_folder ya persiste workspace_dir y crea la carpeta elegida
         const picked = await window.__TAURI__.core.invoke('cmd_pick_folder', {});
         if (picked && picked.status === 'ok' && picked.path) {
-          await saveAndClose(picked.path);
+          overlay.remove();
+          window.location.reload();
         }
       } catch (err) {
         alert('No se pudo abrir el selector de carpetas: ' + String(err));
@@ -196,7 +239,13 @@
     if (url === '/api/backup/export' && m === 'POST') return { cmd: 'cmd_backup_export', args: {} };
     if (url === '/api/backup/restore' && m === 'POST') return { cmd: 'cmd_backup_restore', args: {} };
     if (url === '/api/storage/optimize' && m === 'POST') return { cmd: 'cmd_optimize_storage', args: {} };
-    if (url === '/api/open-path' && m === 'POST') return { cmd: 'cmd_open_path', args: { path: (bodyObj && bodyObj.path) || '' } };
+    if (url === '/api/open-path' && m === 'POST') return {
+      cmd: 'cmd_open_path',
+      args: {
+        path: (bodyObj && bodyObj.path) || '',
+        reveal: Boolean(bodyObj && bodyObj.reveal)
+      }
+    };
     if (url === '/api/pick-folder' && m === 'POST') return { cmd: 'cmd_pick_folder', args: {} };
     if (url === '/api/dollar-official' && m === 'GET') return { cmd: 'cmd_dollar_official', args: {} };
 
@@ -230,11 +279,30 @@
         const route = resolveTauriRoute(method, urlStr, bodyObj);
         if (route) {
           try {
+            // Dólar oficial en vivo con caché local
+            if (route.cmd === 'cmd_dollar_official') {
+              const rateData = await fetchLiveDollarOfficial(nativeFetch);
+              return makeJsonResponse(rateData, 200);
+            }
+
             let res = await window.__TAURI__.core.invoke(route.cmd, route.args);
 
-            // Desktop first-run: preguntar dónde guardar la carpeta de datos
+            // Verificación de contratos en tiempo real
+            if (route.cmd === 'cmd_create_property') {
+              const okContract = res && res.property && Array.isArray(res.properties);
+              if (!okContract) {
+                logContractAudit('CREATE_PROPERTY', 'Respuesta con property y array properties', 'Falta properties en respuesta', 'CONTRACT_MISMATCH');
+              }
+            }
+
+            if (route.cmd === 'cmd_open_path') {
+              const expected = route.args.reveal ? 'Abrir carpeta en Explorador con archivo seleccionado' : 'Abrir archivo con app predeterminada';
+              logContractAudit('OPEN_PATH', expected, `path=${route.args.path} reveal=${route.args.reveal}`, 'OK');
+            }
+
+            // Desktop first-run: pantalla bloqueante ANTES de crear Documentos
             if (route.cmd === 'cmd_load_state' && res && res.config && res.config.needs_workspace_setup && !res.config.is_mobile) {
-              setTimeout(() => showFirstRunWorkspaceModal(res.config.default_workspace_dir || res.config.workspace_dir), 350);
+              showFirstRunWorkspaceModal(res.config.default_workspace_dir || res.config.workspace_dir);
             }
 
             // Android backup export: guardar local + abrir ventana compartir / descargar .ZIP
@@ -244,7 +312,7 @@
               delete res.zip_base64;
             }
 
-            // Android backup restore: usar selector de archivos del teléfono y enviar bytes a Rust
+            // Android backup restore: selector nativo + bytes a Rust
             if (route.cmd === 'cmd_backup_restore' && res && res.status === 'use_file_picker') {
               const restored = await pickZipAndRestoreViaBytes();
               if (restored && restored.detail) {
@@ -255,6 +323,7 @@
 
             return makeJsonResponse(res, 200);
           } catch (err) {
+            logContractAudit(route.cmd.toUpperCase(), 'Ejecución exitosa del comando Rust', String(err || 'Error interno Rust'), 'ERROR');
             return makeJsonResponse({ detail: String(err || 'Error interno Rust') }, 400);
           }
         }
@@ -267,6 +336,7 @@
   window.HadronApi = {
     detectRuntime,
     resolveTauriRoute,
+    logContractAudit,
     isDesktopNative: () => {
       const rt = detectRuntime();
       return rt === 'tauri' || rt === 'pywebview';
