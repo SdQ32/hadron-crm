@@ -1059,23 +1059,56 @@
             return `<div data-cal-edit="${esc(item.taskId)}" class="text-[9.5px] px-1 py-0.5 rounded truncate ${prioBadge(item.priority)} ${item.done ? 'line-through opacity-50' : ''}">${esc(item.title)}</div>`;
           };
 
-          cells.push(`
-            <div data-cal-day="${iso}" role="button" tabindex="0" class="text-left min-h-[92px] p-1.5 rounded-xl border transition-all flex flex-col justify-between cursor-pointer ${isSel ? 'bg-[#0a84ff]/20 border-[#0a84ff]' : (isToday ? 'bg-[#2c2c2e] border-[#0a84ff]/60' : 'bg-[#1c1c1e] border-white/10 hover:bg-[#242426]')}">
-              <div class="flex items-center justify-between w-full">
+          const dotsHtml = [
+            ...calItems.slice(0, 4).map(it => {
+              const col = (it.color && it.color.hex) ? it.color.hex : (it.priority === 'Alta' ? '#ff453a' : (it.priority === 'Media' ? '#ff9f0a' : '#30d158'));
+              return `<span style="width:6px;height:6px;border-radius:999px;background:${col};display:inline-block;opacity:${it.done ? '0.4' : '1'}"></span>`;
+            }),
+            ...(inqsDay ? ['<span style="width:6px;height:6px;border-radius:999px;background:#30d158;display:inline-block"></span>'] : []),
+            ...(agDay ? ['<span style="width:6px;height:6px;border-radius:999px;background:#bf5af2;display:inline-block"></span>'] : [])
+          ].join('');
+
+          cells.push({
+            count: evs.length,
+            html: `
+            <div data-cal-day="${iso}" role="button" tabindex="0" class="hadron-cal-day-cell text-left p-1.5 rounded-xl border transition-all flex flex-col justify-between cursor-pointer ${isSel ? 'bg-[#0a84ff]/20 border-[#0a84ff]' : (isToday ? 'bg-[#2c2c2e] border-[#0a84ff]/60' : 'bg-[#1c1c1e] border-white/10 hover:bg-[#242426]')}">
+              <div class="flex items-center justify-between w-full gap-0.5">
                 <span class="text-[11px] font-mono-code font-bold ${isToday ? 'text-[#64d2ff]' : 'text-[#d1d1d6]'}">${day}</span>
-                <div class="flex gap-1">
-                  ${inqsDay ? `<span class="text-[9px] px-1 rounded bg-[#30d158]/20 text-[#30d158]" title="Consultas">${inqsDay}C</span>` : ''}
-                  ${agDay ? `<span class="text-[9px] px-1 rounded bg-[#bf5af2]/20 text-[#d8b4fe]" title="Acciones Agenda">${agDay}A</span>` : ''}
+                <div class="flex gap-0.5 shrink-0">
+                  ${inqsDay ? `<span class="text-[8.5px] px-1 rounded bg-[#30d158]/20 text-[#30d158]" title="Consultas">${inqsDay}C</span>` : ''}
+                  ${agDay ? `<span class="text-[8.5px] px-1 rounded bg-[#bf5af2]/20 text-[#d8b4fe]" title="Agenda Semanal">${agDay}A</span>` : ''}
                 </div>
               </div>
-              <div class="space-y-0.5 w-full mt-1">
+              <div class="hadron-cal-desktop-tasks space-y-0.5 w-full mt-1">
                 ${calItems.slice(0, 3).map(renderPill).join('')}
                 ${calItems.length > 3 ? `<div class="text-[9px] text-[#98989d]">+${calItems.length - 3} más</div>` : ''}
               </div>
-            </div>`);
+              <div class="hadron-cal-mobile-dots">${dotsHtml}</div>
+            </div>`
+          });
         }
 
-        grid.innerHTML = cells.join('');
+        const normCells = cells.map(c => (typeof c === 'string' ? { html: c.replace('min-h-[92px]', 'hadron-cal-day-cell'), count: 0 } : c));
+        while (normCells.length % 7 !== 0) {
+          normCells.push({ html: '<div class="hadron-cal-day-cell rounded-xl bg-black/15 border border-white/5"></div>', count: 0 });
+        }
+        const weekBlocks = [];
+        for (let w = 0; w < normCells.length; w += 7) {
+          const slice = normCells.slice(w, w + 7);
+          const wkNum = (w / 7) + 1;
+          const wkTotal = slice.reduce((acc, c) => acc + c.count, 0);
+          weekBlocks.push(`
+            <div class="hadron-cal-week-block">
+              <div class="hadron-cal-week-label">
+                <span>Semana ${wkNum}</span>
+                ${wkTotal ? `<span class="text-[#64d2ff]">${wkTotal} activ.</span>` : '<span></span>'}
+              </div>
+              <div class="hadron-cal-week-row">${slice.map(c => c.html).join('')}</div>
+            </div>
+          `);
+        }
+        grid.classList.add('hadron-cal-weeks-container');
+        grid.innerHTML = weekBlocks.join('');
         grid.querySelectorAll('[data-cal-day]').forEach(cell => cell.addEventListener('click', (e) => {
           const editEl = e.target.closest('[data-cal-edit]');
           if (editEl) {
@@ -1188,10 +1221,13 @@
         goalsBody.classList.add('blur-sm', 'opacity-30', 'pointer-events-none');
         overlay.classList.remove('hidden');
         overlay.classList.add('flex');
+        if (window.HadronAlerts && typeof window.HadronAlerts.notifyReminder === 'function') {
+          window.HadronAlerts.notifyReminder(key, isOverdue ? 'Alta' : (cur.priority || 'Media'));
+        }
         overlay.innerHTML = `
-          <div class="cu-notif-pulse w-full rounded-xl p-3 bg-[#1c1c1e]/95 border ${isOverdue ? 'border-[#ff453a]/60' : 'border-[#0a84ff]/60'} shadow-2xl space-y-2 text-center">
+          <div class="cu-notif-pulse ${isOverdue ? 'is-urgent' : ''} w-full rounded-xl p-3 bg-[#1c1c1e]/95 border ${isOverdue ? 'border-[#ff453a]/60' : 'border-[#0a84ff]/60'} shadow-2xl space-y-2 text-center">
             <div class="flex items-center justify-between text-[10px]">
-              <span class="font-bold uppercase tracking-wider ${isOverdue ? 'text-[#ff6961]' : 'text-[#64d2ff]'}">${occ.isEvent ? 'Evento próximo' : 'Recordatorio'}</span>
+              <span class="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider ${isOverdue ? 'text-[#ff6961]' : 'text-[#64d2ff]'}"><span class="hadron-alert-bell-ring" aria-hidden="true">🔔</span>${occ.isEvent ? 'Evento próximo' : 'Recordatorio'}</span>
               <span class="font-mono-code px-1.5 py-0.5 rounded bg-white/10 text-white">1 de ${due.length}</span>
             </div>
             <div class="text-xs font-semibold text-white leading-snug">${esc(cur.title)}</div>

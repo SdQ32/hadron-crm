@@ -60,7 +60,7 @@
         <div class="flex items-center gap-2">
           <span class="text-[14px] font-semibold tracking-tight text-white">hadron</span>
           <span class="text-[10px] font-semibold tracking-widest uppercase px-1.5 py-0.5 rounded-md bg-white/10 text-[#d1d1d6]">RAÍZ</span>
-          <span id="appVersionBadge" class="text-[10px] font-mono-code text-[#8e8e93]">v1.1.4</span>
+          <span id="appVersionBadge" class="text-[10px] font-mono-code text-[#8e8e93]">v1.1.5</span>
           <span id="saveDot" class="w-2 h-2 rounded-full bg-[#30d158] ml-0.5" title="Todo guardado"></span>
           <span id="saveText" class="hidden sm:inline text-[11px] text-[#8e8e93]">Guardado</span>
         </div>
@@ -113,7 +113,7 @@
             <span id="statInquiries" class="text-lg font-bold font-mono-code text-[#30d158]">0</span>
           </div>
           <div class="cu-card px-4 py-2.5 flex items-center justify-between">
-            <span class="text-[11px] text-[#98989d] font-medium">Publ. FB</span>
+            <span class="text-[11px] text-[#98989d] font-medium">Publicadas</span>
             <span id="statPublished" class="text-lg font-bold font-mono-code text-[#ff9f0a]">0</span>
           </div>
         </div>
@@ -197,7 +197,7 @@
             <div class="px-5 pt-3 pb-2 border-b border-white/10 flex flex-wrap gap-1.5 text-xs font-medium">
               <button type="button" data-tab="datos" class="tab-btn px-3 py-1.5 rounded-lg">Datos, Servicios y Papeles</button>
               <button type="button" data-tab="seguimiento" class="tab-btn px-3 py-1.5 rounded-lg">Seguimiento y Gráficos</button>
-              <button type="button" data-tab="marketplace" class="tab-btn px-3 py-1.5 rounded-lg">Ficha Marketplace</button>
+              <button type="button" data-tab="marketplace" class="tab-btn px-3 py-1.5 rounded-lg">Ficha de Publicación</button>
               <button type="button" data-tab="fotos" class="tab-btn px-3 py-1.5 rounded-lg">Fotos (<span id="photoCountTab">0</span>)</button>
             </div>
 
@@ -359,7 +359,7 @@
             <div id="tabMarketplace" class="hidden p-5 space-y-4">
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label class="block text-[11px] text-[#98989d] mb-1">Estado Facebook Marketplace</label>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Estado de Publicación</label>
                   <select id="mpStatus" class="cu-input w-full px-2.5 py-1.5 text-xs font-semibold">
                     <option value="Pendiente">Pendiente</option><option value="Publicado">Publicado</option><option value="Pausado">Pausado</option><option value="Vendido">Vendido</option>
                   </select>
@@ -372,13 +372,13 @@
                   </div>
                 </div>
                 <div>
-                  <label class="block text-[11px] text-[#98989d] mb-1">Fecha publicación FB</label>
+                  <label class="block text-[11px] text-[#98989d] mb-1">Fecha de publicación</label>
                   <input id="mpDate" type="date" class="cu-input w-full px-2.5 py-1.5 text-xs" />
                 </div>
               </div>
               <div>
                 <div class="flex items-center justify-between mb-1">
-                  <label class="text-[11px] text-[#98989d]">Título Marketplace</label>
+                  <label class="text-[11px] text-[#98989d]">Título de publicación</label>
                   <button type="button" data-copy="mpTitle" class="copy-btn text-[11px] font-medium text-[#0a84ff]">Copiar título</button>
                 </div>
                 <input id="mpTitle" type="text" class="cu-input w-full px-3 py-1.5 text-xs" />
@@ -396,8 +396,8 @@
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label class="block text-[11px] text-[#98989d] mb-1">Link publicación FB</label>
-                  <input id="mpFbLink" type="url" placeholder="https://www.facebook.com/marketplace/item/..." class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                  <label class="block text-[11px] text-[#98989d] mb-1">Link de publicación</label>
+                  <input id="mpFbLink" type="url" placeholder="https://... (link de tu publicación)" class="cu-input w-full px-2.5 py-1.5 text-xs" />
                 </div>
                 <div>
                   <label class="block text-[11px] text-[#98989d] mb-1">Notas internas</label>
@@ -567,7 +567,7 @@
                 <th data-sort-col="usd" class="py-2.5 px-2.5 text-right">Precio USD<span class="sort-ind"></span></th>
                 <th data-sort-col="ars" class="py-2.5 px-2.5 text-right">Precio ARS<span class="sort-ind"></span></th>
                 <th data-sort-col="exp" class="py-2.5 px-2.5 text-right">Expensas<span class="sort-ind"></span></th>
-                <th data-sort-col="mpStatus" class="py-2.5 px-2.5">Estado FB<span class="sort-ind"></span></th>
+                <th data-sort-col="mpStatus" class="py-2.5 px-2.5">Estado Publicación<span class="sort-ind"></span></th>
                 <th data-sort-col="marketStatus" class="py-2.5 px-2.5">Mercado<span class="sort-ind"></span></th>
                 <th data-sort-col="days" class="py-2.5 px-2.5 text-right">Días<span class="sort-ind"></span></th>
                 <th data-sort-col="visits" class="py-2.5 px-2.5 text-right">Visitas<span class="sort-ind"></span></th>
@@ -1570,6 +1570,7 @@
   <div id="hadronHelpTooltip" role="tooltip"></div>
   <script src="./js/hadron_ui_helpers.js"></script>
   <script src="./js/hadron_themes.js"></script>
+  <script src="./js/hadron_alerts_audio.js"></script>
   <script src="./js/hadron_android_ux.js"></script>
 </body>
 </html>

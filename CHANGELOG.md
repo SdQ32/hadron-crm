@@ -1,5 +1,15 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.1.5] - 2026-12-03
+### Corregido y Mejorado (Sprint M — Excel Ejecutivo HADRON, Publicación y Alertas con Sonido)
+- **Exportador Excel Ejecutivo estilo HADRON (`exports.rs`):** retomada la estética Cupertino Ejecutiva (paleta `#1C1C1E` / `#F2F2F7` / `#F9F9FB` / `#E8F8EE` / `#0A84FF`, tipografía `Segoe UI`, bordes, filas cebra, anchos automáticos, encabezados inmovilizados, autofiltros y gráficos nativos) volcando toda la información disponible en los 7 tipos de exportación:
+  - *Cartera Ejecutiva:* Dashboard con 6 KPIs + gráfico de tipologías, `Base_Propiedades` completa (22 columnas) y hoja `PMKT`.
+  - *Excel Cliente:* ficha individual de exposición de la propiedad seleccionada con tabla y gráfico de visitas web.
+  - *Vendido Acumulado, Clientes, Consultas, Agenda Semanal y Calendario:* todos sus campos completos con estética unificada.
+- **Renombrado global "Marketplace / FB" → "Publicación":** actualizadas etiquetas de la pestaña, campos, KPIs, tabla y encabezados de Excel a *Ficha de Publicación* / *Estado de Publicación* / *Publicadas* (100% compatible con backups previos).
+- **Recordatorios con sonido, animaciones e íconos de alerta (`hadron_alerts_audio.js`):** campana ejecutiva sintetizada 100% offline (Web Audio API), ícono de campana animada y pulso luminoso al disparar recordatorios, chequeo automático cada 60s y control de activación + botón **"🔔 Probar sonido"** en Opciones.
+- **Calendario semanal sincronizado en el motor v7:** bloques por semana (*Semana 1..6*) + puntos compactos en móvil activos en tiempo real.
+
 ## [1.1.4] - 2026-12-03
 ### Corregido y Mejorado (Sprint L — Android UX/UI y Calendario Responsive)
 - **Ficha editable en Android:** corregida la delegación de toque en Cartera Local (fase *capture* + llamada directa a `openPropertyDetail()`), abriendo siempre la ficha editable completa al tocar cualquier propiedad.
