@@ -1,0 +1,108 @@
+/* src-web/css/hadron_themes.css — HADRON v1.1.0 Sistema de Temas Cupertino + Comunidad */
+
+/* Tema claro Cupertino (sobrescribe variables base y utilidades oscuras de forma limpia) */
+html[data-theme-mode="light"] {
+  --bg-base: #f2f2f7;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f2f2f7;
+  --bg-hover: #e5e5ea;
+  --border-hairline: rgba(60, 60, 67, 0.14);
+  --text-primary: #1c1c1e;
+  --text-secondary: #636366;
+  --accent-blue: #007aff;
+  --accent-green: #248a3d;
+  --accent-orange: #c93400;
+  --accent-red: #d70015;
+  --accent-indigo: #5856d6;
+}
+
+html[data-theme-mode="light"] body {
+  background: radial-gradient(circle at 50% -10%, rgba(0, 122, 255, 0.08), transparent 45%), var(--bg-base);
+  color: var(--text-primary);
+}
+
+html[data-theme-mode="light"] .cu-glass {
+  background: rgba(255, 255, 255, 0.84);
+  border-bottom-color: rgba(60, 60, 67, 0.14);
+}
+
+html[data-theme-mode="light"] .cu-card {
+  background: var(--bg-surface);
+  border-color: rgba(60, 60, 67, 0.12);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+
+html[data-theme-mode="light"] .cu-elevated {
+  background: var(--bg-elevated);
+  border-color: rgba(60, 60, 67, 0.12);
+}
+
+html[data-theme-mode="light"] .cu-input {
+  background: #ffffff;
+  border-color: rgba(60, 60, 67, 0.22);
+  color: #1c1c1e;
+}
+
+html[data-theme-mode="light"] .cu-input::placeholder {
+  color: #8e8e93;
+}
+
+html[data-theme-mode="light"] .cu-segmented {
+  background: rgba(118, 118, 128, 0.14);
+  border-color: rgba(60, 60, 67, 0.1);
+}
+
+html[data-theme-mode="light"] .cu-seg-btn {
+  color: #48484a;
+}
+
+html[data-theme-mode="light"] .cu-seg-btn.active {
+  background: #ffffff;
+  color: #1c1c1e;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+html[data-theme-mode="light"] .cu-btn-secondary {
+  background: #e5e5ea;
+  color: #1c1c1e;
+  border-color: rgba(60, 60, 67, 0.14);
+}
+
+html[data-theme-mode="light"] .cu-btn-secondary:hover {
+  background: #d1d1d6;
+}
+
+/* Ajuste inteligente de textos blancos hardcodeados en modo claro */
+html[data-theme-mode="light"] .text-white {
+  color: #1c1c1e !important;
+}
+html[data-theme-mode="light"] .cu-btn-primary,
+html[data-theme-mode="light"] .cu-btn-primary *,
+html[data-theme-mode="light"] .cu-btn-green,
+html[data-theme-mode="light"] .cu-btn-green *,
+html[data-theme-mode="light"] #mobileTasksFabBtn,
+html[data-theme-mode="light"] #mobileTasksFabBtn * {
+  color: #ffffff !important;
+}
+html[data-theme-mode="light"] .text-\[\#d1d1d6\],
+html[data-theme-mode="light"] .text-\[\#aeaeb2\] {
+  color: #3a3a3c !important;
+}
+html[data-theme-mode="light"] .text-\[\#98989d\],
+html[data-theme-mode="light"] .text-\[\#8e8e93\] {
+  color: #636366 !important;
+}
+html[data-theme-mode="light"] .bg-\[\#2c2c2e\],
+html[data-theme-mode="light"] .bg-\[\#1c1c1e\] {
+  background-color: #f2f2f7 !important;
+}
+html[data-theme-mode="light"] .bg-white\/10,
+html[data-theme-mode="light"] .bg-white\/5 {
+  background-color: rgba(60, 60, 67, 0.08) !important;
+}
+html[data-theme-mode="light"] .border-white\/10,
+html[data-theme-mode="light"] .border-white\/5 {
+  border-color: rgba(60, 60, 67, 0.14) !important;
+}
+html[data-theme-mode="light"] ::-webkit-scrollbar-track { background: #e5e5ea; }
+html[data-theme-mode="light"] ::-webkit-scrollbar-thumb { background: #aeaeb2; }

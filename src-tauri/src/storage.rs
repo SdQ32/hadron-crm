@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 
-pub const APP_VERSION: &str = "1.0.2";
+pub const APP_VERSION: &str = "1.1.0";
 pub const SCHEMA_VERSION: i32 = 2;
 pub const DEFAULT_BASE_URL: &str = "https://www.inmobiliariaexcellence.com/";
 

@@ -1,5 +1,18 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.1.0] — 2026-12-03
+### App Android UX/UI Moderna (Adaptativa, sin duplicar código)
+- **Detección automática de Android/móvil (`hadron_android.css` + `hadron_android_ux.js`):** reorganiza el mismo DOM de HADRON sin alterar la experiencia de escritorio en Windows/macOS.
+- **Menú superior derecho (3 rayitas / Drawer):** agrupa *Propiedades, Calendario, CRM, Archivos y Exportaciones* y *Configuración y Temas* en un panel deslizable lateral.
+- **Propiedades Master-Detail:** pestañas y controles arriba, Cartera Local visible por defecto sin abrir edición, bloques de resumen (KPIs) abajo de todo; al tocar una propiedad se abre la vista completa de edición por encima con **flecha atrás (`←`) arriba a la derecha**.
+- **Calendario Split 50/50:** mitad superior con el calendario mensual y mitad inferior con la cronología scrolleable independiente.
+- **Botón flotante (FAB) inferior derecho:** abre el panel dividido **1/3 superior = Proyecto de Negocios** y **2/3 inferiores = Tareas y Eventos**.
+- **CRM y Opciones adaptadas a Android:** pestañas desplazables táctiles, inputs sin zoom accidental y opciones adaptadas al almacenamiento local privado y backups compartibles (ocultando acciones del Explorador de Windows).
+
+### Sistema Extensible de Temas (Cupertino Automático + Comunidad)
+- **Modo Claro / Oscuro automático** sincronizado en tiempo real con el sistema del teléfono o PC (`prefers-color-scheme`), con presets **Cupertino Oscuro**, **Cupertino Claro**, **Nord Polar**, **Catppuccin Mocha** y **Material You Claro**.
+- **Creador integrado de temas (`+ Sumar tema`)** dentro de *Opciones → Apariencia y Temas* para definir y guardar temas personalizados.
+
 ## [1.0.2] — 2026-12-03
 ### Errores Graves Corregidos
 - **Elección previa de carpeta de datos en PC:** en el primer arranque en Windows/macOS, HADRON ya no crea `Documentos\GestionInmobiliaria_Datos` por anticipado; muestra una pantalla bloqueante para elegir tu carpeta (o confirmar Documentos) antes de inicializar `cartera.db`.
