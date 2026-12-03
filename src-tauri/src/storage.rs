@@ -1,10 +1,12 @@
 use chrono::Local;
 use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use tauri::Manager;
 
-pub const APP_VERSION: &str = "1.0.0";
+pub const APP_VERSION: &str = "1.0.1";
 pub const SCHEMA_VERSION: i32 = 2;
 
 pub const DEFAULT_CRM_KEYS: [&str; 7] = [
@@ -17,17 +19,101 @@ pub const DEFAULT_CRM_KEYS: [&str; 7] = [
     "business_goals",
 ];
 
+#[derive(Serialize, Deserialize, Default, Clone)]
+pub struct HadronConfig {
+    pub workspace_dir: Option<String>,
+    pub autosave_seconds: Option<u64>,
+    pub first_run_configured: Option<bool>,
+}
+
 pub struct WorkspaceStorage {
     pub root: PathBuf,
     pub sqlite_file: PathBuf,
 }
 
 impl WorkspaceStorage {
-    pub fn default_workspace() -> PathBuf {
-        let base = dirs::document_dir()
-            .or_else(dirs::data_local_dir)
-            .unwrap_or_else(|| PathBuf::from("."));
-        base.join("GestionInmobiliaria_Datos")
+    pub fn is_mobile() -> bool {
+        cfg!(any(target_os = "android", target_os = "ios"))
+    }
+
+    pub fn config_dir(app: &tauri::AppHandle) -> PathBuf {
+        app.path()
+            .app_config_dir()
+            .ok()
+            .or_else(|| app.path().app_data_dir().ok())
+            .or_else(dirs::config_dir)
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+
+    pub fn config_file(app: &tauri::AppHandle) -> PathBuf {
+        Self::config_dir(app).join("hadron_config.json")
+    }
+
+    pub fn load_config(app: &tauri::AppHandle) -> HadronConfig {
+        let p = Self::config_file(app);
+        if let Ok(raw) = fs::read_to_string(&p) {
+            if let Ok(cfg) = serde_json::from_str::<HadronConfig>(&raw) {
+                return cfg;
+            }
+        }
+        HadronConfig::default()
+    }
+
+    pub fn save_config(app: &tauri::AppHandle, cfg: &HadronConfig) -> Result<(), String> {
+        let dir = Self::config_dir(app);
+        fs::create_dir_all(&dir).map_err(|e| format!("No se pudo crear carpeta de config: {e}"))?;
+        let raw = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
+        fs::write(dir.join("hadron_config.json"), raw)
+            .map_err(|e| format!("No se pudo guardar configuración: {e}"))?;
+        if let Some(ws) = cfg.workspace_dir.as_deref() {
+            if !ws.trim().is_empty() {
+                // Archivo plano de 1 línea sin salto de línea para lectura directa del desinstalador NSIS
+                let _ = fs::write(dir.join("workspace_path.txt"), ws.trim().as_bytes());
+            }
+        }
+        Ok(())
+    }
+
+    pub fn default_workspace_for_app(app: &tauri::AppHandle) -> PathBuf {
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            let base = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| PathBuf::from("."));
+            return base.join("GestionInmobiliaria_Datos");
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let base = dirs::document_dir()
+                .or_else(|| app.path().document_dir().ok())
+                .or_else(|| app.path().app_data_dir().ok())
+                .or_else(dirs::data_local_dir)
+                .unwrap_or_else(|| PathBuf::from("."));
+            base.join("GestionInmobiliaria_Datos")
+        }
+    }
+
+    pub fn resolve_workspace_for_app(app: &tauri::AppHandle) -> (PathBuf, HadronConfig, bool) {
+        let cfg = Self::load_config(app);
+        if Self::is_mobile() {
+            let root = Self::default_workspace_for_app(app);
+            return (root, cfg, false);
+        }
+        let configured_ws = cfg
+            .workspace_dir
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from);
+        let needs_setup = configured_ws.is_none() && !cfg.first_run_configured.unwrap_or(false);
+        let root = configured_ws.unwrap_or_else(|| Self::default_workspace_for_app(app));
+        (root, cfg, needs_setup)
+    }
+
+    pub fn for_app(app: &tauri::AppHandle) -> Result<Self, String> {
+        let (root, _, _) = Self::resolve_workspace_for_app(app);
+        Self::new(root)
     }
 
     pub fn new(root: PathBuf) -> Result<Self, String> {
@@ -272,7 +358,7 @@ pub fn normalize_task_item(item: Value) -> Value {
     Value::Object(obj)
 }
 
-/// Pipeline forward-only v1 -> v2 para que ningún backup viejo (v0.6.x - v0.9.0) quede obsoleto.
+/// Pipeline forward-only v1 -> v2 para que ningún backup viejo (v0.6.x - v1.0.x) quede obsoleto.
 pub fn migrate_backup_payload(raw_db: Value, manifest: Option<&Value>) -> (Value, i32, i32) {
     let from_schema = manifest
         .and_then(|m| m.get("schema_version"))
@@ -307,7 +393,8 @@ pub fn append_log_line(log_path: &Path, level: &str, msg: &str) {
         let _ = fs::create_dir_all(parent);
     }
     let line = format!(
-        "[{}] [{}] {}\n",
+        "[{}] [{}] {}
+",
         Local::now().format("%Y-%m-%d %H:%M:%S"),
         level,
         msg

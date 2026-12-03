@@ -1,27 +1,36 @@
-use crate::backups::{create_manual_backup_zip, restore_manual_backup_zip};
+use crate::backups::{
+    create_manual_backup_zip_with_bytes, decode_base64, encode_base64,
+    restore_manual_backup_bytes,
+};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::backups::restore_manual_backup_zip;
 use crate::exports::export_excel_by_kind;
 use crate::storage::{append_log_line, WorkspaceStorage, APP_VERSION};
 use serde_json::{json, Value};
 use std::fs;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::path::PathBuf;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri_plugin_dialog::DialogExt;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri_plugin_opener::OpenerExt;
 
-fn get_storage() -> Result<WorkspaceStorage, String> {
-    WorkspaceStorage::new(WorkspaceStorage::default_workspace())
-}
-
 #[tauri::command]
-pub fn cmd_load_state() -> Result<Value, String> {
-    let st = get_storage()?;
+pub fn cmd_load_state(app: tauri::AppHandle) -> Result<Value, String> {
+    let (root, cfg, needs_setup) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    let st = WorkspaceStorage::new(root)?;
     let mut db = st.load_database()?;
+    let default_ws = WorkspaceStorage::default_workspace_for_app(&app);
     if let Some(obj) = db.as_object_mut() {
         obj.insert("version".into(), json!(APP_VERSION));
         obj.insert(
             "config".into(),
             json!({
                 "workspace_dir": st.root.to_string_lossy(),
-                "autosave_seconds": 30,
+                "default_workspace_dir": default_ws.to_string_lossy(),
+                "autosave_seconds": cfg.autosave_seconds.unwrap_or(30),
+                "needs_workspace_setup": needs_setup,
+                "is_mobile": WorkspaceStorage::is_mobile(),
                 "base_url": ""
             }),
         );
@@ -30,18 +39,23 @@ pub fn cmd_load_state() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn cmd_save_state(payload: Value) -> Result<Value, String> {
-    let st = get_storage()?;
+pub fn cmd_save_state(app: tauri::AppHandle, payload: Value) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
     let updated_at = st.save_database(&payload)?;
     Ok(json!({ "status": "ok", "updated_at": updated_at }))
 }
 
 #[tauri::command]
-pub fn cmd_create_property(payload: Value) -> Result<Value, String> {
-    let st = get_storage()?;
+pub fn cmd_create_property(app: tauri::AppHandle, payload: Value) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
     let mut db = st.load_database()?;
     let mut prop = payload;
-    if prop.get("code").and_then(|v| v.as_str()).unwrap_or("").is_empty() {
+    if prop
+        .get("code")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .is_empty()
+    {
         let code = st.next_property_code()?;
         if let Some(obj) = prop.as_object_mut() {
             obj.insert("code".into(), json!(code));
@@ -55,21 +69,61 @@ pub fn cmd_create_property(payload: Value) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn cmd_next_code() -> Result<Value, String> {
-    let st = get_storage()?;
+pub fn cmd_next_code(app: tauri::AppHandle) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
     Ok(json!({ "code": st.next_property_code()? }))
 }
 
 #[tauri::command]
-pub fn cmd_save_config(payload: Value) -> Result<Value, String> {
-    let st = get_storage()?;
-    append_log_line(&st.log_file(), "INFO", "Configuración actualizada");
-    Ok(json!({ "status": "ok", "config": payload }))
+pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, String> {
+    let mut cfg = WorkspaceStorage::load_config(&app);
+    if !WorkspaceStorage::is_mobile() {
+        if let Some(ws) = payload.get("workspace_dir").and_then(|v| v.as_str()) {
+            let trimmed = ws.trim();
+            if !trimmed.is_empty() {
+                cfg.workspace_dir = Some(trimmed.to_string());
+                cfg.first_run_configured = Some(true);
+            }
+        }
+    }
+    if let Some(sec) = payload.get("autosave_seconds").and_then(|v| v.as_u64()) {
+        cfg.autosave_seconds = Some(sec.max(5));
+    }
+    if payload
+        .get("first_run_configured")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        cfg.first_run_configured = Some(true);
+        if cfg.workspace_dir.is_none() {
+            cfg.workspace_dir = Some(
+                WorkspaceStorage::default_workspace_for_app(&app)
+                    .to_string_lossy()
+                    .to_string(),
+            );
+        }
+    }
+    WorkspaceStorage::save_config(&app, &cfg)?;
+    let st = WorkspaceStorage::for_app(&app)?;
+    append_log_line(
+        &st.log_file(),
+        "INFO",
+        &format!("Configuración actualizada (workspace: {})", st.root.to_string_lossy()),
+    );
+    Ok(json!({
+        "status": "ok",
+        "config": {
+            "workspace_dir": st.root.to_string_lossy(),
+            "autosave_seconds": cfg.autosave_seconds.unwrap_or(30),
+            "needs_workspace_setup": false,
+            "is_mobile": WorkspaceStorage::is_mobile()
+        }
+    }))
 }
 
 #[tauri::command]
-pub fn cmd_get_logs() -> Result<Value, String> {
-    let st = get_storage()?;
+pub fn cmd_get_logs(app: tauri::AppHandle) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
     let log_p = st.log_file();
     let content = fs::read_to_string(&log_p).unwrap_or_default();
     let logs: Vec<Value> = content
@@ -91,8 +145,8 @@ pub fn cmd_get_logs() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn cmd_log_client(payload: Value) -> Result<Value, String> {
-    let st = get_storage()?;
+pub fn cmd_log_client(app: tauri::AppHandle, payload: Value) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
     let lvl = payload
         .get("level")
         .and_then(|v| v.as_str())
@@ -106,11 +160,11 @@ pub fn cmd_log_client(payload: Value) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn cmd_export_logs() -> Result<Value, String> {
-    let st = get_storage()?;
+pub fn cmd_export_logs(app: tauri::AppHandle) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
     let lp = st.log_file();
     if !lp.exists() {
-        append_log_line(&lp, "INFO", "Log inicializado en HADRON v1.0.0");
+        append_log_line(&lp, "INFO", "Log inicializado en HADRON v1.0.1");
     }
     Ok(json!({
         "status": "ok",
@@ -126,38 +180,69 @@ pub fn cmd_notifications_due() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn cmd_backup_export() -> Result<Value, String> {
-    let st = get_storage()?;
-    let (zip_path, count) = create_manual_backup_zip(&st)?;
-    Ok(json!({
+pub fn cmd_backup_export(app: tauri::AppHandle) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let (zip_path, count, bytes) = create_manual_backup_zip_with_bytes(&st)?;
+    let mut resp = json!({
         "status": "ok",
         "filename": zip_path.file_name().and_then(|n| n.to_str()).unwrap_or("backup.zip"),
         "path": zip_path.to_string_lossy(),
         "folder": zip_path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
-        "count": count
-    }))
+        "count": count,
+        "is_mobile": WorkspaceStorage::is_mobile()
+    });
+    if WorkspaceStorage::is_mobile() {
+        if let Some(obj) = resp.as_object_mut() {
+            obj.insert("zip_base64".into(), json!(encode_base64(&bytes)));
+        }
+    }
+    Ok(resp)
 }
 
 #[tauri::command]
 pub fn cmd_backup_restore(app: tauri::AppHandle) -> Result<Value, String> {
-    let picked = app
-        .dialog()
-        .file()
-        .add_filter("Backups ZIP", &["zip"])
-        .blocking_pick_file();
-    let Some(file_path) = picked else {
-        return Ok(json!({ "status": "cancelled" }));
-    };
-    let path_buf: PathBuf = file_path
-        .into_path()
-        .map_err(|e| format!("Ruta inválida: {e}"))?;
-    let st = get_storage()?;
-    restore_manual_backup_zip(&path_buf, &st)
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let picked = app
+            .dialog()
+            .file()
+            .add_filter("Backups ZIP", &["zip"])
+            .blocking_pick_file();
+        let Some(file_path) = picked else {
+            return Ok(json!({ "status": "cancelled" }));
+        };
+        let path_buf: PathBuf = file_path
+            .into_path()
+            .map_err(|e| format!("Ruta inválida: {e}"))?;
+        let st = WorkspaceStorage::for_app(&app)?;
+        restore_manual_backup_zip(&path_buf, &st)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(json!({ "status": "use_file_picker" }))
+    }
 }
 
 #[tauri::command]
-pub fn cmd_optimize_storage() -> Result<Value, String> {
-    let st = get_storage()?;
+pub fn cmd_backup_restore_bytes(
+    app: tauri::AppHandle,
+    filename: String,
+    zip_base64: String,
+) -> Result<Value, String> {
+    let bytes = decode_base64(&zip_base64)?;
+    let st = WorkspaceStorage::for_app(&app)?;
+    let name = if filename.trim().is_empty() {
+        "backup.zip"
+    } else {
+        filename.trim()
+    };
+    restore_manual_backup_bytes(&bytes, name, &st)
+}
+
+#[tauri::command]
+pub fn cmd_optimize_storage(app: tauri::AppHandle) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
     st.vacuum()?;
     Ok(json!({
         "status": "ok",
@@ -175,10 +260,18 @@ pub fn cmd_open_path(app: tauri::AppHandle, path: String) -> Result<Value, Strin
     if path.trim().is_empty() {
         return Err("Ruta vacía".into());
     }
-    app.opener()
-        .open_path(path, None::<&str>)
-        .map_err(|e| format!("No se pudo abrir la ruta: {e}"))?;
-    Ok(json!({ "status": "ok" }))
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        app.opener()
+            .open_path(path, None::<&str>)
+            .map_err(|e| format!("No se pudo abrir la ruta: {e}"))?;
+        Ok(json!({ "status": "ok" }))
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(json!({ "status": "ok", "mobile_local_path": path }))
+    }
 }
 
 #[tauri::command]
@@ -196,8 +289,7 @@ pub fn cmd_pick_folder(app: tauri::AppHandle) -> Result<Value, String> {
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        let _ = app;
-        let st = get_storage()?;
+        let st = WorkspaceStorage::for_app(&app)?;
         Ok(json!({ "status": "ok", "path": st.root.to_string_lossy() }))
     }
 }
@@ -208,8 +300,12 @@ pub fn cmd_dollar_official() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn cmd_export_excel(kind: String, code: String) -> Result<Value, String> {
-    let st = get_storage()?;
+pub fn cmd_export_excel(
+    app: tauri::AppHandle,
+    kind: String,
+    code: String,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
     let out = export_excel_by_kind(&st, &kind, &code)?;
     Ok(json!({
         "status": "ok",

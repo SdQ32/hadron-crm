@@ -21,6 +21,7 @@ pub fn run() {
             commands::cmd_notifications_due,
             commands::cmd_backup_export,
             commands::cmd_backup_restore,
+            commands::cmd_backup_restore_bytes,
             commands::cmd_optimize_storage,
             commands::cmd_open_path,
             commands::cmd_pick_folder,
