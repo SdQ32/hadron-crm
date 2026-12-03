@@ -76,6 +76,11 @@ jobs:
 
       - name: Inicializar, compilar y firmar Android APK
         working-directory: src-tauri
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           cargo tauri android init --ci
           cargo tauri android build --apk
@@ -84,9 +89,21 @@ jobs:
             UNSIGNED_APK=$(find gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
           fi
           echo "Firmando APK: $UNSIGNED_APK"
-          keytool -genkeypair -v -keystore /tmp/hadron.keystore -alias hadron             -keyalg RSA -keysize 2048 -validity 10000             -storepass hadron123 -keypass hadron123             -dname "CN=HADRON, OU=Excellence, O=Excellence Servicios Inmobiliarios, L=Rosario, ST=Santa Fe, C=AR"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "Usando llave fija oficial desde GitHub Secrets"
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > /tmp/hadron.keystore
+            KS_ALIAS="${ANDROID_KEY_ALIAS:-hadron}"
+            KS_PASS="$ANDROID_KEYSTORE_PASS"
+            KEY_PASS="${ANDROID_KEY_PASS:-$ANDROID_KEYSTORE_PASS}"
+          else
+            echo "Sin Secret ANDROID_KEYSTORE_BASE64: generando firma temporal de prueba"
+            keytool -genkeypair -v -keystore /tmp/hadron.keystore -alias hadron               -keyalg RSA -keysize 2048 -validity 10000               -storepass hadron123 -keypass hadron123               -dname "CN=HADRON, OU=OpenSource, O=HADRON CRM, L=Global, ST=NA, C=AR"
+            KS_ALIAS="hadron"
+            KS_PASS="hadron123"
+            KEY_PASS="hadron123"
+          fi
           "$ANDROID_HOME/build-tools/34.0.0/zipalign" -p -f 4 "$UNSIGNED_APK" /tmp/hadron-aligned.apk
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign             --ks /tmp/hadron.keystore             --ks-key-alias hadron             --ks-pass pass:hadron123             --key-pass pass:hadron123             --v1-signing-enabled true             --v2-signing-enabled true             --v3-signing-enabled true             --out /tmp/HADRON-Android-signed.apk             /tmp/hadron-aligned.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign             --ks /tmp/hadron.keystore             --ks-key-alias "$KS_ALIAS"             --ks-pass "pass:$KS_PASS"             --key-pass "pass:$KEY_PASS"             --v1-signing-enabled true             --v2-signing-enabled true             --v3-signing-enabled true             --out /tmp/HADRON-Android-signed.apk             /tmp/hadron-aligned.apk
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose /tmp/HADRON-Android-signed.apk
           mkdir -p gen/android/signed
           cp /tmp/HADRON-Android-signed.apk gen/android/signed/HADRON-Android-signed.apk
@@ -96,3 +113,27 @@ jobs:
         with:
           name: HADRON-Android-APK
           path: src-tauri/gen/android/signed/HADRON-Android-signed.apk
+
+  publish-release:
+    name: Publicar GitHub Release (Tags v*)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-desktop, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar artefactos compilados
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+
+      - name: Preparar archivos de Release
+        run: |
+          mkdir -p release-files
+          find release-artifacts -type f \( -name "*.exe" -o -name "*.dmg" -o -name "*.apk" \) -exec cp {} release-files/ \;
+          ls -lh release-files/
+
+      - name: Crear GitHub Release pública
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" release-files/*             --title "HADRON $TAG"             --notes "Release multiplataforma de HADRON CRM ($TAG) para Windows 11 (instalador NSIS y portable), macOS Universal (.dmg) y Android (.apk firmado)."             --latest

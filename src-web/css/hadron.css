@@ -15,12 +15,13 @@
     }
     * { box-sizing: border-box; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+      font-family: var(--font-ui, "IBM Plex Sans", "Inter", -apple-system, BlinkMacSystemFont, system-ui, sans-serif);
+      font-variant-numeric: tabular-nums;
       background: radial-gradient(circle at 50% -10%, rgba(10, 132, 255, 0.14), transparent 45%), var(--bg-base);
       color: var(--text-primary);
       -webkit-font-smoothing: antialiased;
     }
-    .font-mono-code { font-family: "SF Mono", "JetBrains Mono", ui-monospace, monospace; }
+    .font-mono-code { font-family: var(--font-mono, "IBM Plex Mono", ui-monospace, monospace); }
     .cu-glass {
       background: rgba(28, 28, 30, 0.78);
       backdrop-filter: blur(22px) saturate(180%);

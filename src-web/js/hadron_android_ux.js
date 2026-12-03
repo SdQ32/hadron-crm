@@ -213,11 +213,14 @@
       propList.dataset.mobileDetailWired = '1';
       propList.addEventListener('click', (e) => {
         if (!document.body.classList.contains('hadron-mobile')) return;
-        const card = e.target.closest('[data-id], button, .cursor-pointer');
-        if (card && propList.contains(card)) {
+        let node = e.target;
+        while (node && node.parentElement && node.parentElement !== propList) {
+          node = node.parentElement;
+        }
+        if (node && node.parentElement === propList) {
           setTimeout(() => {
             document.body.classList.add('mobile-prop-detail-open');
-          }, 40);
+          }, 30);
         }
       });
     }

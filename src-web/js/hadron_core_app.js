@@ -18,8 +18,8 @@
       window.addEventListener('unhandledrejection', (e) => reportClientError('unhandledrejection', e.reason?.message || String(e.reason), e.reason?.stack || ''));
 
       const CHANNELS = [
-        { key: 'red_coincidencias', label: 'Coincidencias en la Red Excellence.' },
-        { key: 'red_agentes', label: 'Consultas de la Red de Agentes Excellence.' },
+        { key: 'red_coincidencias', label: 'Coincidencias en la Red Inmobiliaria.' },
+        { key: 'red_agentes', label: 'Consultas de la Red de Colegas.' },
         { key: 'otras_inmob', label: 'Consultas de otras inmobiliarias.' },
         { key: 'redes_email', label: 'E-mail, newsletter y redes sociales.' },
         { key: 'web', label: 'Consultas de la Web.' },
@@ -900,7 +900,7 @@
         } catch (err) { toast(err.message, 'error'); }
         finally { setLoading(false); }
       }
-      document.getElementById('btnSystemFolder').addEventListener('click', () => triggerJob('/api/jobs/start-folder', 'Seleccionar carpeta masiva...'));
+      document.getElementById('btnSystemFolder').addEventListener('click', () => triggerJob('/api/jobs/start-folder', 'Seleccionar carpeta de archivos...'));
       document.getElementById('btnSystemZip').addEventListener('click', () => triggerJob('/api/jobs/start-zip', 'Seleccionar archivo .ZIP...'));
       document.getElementById('btnSystemFiles').addEventListener('click', () => triggerJob('/api/ingest-system-files', 'Seleccionar PDF / HTML...'));
 
@@ -1105,6 +1105,7 @@
         const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
         const f = document.getElementById('vpFrom').value, t = document.getElementById('vpTo').value, c = parseInt(document.getElementById('vpCount').value, 10);
         if (!f || !t || isNaN(c)) { toast('Completá desde, hasta y cantidad.', 'warn'); return; }
+        p.tracking = p.tracking || {}; if (!Array.isArray(p.tracking.visitPeriods)) p.tracking.visitPeriods = [];
         p.tracking.visitPeriods.push({ from: f, to: t, count: Math.max(0, c) });
         p.tracking.visitPeriods.sort((a, b) => String(a.from || '9999-99-99').localeCompare(String(b.from || '9999-99-99')));
         document.getElementById('vpCount').value = ''; markDirty(); renderAll();

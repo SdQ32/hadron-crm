@@ -106,3 +106,24 @@ html[data-theme-mode="light"] .border-white\/5 {
 }
 html[data-theme-mode="light"] ::-webkit-scrollbar-track { background: #e5e5ea; }
 html[data-theme-mode="light"] ::-webkit-scrollbar-thumb { background: #aeaeb2; }
+
+/* Fix v1.1.1: eliminar fondos oscuros residuales detrás de Cartera Local y Logs en modo claro */
+html[data-theme-mode="light"] .bg-black\/40,
+html[data-theme-mode="light"] .bg-black\/30,
+html[data-theme-mode="light"] .bg-black\/20,
+html[data-theme-mode="light"] .bg-black\/50,
+html[data-theme-mode="light"] .bg-black\/60,
+html[data-theme-mode="light"] .bg-\[\#141416\],
+html[data-theme-mode="light"] .bg-\[\#0d0d0f\],
+html[data-theme-mode="light"] .bg-\[\#121214\],
+html[data-theme-mode="light"] .bg-\[\#161618\],
+html[data-theme-mode="light"] #propertyList,
+html[data-theme-mode="light"] #logsList,
+html[data-theme-mode="light"] #liveLogsBox,
+html[data-theme-mode="light"] #optimizeResultBox {
+  background-color: #f5f5f7 !important;
+  color: #1c1c1e !important;
+}
+html[data-theme-mode="light"] .divide-white\/5 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(60, 60, 67, 0.12) !important;
+}

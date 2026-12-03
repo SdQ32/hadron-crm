@@ -6,9 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 
-pub const APP_VERSION: &str = "1.1.0";
+pub const APP_VERSION: &str = "1.1.2";
 pub const SCHEMA_VERSION: i32 = 2;
-pub const DEFAULT_BASE_URL: &str = "https://www.inmobiliariaexcellence.com/";
+pub const DEFAULT_BASE_URL: &str = "";
 
 pub const DEFAULT_CRM_KEYS: [&str; 7] = [
     "clients",
@@ -29,6 +29,9 @@ pub struct HadronConfig {
     pub gemini_api_key: Option<String>,
     pub gemini_model: Option<String>,
     pub dollar_cache: Option<Value>,
+    pub broker_agency: Option<String>,
+    pub broker_credential: Option<String>,
+    pub profile_configured: Option<bool>,
 }
 
 pub struct WorkspaceStorage {

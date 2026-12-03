@@ -1,11 +1,75 @@
 /**
  * src-web/js/hadron_api_bridge.js
- * HADRON v1.0.2 — Puente Transparente de Transporte + Auditor de Contratos (Realizado vs. Esperado).
+ * HADRON v1.1.1 — Puente Transparente de Transporte (Paridad Total Tauri 2.0 + Auditor de Contratos).
  */
 (function () {
   'use strict';
 
   let firstRunPromptShown = false;
+
+  let profilePromptShown = false;
+
+  function showBrokerProfileSetupModal(cfg) {
+    if (profilePromptShown || typeof document === 'undefined') return;
+    profilePromptShown = true;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'hadronBrokerProfileModal';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(10,12,18,0.88);backdrop-filter:blur(8px);z-index:2147483646;display:flex;align-items:center;justify-content:center;padding:20px;';
+    overlay.innerHTML = `
+      <div style="background:var(--bg-surface,#1c1c1e);color:var(--text-primary,#f5f5f7);max-width:520px;width:100%;border-radius:20px;padding:26px;border:1px solid var(--border-hairline,rgba(255,255,255,0.14));box-shadow:0 28px 70px rgba(0,0,0,0.55);font-family:var(--font-ui,system-ui,sans-serif);">
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--accent-blue,#0a84ff);margin-bottom:6px;">Perfil Profesional Local</div>
+        <h2 style="margin:0 0 8px 0;font-size:20px;font-weight:700;">Configurá los datos de tu Inmobiliaria</h2>
+        <p style="margin:0 0 16px 0;font-size:13px;line-height:1.5;color:var(--text-secondary,#98989d);">
+          Estos datos se guardan únicamente en tu dispositivo para completar tus fichas PDF y enlaces web. Podés editarlos en cualquier momento desde Opciones.
+        </p>
+        <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:18px;">
+          <div>
+            <label style="display:block;font-size:11px;margin-bottom:4px;color:var(--text-secondary,#98989d);">Nombre de la Inmobiliaria / Estudio</label>
+            <input id="wizBrokerAgency" type="text" placeholder="Ej.: Tu Inmobiliaria Servicios Inmobiliarios" value="${String((cfg && cfg.broker_agency) || '')}" class="cu-input w-full px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label style="display:block;font-size:11px;margin-bottom:4px;color:var(--text-secondary,#98989d);">Corredor / Matrícula profesional</label>
+            <input id="wizBrokerCredential" type="text" placeholder="Ej.: Nombre Apellido · Matrícula CCI N° XXXX" value="${String((cfg && cfg.broker_credential) || '')}" class="cu-input w-full px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label style="display:block;font-size:11px;margin-bottom:4px;color:var(--text-secondary,#98989d);">Sitio Web propio (opcional)</label>
+            <input id="wizBaseUrl" type="url" placeholder="Ej.: https://www.tuinmobiliaria.com/" value="${String((cfg && cfg.base_url) || '')}" class="cu-input w-full px-3 py-2 text-xs" />
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
+          <button id="wizSkipProfile" type="button" class="cu-btn-secondary px-4 py-2 text-xs font-semibold">Omitir por ahora</button>
+          <button id="wizSaveProfile" type="button" class="cu-btn-primary px-4 py-2 text-xs font-semibold">Guardar perfil</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+
+    const finish = async (saveValues) => {
+      const agency = saveValues ? (document.getElementById('wizBrokerAgency').value || '').trim() : '';
+      const cred = saveValues ? (document.getElementById('wizBrokerCredential').value || '').trim() : '';
+      const url = saveValues ? (document.getElementById('wizBaseUrl').value || '').trim() : '';
+      try {
+        localStorage.setItem('hadron_pdf_broker_agency', agency);
+        localStorage.setItem('hadron_pdf_broker_credential', cred);
+        await window.__TAURI__.core.invoke('cmd_save_config', {
+          payload: {
+            broker_agency: agency,
+            broker_credential: cred,
+            base_url: url,
+            profile_configured: true
+          }
+        });
+      } catch (_) {}
+      overlay.remove();
+      if (saveValues) window.location.reload();
+    };
+
+    document.getElementById('wizSkipProfile').addEventListener('click', () => finish(false));
+    document.getElementById('wizSaveProfile').addEventListener('click', () => finish(true));
+  }
+
+  const photoDataUrlCache = new Map();
 
   function detectRuntime() {
     if (typeof window !== 'undefined' && window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') {
@@ -46,6 +110,20 @@
     return btoa(binary);
   }
 
+  async function formDataToUploadedPayloads(fd) {
+    const out = [];
+    if (!fd || typeof fd.forEach !== 'function') return out;
+    const files = [];
+    fd.forEach((val) => {
+      if (val && typeof val.arrayBuffer === 'function') files.push(val);
+    });
+    for (const f of files) {
+      const buf = await f.arrayBuffer();
+      out.push({ name: f.name || 'archivo', base64: arrayBufferToBase64(buf) });
+    }
+    return out;
+  }
+
   function logContractAudit(action, expected, actual, status) {
     if (detectRuntime() !== 'tauri') return;
     try {
@@ -53,6 +131,49 @@
         payload: { action, expected, actual, status: status || 'OK' }
       }).catch(() => {});
     } catch (_) {}
+  }
+
+  // Hidrata automáticamente cualquier <img src="/api/photo/folder/file"> usando Rust
+  async function resolvePhotoDataUrl(folderName, fileName) {
+    const key = `${folderName}::${fileName}`;
+    if (photoDataUrlCache.has(key)) return photoDataUrlCache.get(key);
+    try {
+      const res = await window.__TAURI__.core.invoke('cmd_read_photo_data_url', {
+        folderName,
+        fileName
+      });
+      if (res && res.data_url) {
+        photoDataUrlCache.set(key, res.data_url);
+        return res.data_url;
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  function hydratePhotoImages(rootNode) {
+    if (detectRuntime() !== 'tauri' || !rootNode || !rootNode.querySelectorAll) return;
+    const imgs = rootNode.tagName === 'IMG' ? [rootNode] : Array.from(rootNode.querySelectorAll('img[src^="/api/photo/"]'));
+    imgs.forEach(async (img) => {
+      const src = img.getAttribute('src') || '';
+      const m = src.match(/^\/api\/photo\/([^/?#]+)\/([^/?#]+)/);
+      if (!m || img.dataset.hadronPhotoHydrated === src) return;
+      img.dataset.hadronPhotoHydrated = src;
+      const dataUrl = await resolvePhotoDataUrl(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
+      if (dataUrl) img.src = dataUrl;
+    });
+  }
+
+  function startPhotoObserver() {
+    if (detectRuntime() !== 'tauri' || typeof MutationObserver === 'undefined' || !document.body) return;
+    hydratePhotoImages(document.body);
+    const obs = new MutationObserver((muts) => {
+      for (const m of muts) {
+        m.addedNodes.forEach((n) => {
+          if (n.nodeType === 1) hydratePhotoImages(n);
+        });
+      }
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
   }
 
   async function fetchLiveDollarOfficial(nativeFetch) {
@@ -75,7 +196,6 @@
             source: 'DolarAPI Oficial',
             updated_at: d.fechaActualizacion || new Date().toISOString()
           };
-          // Persistir caché local para uso offline
           window.__TAURI__.core.invoke('cmd_save_config', { payload: { dollar_cache: payload } }).catch(() => {});
           logContractAudit('DOLLAR_OFFICIAL', 'Obtener cotización oficial > 0 y guardar caché', `avg=${avg} (compra=${buy}, venta=${sell})`, 'OK');
           return payload;
@@ -84,10 +204,37 @@
     } catch (_) {
       clearTimeout(timer);
     }
-    // Fallback a caché local guardada en Rust
     const cached = await window.__TAURI__.core.invoke('cmd_dollar_official', {});
-    logContractAudit('DOLLAR_OFFICIAL', 'Cotización en vivo o caché local > 0', `Usando caché local: avg=${cached && cached.avg}`, (cached && Number(cached.avg) > 0) ? 'WARNING' : 'CONTRACT_MISMATCH');
     return cached;
+  }
+
+  async function refinePropertyWithGemini(nativeFetch, code) {
+    const state = await window.__TAURI__.core.invoke('cmd_load_state', {});
+    const cfg = (state && state.config) || {};
+    const apiKey = (cfg.gemini_api_key || '').trim();
+    const model = (cfg.gemini_model || 'gemini-2.0-flash').trim();
+    if (!apiKey) {
+      throw new Error('Configurá tu API Key de Gemini en Opciones para depurar fichas con IA.');
+    }
+    const prop = (state.properties || []).find((p) => p.code === code);
+    if (!prop) throw new Error(`Propiedad ${code} no encontrada.`);
+
+    const prompt = `Redactá una ficha comercial clara, formal e informativa para publicar esta propiedad inmobiliaria (sin emojis excesivos ni frases exageradas):\nCódigo: ${prop.code}\nTítulo: ${prop.title || ''}\nDirección: ${prop.address || ''}\nOperación: ${prop.operation || ''}\nPrecio: ${prop.currency || 'USD'} ${prop.price || ''}\nAmbientes/Dormitorios: ${prop.rooms || ''} / ${prop.bedrooms || ''}\nSuperficie: ${prop.totalArea || prop.coveredArea || ''}\nDescripción original: ${prop.description || ''}`;
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const r = await nativeFetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+    });
+    const d = await r.json();
+    if (!r.ok) {
+      throw new Error((d && d.error && d.error.message) || 'Error consultando Gemini API.');
+    }
+    const postText = d?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+    if (!postText) throw new Error('Gemini no devolvió texto.');
+    logContractAudit('GEMINI_REFINE', 'Depurar texto comercial con Gemini API', `Generados ${postText.length} caracteres para ${code}`, 'OK');
+    return { status: 'ok', postText };
   }
 
   async function shareOrDownloadZip(filename, zipBase64) {
@@ -109,61 +256,64 @@
       a.download = filename || 'BACKUP_HADRON.zip';
       document.body.appendChild(a);
       a.click();
-      setTimeout(() => {
-        a.remove();
-        URL.revokeObjectURL(url);
-      }, 2000);
+      setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 2000);
       return 'downloaded';
-    } catch (e) {
+    } catch (_) {
       return 'local_only';
     }
   }
 
-  function pickZipAndRestoreViaBytes() {
+  function pickFilesViaInput(accept, multiple) {
     return new Promise((resolve) => {
       const input = document.createElement('input');
       input.type = 'file';
-      input.accept = '.zip,application/zip';
+      input.accept = accept || '*/*';
+      input.multiple = Boolean(multiple);
       input.style.display = 'none';
       document.body.appendChild(input);
 
       let settled = false;
-      const done = (val) => {
+      const done = (files) => {
         if (settled) return;
         settled = true;
         input.remove();
-        resolve(val);
+        resolve(files || []);
       };
 
-      input.addEventListener('change', async () => {
-        const file = input.files && input.files[0];
-        if (!file) {
-          done({ status: 'cancelled' });
-          return;
-        }
-        try {
-          const buf = await file.arrayBuffer();
-          const b64 = arrayBufferToBase64(buf);
-          const res = await window.__TAURI__.core.invoke('cmd_backup_restore_bytes', {
-            filename: file.name || 'backup.zip',
-            zipBase64: b64
-          });
-          done(res);
-        } catch (err) {
-          done({ detail: String(err || 'Error restaurando ZIP en Android') });
-        }
-      });
-
+      input.addEventListener('change', () => done(Array.from(input.files || [])));
       window.addEventListener('focus', () => {
         setTimeout(() => {
-          if (!settled && (!input.files || !input.files.length)) {
-            done({ status: 'cancelled' });
-          }
+          if (!settled && (!input.files || !input.files.length)) done([]);
         }, 600);
       }, { once: true });
 
       input.click();
     });
+  }
+
+  async function pickZipAndRestoreViaBytes() {
+    const files = await pickFilesViaInput('.zip,application/zip', false);
+    if (!files.length) return { status: 'cancelled' };
+    try {
+      const buf = await files[0].arrayBuffer();
+      return await window.__TAURI__.core.invoke('cmd_backup_restore_bytes', {
+        filename: files[0].name || 'backup.zip',
+        zipBase64: arrayBufferToBase64(buf)
+      });
+    } catch (err) {
+      return { detail: String(err || 'Error restaurando ZIP en Android') };
+    }
+  }
+
+  async function pickFilesAndIngestViaBytes(accept) {
+    const files = await pickFilesViaInput(accept || '.pdf,.html,.htm,.txt,.zip', true);
+    if (!files.length) return { status: 'cancelled' };
+    const payloads = [];
+    for (const f of files) {
+      const buf = await f.arrayBuffer();
+      payloads.push({ name: f.name || 'archivo', base64: arrayBufferToBase64(buf) });
+    }
+    return await window.__TAURI__.core.invoke('cmd_ingest_files_bytes', { files: payloads });
   }
 
   function showFirstRunWorkspaceModal(defaultDir) {
@@ -195,7 +345,7 @@
     `;
     document.body.appendChild(overlay);
 
-    const saveDefaultAndReload = async () => {
+    document.getElementById('hadronBtnUseDefaultWs').addEventListener('click', async () => {
       try {
         await window.__TAURI__.core.invoke('cmd_save_config', {
           payload: { workspace_dir: defaultDir || '', first_run_configured: true }
@@ -205,13 +355,10 @@
       } catch (err) {
         alert('No se pudo inicializar la carpeta: ' + String(err));
       }
-    };
-
-    document.getElementById('hadronBtnUseDefaultWs').addEventListener('click', saveDefaultAndReload);
+    });
 
     document.getElementById('hadronBtnPickCustomWs').addEventListener('click', async () => {
       try {
-        // cmd_pick_folder ya persiste workspace_dir y crea la carpeta elegida
         const picked = await window.__TAURI__.core.invoke('cmd_pick_folder', {});
         if (picked && picked.status === 'ok' && picked.path) {
           overlay.remove();
@@ -241,13 +388,32 @@
     if (url === '/api/storage/optimize' && m === 'POST') return { cmd: 'cmd_optimize_storage', args: {} };
     if (url === '/api/open-path' && m === 'POST') return {
       cmd: 'cmd_open_path',
-      args: {
-        path: (bodyObj && bodyObj.path) || '',
-        reveal: Boolean(bodyObj && bodyObj.reveal)
-      }
+      args: { path: (bodyObj && bodyObj.path) || '', reveal: Boolean(bodyObj && bodyObj.reveal) }
     };
     if (url === '/api/pick-folder' && m === 'POST') return { cmd: 'cmd_pick_folder', args: {} };
     if (url === '/api/dollar-official' && m === 'GET') return { cmd: 'cmd_dollar_official', args: {} };
+
+    // Ingesta / Carga de archivos y carpetas
+    if (url === '/api/jobs/start-folder' && m === 'POST') return { cmd: 'cmd_ingest_pick_folder', args: {} };
+    if (url === '/api/jobs/start-zip' && m === 'POST') return { cmd: 'cmd_ingest_pick_zip', args: {} };
+    if (url === '/api/ingest-system-files' && m === 'POST') return { cmd: 'cmd_ingest_pick_files', args: {} };
+    if (url === '/api/ingest' && m === 'POST') return { cmd: '__FORM_INGEST__', args: {} };
+
+    // Fotos de propiedad
+    const photosUploadMatch = url.match(/^\/api\/property\/([^/]+)\/photos$/);
+    if (photosUploadMatch && m === 'POST') {
+      return { cmd: '__FORM_PHOTOS__', args: { code: decodeURIComponent(photosUploadMatch[1]) } };
+    }
+    const openPhotosMatch = url.match(/^\/api\/property\/([^/]+)\/open-photos-folder$/);
+    if (openPhotosMatch && m === 'POST') {
+      return { cmd: 'cmd_open_property_photos_folder', args: { code: decodeURIComponent(openPhotosMatch[1]) } };
+    }
+
+    // Gemini refine
+    const geminiMatch = url.match(/^\/api\/gemini\/refine\/([^/]+)$/);
+    if (geminiMatch && m === 'POST') {
+      return { cmd: '__GEMINI_REFINE__', args: { code: decodeURIComponent(geminiMatch[1]) } };
+    }
 
     // Excel exports
     if (url === '/api/export/excel' && m === 'POST') return { cmd: 'cmd_export_excel', args: { kind: 'executive', code: '' } };
@@ -265,7 +431,6 @@
     return null;
   }
 
-  // Install transparent fetch interceptor when running inside Tauri 2.0
   if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
     const nativeFetch = window.fetch.bind(window);
     window.fetch = async function (input, init) {
@@ -279,51 +444,65 @@
         const route = resolveTauriRoute(method, urlStr, bodyObj);
         if (route) {
           try {
-            // Dólar oficial en vivo con caché local
             if (route.cmd === 'cmd_dollar_official') {
-              const rateData = await fetchLiveDollarOfficial(nativeFetch);
-              return makeJsonResponse(rateData, 200);
+              return makeJsonResponse(await fetchLiveDollarOfficial(nativeFetch), 200);
+            }
+            if (route.cmd === '__GEMINI_REFINE__') {
+              return makeJsonResponse(await refinePropertyWithGemini(nativeFetch, route.args.code), 200);
+            }
+            if (route.cmd === '__FORM_PHOTOS__') {
+              const files = await formDataToUploadedPayloads(init && init.body);
+              const res = await window.__TAURI__.core.invoke('cmd_upload_property_photos', {
+                code: route.args.code,
+                files
+              });
+              return makeJsonResponse(res, 200);
+            }
+            if (route.cmd === '__FORM_INGEST__') {
+              const files = await formDataToUploadedPayloads(init && init.body);
+              const res = await window.__TAURI__.core.invoke('cmd_ingest_files_bytes', { files });
+              return makeJsonResponse(res, 200);
             }
 
             let res = await window.__TAURI__.core.invoke(route.cmd, route.args);
 
-            // Verificación de contratos en tiempo real
-            if (route.cmd === 'cmd_create_property') {
-              const okContract = res && res.property && Array.isArray(res.properties);
-              if (!okContract) {
-                logContractAudit('CREATE_PROPERTY', 'Respuesta con property y array properties', 'Falta properties en respuesta', 'CONTRACT_MISMATCH');
+            if (route.cmd === 'cmd_load_state' && res && res.config) {
+              if (res.config.broker_agency !== undefined) {
+                try {
+                  localStorage.setItem('hadron_pdf_broker_agency', res.config.broker_agency || '');
+                  localStorage.setItem('hadron_pdf_broker_credential', res.config.broker_credential || '');
+                } catch (_) {}
+              }
+              if (res.config.needs_workspace_setup && !res.config.is_mobile) {
+                showFirstRunWorkspaceModal(res.config.default_workspace_dir || res.config.workspace_dir);
+              } else if (res.config.needs_profile_setup) {
+                setTimeout(() => showBrokerProfileSetupModal(res.config), 250);
               }
             }
 
-            if (route.cmd === 'cmd_open_path') {
-              const expected = route.args.reveal ? 'Abrir carpeta en Explorador con archivo seleccionado' : 'Abrir archivo con app predeterminada';
-              logContractAudit('OPEN_PATH', expected, `path=${route.args.path} reveal=${route.args.reveal}`, 'OK');
-            }
-
-            // Desktop first-run: pantalla bloqueante ANTES de crear Documentos
-            if (route.cmd === 'cmd_load_state' && res && res.config && res.config.needs_workspace_setup && !res.config.is_mobile) {
-              showFirstRunWorkspaceModal(res.config.default_workspace_dir || res.config.workspace_dir);
-            }
-
-            // Android backup export: guardar local + abrir ventana compartir / descargar .ZIP
             if (route.cmd === 'cmd_backup_export' && res && res.zip_base64) {
               const shareMode = await shareOrDownloadZip(res.filename, res.zip_base64);
               res = Object.assign({}, res, { share_mode: shareMode });
               delete res.zip_base64;
             }
 
-            // Android backup restore: selector nativo + bytes a Rust
             if (route.cmd === 'cmd_backup_restore' && res && res.status === 'use_file_picker') {
               const restored = await pickZipAndRestoreViaBytes();
-              if (restored && restored.detail) {
-                return makeJsonResponse(restored, 400);
-              }
-              return makeJsonResponse(restored, 200);
+              return makeJsonResponse(restored, restored && restored.detail ? 400 : 200);
+            }
+
+            if (
+              ['cmd_ingest_pick_folder', 'cmd_ingest_pick_files', 'cmd_ingest_pick_zip'].includes(route.cmd) &&
+              res &&
+              res.status === 'use_file_picker'
+            ) {
+              const ingested = await pickFilesAndIngestViaBytes(res.accept);
+              return makeJsonResponse(ingested, ingested && ingested.detail ? 400 : 200);
             }
 
             return makeJsonResponse(res, 200);
           } catch (err) {
-            logContractAudit(route.cmd.toUpperCase(), 'Ejecución exitosa del comando Rust', String(err || 'Error interno Rust'), 'ERROR');
+            logContractAudit(route.cmd.toUpperCase(), 'Ejecución exitosa', String(err || 'Error interno'), 'ERROR');
             return makeJsonResponse({ detail: String(err || 'Error interno Rust') }, 400);
           }
         }
@@ -333,9 +512,46 @@
     };
   }
 
+  // Interceptar clic en #btnOpenWeb para abrir en navegador del sistema con dominio base si prop.url está vacío
+  function wireExternalWebLink() {
+    if (detectRuntime() !== 'tauri') return;
+    document.addEventListener('click', async (e) => {
+      const a = e.target && e.target.closest ? e.target.closest('#btnOpenWeb') : null;
+      if (!a) return;
+      e.preventDefault();
+      let href = (a.getAttribute('href') || '').trim();
+      if (!href || href === '#') {
+        const base = (document.getElementById('cfgBaseUrl')?.value || '').trim();
+        const code = (document.getElementById('inspCode')?.textContent || '').trim();
+        if (base) {
+          const cleanBase = base.endsWith('/') ? base : base + '/';
+          href = code ? `${cleanBase}?s=${encodeURIComponent(code)}` : cleanBase;
+        }
+      }
+      if (href && href !== '#') {
+        try {
+          await window.__TAURI__.core.invoke('cmd_open_url', { url: href });
+        } catch (_) {}
+      }
+    });
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => {
+        startPhotoObserver();
+        wireExternalWebLink();
+      });
+    } else {
+      startPhotoObserver();
+      wireExternalWebLink();
+    }
+  }
+
   window.HadronApi = {
     detectRuntime,
     resolveTauriRoute,
+    resolvePhotoDataUrl,
     logContractAudit,
     isDesktopNative: () => {
       const rt = detectRuntime();

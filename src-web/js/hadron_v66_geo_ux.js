@@ -507,7 +507,7 @@
       const isInst = (ph) => !!(
         ph.isInstitutional ||
         (ph.hash && shared.has(ph.hash)) ||
-        /(institucional|excellence|inmobiliaria|brochure|membrete|flyer|banner|logo)/i.test(String(ph.name || ''))
+        /(institucional|inmobiliaria|brochure|membrete|flyer|banner|logo)/i.test(String(ph.name || ''))
       );
       const realPhotos = included.filter(ph => !isInst(ph));
       const pool = realPhotos.length ? realPhotos : included;

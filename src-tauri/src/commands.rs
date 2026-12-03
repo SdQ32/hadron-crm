@@ -9,14 +9,247 @@ use crate::storage::{
     append_log_line, append_structured_log, WorkspaceStorage, APP_VERSION,
 };
 use chrono::Local;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fs;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use std::path::PathBuf;
+use std::io::{Cursor, Read};
+use std::path::{Path, PathBuf};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri_plugin_dialog::DialogExt;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri_plugin_opener::OpenerExt;
+use zip::ZipArchive;
+
+#[derive(Deserialize)]
+pub struct UploadedFilePayload {
+    pub name: String,
+    pub base64: String,
+}
+
+fn sanitize_filename(name: &str) -> String {
+    let base = Path::new(name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("archivo");
+    let clean: String = base
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if clean.is_empty() {
+        "archivo".to_string()
+    } else {
+        clean
+    }
+}
+
+fn ensure_property_defaults(obj: &mut serde_json::Map<String, Value>, code: &str) {
+    if !obj
+        .get("folderName")
+        .and_then(|v| v.as_str())
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+    {
+        obj.insert("folderName".into(), json!(code));
+    }
+    if !obj.get("photos").map(|v| v.is_array()).unwrap_or(false) {
+        obj.insert("photos".into(), json!([]));
+    }
+    if !obj.get("tracking").map(|v| v.is_object()).unwrap_or(false) {
+        obj.insert(
+            "tracking".into(),
+            json!({ "visitPeriods": [], "channels": {}, "monthly": [] }),
+        );
+    } else if let Some(trk) = obj.get_mut("tracking").and_then(|v| v.as_object_mut()) {
+        if !trk
+            .get("visitPeriods")
+            .map(|v| v.is_array())
+            .unwrap_or(false)
+        {
+            trk.insert("visitPeriods".into(), json!([]));
+        }
+        if !trk.get("channels").map(|v| v.is_object()).unwrap_or(false) {
+            trk.insert("channels".into(), json!({}));
+        }
+        if !trk.get("monthly").map(|v| v.is_array()).unwrap_or(false) {
+            trk.insert("monthly".into(), json!([]));
+        }
+    }
+}
+
+fn extract_text_title_from_bytes(name: &str, bytes: &[u8]) -> (String, String) {
+    let stem = Path::new(name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Propiedad importada")
+        .replace(['_', '-'], " ");
+    let text = String::from_utf8_lossy(bytes);
+    let lower = name.to_lowercase();
+    if lower.ends_with(".html") || lower.ends_with(".htm") {
+        let mut title = stem.clone();
+        if let Some(s) = text.to_lowercase().find("<title>") {
+            if let Some(e) = text.to_lowercase()[s + 7..].find("</title>") {
+                let raw = text[s + 7..s + 7 + e].trim();
+                if !raw.is_empty() {
+                    title = raw.to_string();
+                }
+            }
+        }
+        // Strip tags for a clean short description
+        let mut out = String::new();
+        let mut in_tag = false;
+        for ch in text.chars() {
+            if ch == '<' {
+                in_tag = true;
+            } else if ch == '>' {
+                in_tag = false;
+                out.push(' ');
+            } else if !in_tag {
+                out.push(ch);
+            }
+            if out.len() > 1400 {
+                break;
+            }
+        }
+        let desc = out.split_whitespace().collect::<Vec<_>>().join(" ");
+        return (title, desc);
+    }
+    if lower.ends_with(".txt") || lower.ends_with(".md") {
+        let desc: String = text.chars().take(1400).collect();
+        return (stem, desc);
+    }
+    (stem, format!("Importado desde archivo: {name}"))
+}
+
+fn ingest_named_buffers(
+    st: &WorkspaceStorage,
+    items: Vec<(String, Vec<u8>)>,
+) -> Result<Value, String> {
+    let mut db = st.load_database()?;
+    let mut added: usize = 0;
+    let mut merged: usize = 0;
+    let mut last_id = String::new();
+
+    for (raw_name, bytes) in items {
+        let lower = raw_name.to_lowercase();
+        if lower.ends_with(".zip") {
+            if let Ok(mut arch) = ZipArchive::new(Cursor::new(&bytes)) {
+                let mut inner_items = Vec::new();
+                for i in 0..arch.len() {
+                    if let Ok(mut entry) = arch.by_index(i) {
+                        if entry.is_dir() {
+                            continue;
+                        }
+                        let ename = entry.name().to_string();
+                        let elow = ename.to_lowercase();
+                        if elow.ends_with(".html")
+                            || elow.ends_with(".htm")
+                            || elow.ends_with(".pdf")
+                            || elow.ends_with(".txt")
+                        {
+                            let mut buf = Vec::new();
+                            if entry.read_to_end(&mut buf).is_ok() {
+                                inner_items.push((ename, buf));
+                            }
+                        }
+                    }
+                }
+                if !inner_items.is_empty() {
+                    let sub = ingest_named_buffers(st, inner_items)?;
+                    added += sub.get("added").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                    merged += sub.get("merged").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                    if let Some(lid) = sub.get("last_id").and_then(|v| v.as_str()) {
+                        if !lid.is_empty() {
+                            last_id = lid.to_string();
+                        }
+                    }
+                    db = st.load_database()?;
+                }
+            }
+            continue;
+        }
+
+        if !(lower.ends_with(".html")
+            || lower.ends_with(".htm")
+            || lower.ends_with(".pdf")
+            || lower.ends_with(".txt"))
+        {
+            continue;
+        }
+
+        let (title, desc) = extract_text_title_from_bytes(&raw_name, &bytes);
+        let next_code = {
+            let mut max_num: u32 = 0;
+            if let Some(arr) = db.get("properties").and_then(|v| v.as_array()) {
+                for p in arr {
+                    if let Some(c) = p.get("code").and_then(|v| v.as_str()) {
+                        let digits: String = c.chars().filter(|ch| ch.is_ascii_digit()).collect();
+                        if let Ok(n) = digits.parse::<u32>() {
+                            if n > max_num {
+                                max_num = n;
+                            }
+                        }
+                    }
+                }
+            }
+            format!("RAIZ-{:04}", max_num + 1)
+        };
+        let prop_id = format!(
+            "prop_{}_{}",
+            next_code.to_lowercase(),
+            Local::now().timestamp_millis()
+        );
+        let new_prop = json!({
+            "id": prop_id,
+            "code": next_code,
+            "folderName": next_code,
+            "title": title,
+            "address": title,
+            "source": "Importado",
+            "operation": "Venta",
+            "propertyType": "Departamento",
+            "currency": "USD",
+            "price": 0,
+            "description": desc,
+            "photos": [],
+            "tracking": { "visitPeriods": [], "channels": {}, "monthly": [] },
+            "createdAt": Local::now().to_rfc3339()
+        });
+        if let Some(arr) = db.get_mut("properties").and_then(|v| v.as_array_mut()) {
+            arr.insert(0, new_prop);
+            added += 1;
+            last_id = prop_id;
+        }
+    }
+
+    st.save_database(&db)?;
+    let reloaded = st.load_database()?;
+    let props = reloaded
+        .get("properties")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+
+    append_structured_log(
+        &st.log_file(),
+        "OK",
+        "INGEST_FILES",
+        "Importar archivos seleccionados y actualizar cartera",
+        &format!("Importadas {added} nuevas, {merged} actualizadas"),
+    );
+
+    Ok(json!({
+        "status": "ok",
+        "detected": "Importación completada",
+        "added": added,
+        "merged": merged,
+        "last_id": last_id,
+        "properties": props
+    }))
+}
 
 #[tauri::command]
 pub fn cmd_load_state(app: tauri::AppHandle) -> Result<Value, String> {
@@ -24,12 +257,24 @@ pub fn cmd_load_state(app: tauri::AppHandle) -> Result<Value, String> {
     let default_ws = WorkspaceStorage::default_workspace_for_app(&app);
     let base_url = WorkspaceStorage::effective_base_url(&cfg);
 
-    // En primer arranque en PC NO creamos Documentos\GestionInmobiliaria_Datos hasta que el usuario elija carpeta
     let mut db = if needs_setup {
         WorkspaceStorage::empty_state_payload(&root)
     } else {
         let st = WorkspaceStorage::new(root.clone())?;
-        st.load_database()?
+        let mut loaded = st.load_database()?;
+        if let Some(arr) = loaded.get_mut("properties").and_then(|v| v.as_array_mut()) {
+            for p in arr.iter_mut() {
+                let code = p
+                    .get("code")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("RAIZ-0001")
+                    .to_string();
+                if let Some(obj) = p.as_object_mut() {
+                    ensure_property_defaults(obj, &code);
+                }
+            }
+        }
+        loaded
     };
 
     if let Some(obj) = db.as_object_mut() {
@@ -45,7 +290,10 @@ pub fn cmd_load_state(app: tauri::AppHandle) -> Result<Value, String> {
                 "is_mobile": WorkspaceStorage::is_mobile(),
                 "base_url": base_url,
                 "gemini_api_key": cfg.gemini_api_key.clone().unwrap_or_default(),
-                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-3.5-flash-lite".into())
+                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-3.5-flash-lite".into()),
+                "broker_agency": cfg.broker_agency.clone().unwrap_or_default(),
+                "broker_credential": cfg.broker_credential.clone().unwrap_or_default(),
+                "needs_profile_setup": !cfg.profile_configured.unwrap_or(false)
             }),
         );
     }
@@ -82,17 +330,18 @@ pub fn cmd_create_property(app: tauri::AppHandle, payload: Value) -> Result<Valu
         .and_then(|v| v.as_str())
         .filter(|s| !s.trim().is_empty())
         .map(|s| s.to_string())
-        .unwrap_or_else(|| format!("prop_{}_{}", code.to_lowercase(), Local::now().timestamp_millis()));
+        .unwrap_or_else(|| {
+            format!(
+                "prop_{}_{}",
+                code.to_lowercase(),
+                Local::now().timestamp_millis()
+            )
+        });
 
     if let Some(obj) = prop.as_object_mut() {
         obj.insert("code".into(), json!(code));
         obj.insert("id".into(), json!(prop_id));
-        if !obj.contains_key("photos") {
-            obj.insert("photos".into(), json!([]));
-        }
-        if !obj.contains_key("tracking") {
-            obj.insert("tracking".into(), json!({}));
-        }
+        ensure_property_defaults(obj, &code);
         if !obj.contains_key("createdAt") {
             obj.insert("createdAt".into(), json!(Local::now().to_rfc3339()));
         }
@@ -113,7 +362,7 @@ pub fn cmd_create_property(app: tauri::AppHandle, payload: Value) -> Result<Valu
         &st.log_file(),
         "OK",
         "CREATE_PROPERTY",
-        "Crear propiedad en SQLite y devolver lista properties actualizada al frontend",
+        "Crear propiedad en SQLite con tracking.visitPeriods y devolver properties",
         &format!("Propiedad {code} creada correctamente (total en cartera: {total})"),
     );
 
@@ -123,6 +372,277 @@ pub fn cmd_create_property(app: tauri::AppHandle, payload: Value) -> Result<Valu
         "properties": props,
         "updated_at": updated_at
     }))
+}
+
+#[tauri::command]
+pub fn cmd_upload_property_photos(
+    app: tauri::AppHandle,
+    code: String,
+    files: Vec<UploadedFilePayload>,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let mut db = st.load_database()?;
+    let mut added: usize = 0;
+
+    if let Some(arr) = db.get_mut("properties").and_then(|v| v.as_array_mut()) {
+        if let Some(prop) = arr
+            .iter_mut()
+            .find(|p| p.get("code").and_then(|v| v.as_str()) == Some(code.as_str()))
+        {
+            if let Some(obj) = prop.as_object_mut() {
+                ensure_property_defaults(obj, &code);
+                let folder_name = obj
+                    .get("folderName")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&code)
+                    .to_string();
+                let photo_dir = st.root.join("propiedades").join(&folder_name);
+                fs::create_dir_all(&photo_dir).map_err(|e| format!("Error creando carpeta de fotos: {e}"))?;
+
+                let mut photos_arr = obj
+                    .get("photos")
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_default();
+
+                for (idx, f) in files.iter().enumerate() {
+                    let bytes = decode_base64(&f.base64)?;
+                    let safe = sanitize_filename(&f.name);
+                    let final_name = format!(
+                        "{}_{}_{}",
+                        Local::now().format("%Y%m%d%H%M%S"),
+                        idx + 1,
+                        safe
+                    );
+                    fs::write(photo_dir.join(&final_name), &bytes)
+                        .map_err(|e| format!("No se pudo guardar foto {final_name}: {e}"))?;
+                    photos_arr.push(json!({
+                        "file": final_name,
+                        "included": true,
+                        "isCover": photos_arr.is_empty()
+                    }));
+                    added += 1;
+                }
+                obj.insert("photos".into(), Value::Array(photos_arr));
+            }
+        } else {
+            return Err(format!("No se encontró la propiedad {code}"));
+        }
+    }
+
+    st.save_database(&db)?;
+    let reloaded = st.load_database()?;
+    let props = reloaded
+        .get("properties")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+
+    append_structured_log(
+        &st.log_file(),
+        "OK",
+        "UPLOAD_PHOTOS",
+        "Guardar fotos en propiedades/<folderName> y devolver properties",
+        &format!("Se agregaron {added} foto(s) a {code}"),
+    );
+
+    Ok(json!({
+        "status": "ok",
+        "added": added,
+        "properties": props
+    }))
+}
+
+#[tauri::command]
+pub fn cmd_read_photo_data_url(
+    app: tauri::AppHandle,
+    folder_name: String,
+    file_name: String,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let safe_folder = Path::new(&folder_name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&folder_name);
+    let safe_file = Path::new(&file_name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&file_name);
+    let p = st.root.join("propiedades").join(safe_folder).join(safe_file);
+    let bytes = fs::read(&p).map_err(|e| format!("No se pudo leer foto: {e}"))?;
+    let lower = safe_file.to_lowercase();
+    let mime = if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else if lower.ends_with(".gif") {
+        "image/gif"
+    } else {
+        "image/jpeg"
+    };
+    let data_url = format!("data:{mime};base64,{}", encode_base64(&bytes));
+    Ok(json!({ "status": "ok", "data_url": data_url }))
+}
+
+#[tauri::command]
+pub async fn cmd_open_property_photos_folder(
+    app: tauri::AppHandle,
+    code: String,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let db = st.load_database()?;
+    let mut folder_name = code.clone();
+    if let Some(arr) = db.get("properties").and_then(|v| v.as_array()) {
+        if let Some(p) = arr
+            .iter()
+            .find(|x| x.get("code").and_then(|v| v.as_str()) == Some(code.as_str()))
+        {
+            if let Some(fnm) = p.get("folderName").and_then(|v| v.as_str()) {
+                if !fnm.trim().is_empty() {
+                    folder_name = fnm.to_string();
+                }
+            }
+        }
+    }
+    let photo_dir = st.root.join("propiedades").join(&folder_name);
+    fs::create_dir_all(&photo_dir).map_err(|e| e.to_string())?;
+    let path_str = photo_dir.to_string_lossy().to_string();
+    cmd_open_path(app, path_str.clone(), Some(true)).await?;
+    Ok(json!({ "status": "ok", "path": path_str }))
+}
+
+#[tauri::command]
+pub async fn cmd_ingest_pick_folder(app: tauri::AppHandle) -> Result<Value, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let app_clone = app.clone();
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            app_clone.dialog().file().blocking_pick_folder()
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let Some(fp) = picked else {
+            return Ok(json!({ "status": "cancelled" }));
+        };
+        let dir = fp.into_path().map_err(|e| e.to_string())?;
+        let st = WorkspaceStorage::for_app(&app)?;
+        let mut collected: Vec<(String, Vec<u8>)> = Vec::new();
+        fn walk_dir(d: &Path, out: &mut Vec<(String, Vec<u8>)>) {
+            if let Ok(rd) = fs::read_dir(d) {
+                for entry in rd.flatten() {
+                    let p = entry.path();
+                    if p.is_dir() {
+                        walk_dir(&p, out);
+                    } else if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                        let low = name.to_lowercase();
+                        if low.ends_with(".html")
+                            || low.ends_with(".htm")
+                            || low.ends_with(".pdf")
+                            || low.ends_with(".txt")
+                            || low.ends_with(".zip")
+                        {
+                            if let Ok(b) = fs::read(&p) {
+                                out.push((name.to_string(), b));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        walk_dir(&dir, &mut collected);
+        ingest_named_buffers(&st, collected)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(json!({ "status": "use_file_picker", "accept": ".html,.htm,.pdf,.txt,.zip" }))
+    }
+}
+
+#[tauri::command]
+pub async fn cmd_ingest_pick_files(app: tauri::AppHandle) -> Result<Value, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let app_clone = app.clone();
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            app_clone
+                .dialog()
+                .file()
+                .add_filter("Propiedades (PDF, HTML, ZIP, TXT)", &["pdf", "html", "htm", "zip", "txt"])
+                .blocking_pick_files()
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let Some(files) = picked else {
+            return Ok(json!({ "status": "cancelled" }));
+        };
+        let st = WorkspaceStorage::for_app(&app)?;
+        let mut collected = Vec::new();
+        for fp in files {
+            if let Ok(p) = fp.into_path() {
+                if let (Some(name), Ok(bytes)) = (p.file_name().and_then(|n| n.to_str()), fs::read(&p)) {
+                    collected.push((name.to_string(), bytes));
+                }
+            }
+        }
+        ingest_named_buffers(&st, collected)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(json!({ "status": "use_file_picker", "accept": ".pdf,.html,.htm,.txt,.zip" }))
+    }
+}
+
+#[tauri::command]
+pub async fn cmd_ingest_pick_zip(app: tauri::AppHandle) -> Result<Value, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let app_clone = app.clone();
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            app_clone
+                .dialog()
+                .file()
+                .add_filter("Archivo ZIP", &["zip"])
+                .blocking_pick_file()
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let Some(fp) = picked else {
+            return Ok(json!({ "status": "cancelled" }));
+        };
+        let p = fp.into_path().map_err(|e| e.to_string())?;
+        let bytes = fs::read(&p).map_err(|e| format!("No se pudo leer el ZIP: {e}"))?;
+        let name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("lote.zip")
+            .to_string();
+        let st = WorkspaceStorage::for_app(&app)?;
+        ingest_named_buffers(&st, vec![(name, bytes)])
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(json!({ "status": "use_file_picker", "accept": ".zip,application/zip" }))
+    }
+}
+
+#[tauri::command]
+pub fn cmd_ingest_files_bytes(
+    app: tauri::AppHandle,
+    files: Vec<UploadedFilePayload>,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let mut collected = Vec::new();
+    for f in files {
+        if let Ok(bytes) = decode_base64(&f.base64) {
+            collected.push((f.name, bytes));
+        }
+    }
+    ingest_named_buffers(&st, collected)
 }
 
 #[tauri::command]
@@ -167,6 +687,15 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
             cfg.dollar_cache = Some(dc.clone());
         }
     }
+    if let Some(ag) = payload.get("broker_agency").and_then(|v| v.as_str()) {
+        cfg.broker_agency = Some(ag.trim().to_string());
+    }
+    if let Some(cr) = payload.get("broker_credential").and_then(|v| v.as_str()) {
+        cfg.broker_credential = Some(cr.trim().to_string());
+    }
+    if let Some(pc) = payload.get("profile_configured").and_then(|v| v.as_bool()) {
+        cfg.profile_configured = Some(pc);
+    }
     if payload
         .get("first_run_configured")
         .and_then(|v| v.as_bool())
@@ -203,7 +732,10 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
             "is_mobile": WorkspaceStorage::is_mobile(),
             "base_url": WorkspaceStorage::effective_base_url(&cfg),
             "gemini_api_key": cfg.gemini_api_key.unwrap_or_default(),
-            "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-3.5-flash-lite".into())
+            "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-3.5-flash-lite".into()),
+            "broker_agency": cfg.broker_agency.unwrap_or_default(),
+            "broker_credential": cfg.broker_credential.unwrap_or_default(),
+            "needs_profile_setup": !cfg.profile_configured.unwrap_or(false)
         }
     }))
 }
@@ -267,7 +799,7 @@ pub fn cmd_export_logs(app: tauri::AppHandle) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
     let lp = st.log_file();
     if !lp.exists() {
-        append_log_line(&lp, "INFO", "Log inicializado en HADRON v1.0.2");
+        append_log_line(&lp, "INFO", "Log inicializado en HADRON v1.1.1");
     }
     Ok(json!({
         "status": "ok",
@@ -314,14 +846,20 @@ pub fn cmd_backup_export(app: tauri::AppHandle) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn cmd_backup_restore(app: tauri::AppHandle) -> Result<Value, String> {
+pub async fn cmd_backup_restore(app: tauri::AppHandle) -> Result<Value, String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let picked = app
-            .dialog()
-            .file()
-            .add_filter("Backups ZIP", &["zip"])
-            .blocking_pick_file();
+        let app_clone = app.clone();
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            app_clone
+                .dialog()
+                .file()
+                .add_filter("Backups ZIP", &["zip"])
+                .blocking_pick_file()
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
         let Some(file_path) = picked else {
             return Ok(json!({ "status": "cancelled" }));
         };
@@ -335,7 +873,11 @@ pub fn cmd_backup_restore(app: tauri::AppHandle) -> Result<Value, String> {
             "OK",
             "BACKUP_RESTORE",
             "Restaurar ZIP en SQLite con snapshot previo y migración v1->v2",
-            &format!("Restaurado {} ({} props)", path_buf.to_string_lossy(), res.get("count").and_then(|v| v.as_u64()).unwrap_or(0)),
+            &format!(
+                "Restaurado {} ({} props)",
+                path_buf.to_string_lossy(),
+                res.get("count").and_then(|v| v.as_u64()).unwrap_or(0)
+            ),
         );
         Ok(res)
     }
@@ -393,12 +935,12 @@ pub fn cmd_optimize_storage(app: tauri::AppHandle) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn cmd_open_path(
+pub async fn cmd_open_path(
     app: tauri::AppHandle,
     path: String,
     reveal: Option<bool>,
 ) -> Result<Value, String> {
-    let clean = path.trim();
+    let clean = path.trim().to_string();
     if clean.is_empty() {
         return Err("Ruta vacía".into());
     }
@@ -406,46 +948,53 @@ pub fn cmd_open_path(
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let p = PathBuf::from(clean);
-        if want_reveal {
-            #[cfg(target_os = "windows")]
-            {
-                let mut cmd = std::process::Command::new("explorer.exe");
-                if p.is_file() {
-                    cmd.arg(format!("/select,{}", p.to_string_lossy()));
-                } else {
-                    cmd.arg(p.to_string_lossy().to_string());
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
+            let p = PathBuf::from(&clean);
+            if want_reveal {
+                #[cfg(target_os = "windows")]
+                {
+                    let mut cmd = std::process::Command::new("explorer.exe");
+                    if p.is_file() {
+                        cmd.arg(format!("/select,{}", p.to_string_lossy()));
+                    } else {
+                        cmd.arg(p.to_string_lossy().to_string());
+                    }
+                    cmd.spawn()
+                        .map_err(|e| format!("No se pudo abrir la carpeta en el Explorador: {e}"))?;
+                    return Ok(json!({ "status": "ok", "revealed": true }));
                 }
-                cmd.spawn()
-                    .map_err(|e| format!("No se pudo abrir la carpeta en el Explorador: {e}"))?;
-                return Ok(json!({ "status": "ok", "revealed": true }));
+                #[cfg(target_os = "macos")]
+                {
+                    std::process::Command::new("open")
+                        .arg("-R")
+                        .arg(&p)
+                        .spawn()
+                        .map_err(|e| format!("No se pudo mostrar en Finder: {e}"))?;
+                    return Ok(json!({ "status": "ok", "revealed": true }));
+                }
+                #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+                {
+                    let target = if p.is_file() {
+                        p.parent().unwrap_or(&p).to_path_buf()
+                    } else {
+                        p
+                    };
+                    app_clone
+                        .opener()
+                        .open_path(target.to_string_lossy().to_string(), None::<&str>)
+                        .map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
+                    return Ok(json!({ "status": "ok", "revealed": true }));
+                }
             }
-            #[cfg(target_os = "macos")]
-            {
-                std::process::Command::new("open")
-                    .arg("-R")
-                    .arg(&p)
-                    .spawn()
-                    .map_err(|e| format!("No se pudo mostrar en Finder: {e}"))?;
-                return Ok(json!({ "status": "ok", "revealed": true }));
-            }
-            #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-            {
-                let target = if p.is_file() {
-                    p.parent().unwrap_or(&p).to_path_buf()
-                } else {
-                    p
-                };
-                app.opener()
-                    .open_path(target.to_string_lossy().to_string(), None::<&str>)
-                    .map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
-                return Ok(json!({ "status": "ok", "revealed": true }));
-            }
-        }
-        app.opener()
-            .open_path(clean.to_string(), None::<&str>)
-            .map_err(|e| format!("No se pudo abrir el archivo: {e}"))?;
-        Ok(json!({ "status": "ok", "revealed": false }))
+            app_clone
+                .opener()
+                .open_path(clean, None::<&str>)
+                .map_err(|e| format!("No se pudo abrir el archivo: {e}"))?;
+            Ok(json!({ "status": "ok", "revealed": false }))
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
@@ -455,10 +1004,28 @@ pub fn cmd_open_path(
 }
 
 #[tauri::command]
-pub fn cmd_pick_folder(app: tauri::AppHandle) -> Result<Value, String> {
+pub async fn cmd_open_url(app: tauri::AppHandle, url: String) -> Result<Value, String> {
+    let clean = url.trim().to_string();
+    if clean.is_empty() || clean == "#" {
+        return Err("URL vacía".into());
+    }
+    app.opener()
+        .open_url(clean, None::<&str>)
+        .map_err(|e| format!("No se pudo abrir el enlace: {e}"))?;
+    Ok(json!({ "status": "ok" }))
+}
+
+#[tauri::command]
+pub async fn cmd_pick_folder(app: tauri::AppHandle) -> Result<Value, String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let picked = app.dialog().file().blocking_pick_folder();
+        let app_clone = app.clone();
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            app_clone.dialog().file().blocking_pick_folder()
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
         match picked {
             Some(fp) => {
                 let p = fp.into_path().map_err(|e| e.to_string())?;

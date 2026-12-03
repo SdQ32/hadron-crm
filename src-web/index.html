@@ -2,12 +2,12 @@
 <html lang="es" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>HADRON</title>
   <link rel="icon" type="image/x-icon" href="/favicon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
@@ -60,7 +60,7 @@
         <div class="flex items-center gap-2">
           <span class="text-[14px] font-semibold tracking-tight text-white">hadron</span>
           <span class="text-[10px] font-semibold tracking-widest uppercase px-1.5 py-0.5 rounded-md bg-white/10 text-[#d1d1d6]">RAÍZ</span>
-          <span id="appVersionBadge" class="text-[10px] font-mono-code text-[#8e8e93]">v1.1.0</span>
+          <span id="appVersionBadge" class="text-[10px] font-mono-code text-[#8e8e93]">v1.1.2</span>
           <span id="saveDot" class="w-2 h-2 rounded-full bg-[#30d158] ml-0.5" title="Todo guardado"></span>
           <span id="saveText" class="hidden sm:inline text-[11px] text-[#8e8e93]">Guardado</span>
         </div>
@@ -173,7 +173,7 @@
               </div>
               <div class="flex items-center gap-2 flex-wrap">
                 <a id="btnOpenWeb" href="#" target="_blank" rel="noopener noreferrer" class="cu-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium">
-                  <i data-lucide="external-link" class="w-3.5 h-3.5 text-[#0a84ff]"></i><span>Ver en Excellence</span>
+                  <i data-lucide="external-link" class="w-3.5 h-3.5 text-[#0a84ff]"></i><span>Ver en Sitio Web</span>
                 </a>
                 <button id="btnClientExcel" type="button" class="cu-btn-green px-2.5 py-1.5 text-xs font-semibold">Excel Cliente</button>
                 <button id="btnClientPdf" type="button" class="cu-btn-primary px-2.5 py-1.5 text-xs font-semibold" title="Informe de seguimiento interno para el propietario">PDF Exposición</button>
@@ -694,7 +694,7 @@
           <input id="inqName" type="text" list="dlClients" required placeholder="Cliente o nombre nuevo *" class="cu-input px-2.5 py-1.5 text-xs" />
           <input id="inqPhone" type="text" placeholder="Teléfono" class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
           <select id="inqChannel" class="cu-input px-2 py-1.5 text-xs">
-            <option value="WhatsApp">WhatsApp</option><option value="Facebook Marketplace">Facebook Marketplace</option><option value="Llamada">Llamada</option><option value="Web Excellence">Web Excellence</option><option value="Cartel">Cartel</option><option value="Instagram">Instagram</option><option value="Referido">Referido</option>
+            <option value="WhatsApp">WhatsApp</option><option value="Facebook Marketplace">Facebook Marketplace</option><option value="Llamada">Llamada</option><option value="Sitio Web Propio">Sitio Web Propio</option><option value="Cartel">Cartel</option><option value="Instagram">Instagram</option><option value="Referido">Referido</option>
           </select>
           <input id="inqPropCode" type="text" list="dlProperties" placeholder="Propiedad (RAIZ-...)" class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
           <select id="inqBusinessType" class="cu-input px-2 py-1.5 text-xs">
@@ -879,7 +879,7 @@
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div class="flex items-center gap-1.5">
-              <h2 class="text-base font-semibold text-white">Importación Masiva y Carga de Propiedades</h2>
+              <h2 class="text-base font-semibold text-white">Importación y Carga de Propiedades</h2>
               <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Motor de tareas asíncronas en segundo plano: procesa carpetas de 3.900+ archivos, archivos .ZIP masivos, PDFs multipágina y páginas web guardadas (HTML + _files) filtrando duplicados, logos, QR y teselas del mapa.">?</button>
             </div>
           </div>
@@ -895,12 +895,12 @@
           <div>
             <div class="inline-flex items-center justify-center gap-1.5">
               <p class="text-sm font-semibold text-white">Arrastrá acá archivos PDF, carpetas HTML + _files o un archivo .ZIP</p>
-              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Los archivos originales se respaldan en backups_fuentes/ y se fusionan automáticamente por código RAGUSA-xxxx.">?</button>
+              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Los archivos originales se respaldan en backups_fuentes/ y se fusionan automáticamente por código RAIZ-xxxx.">?</button>
             </div>
           </div>
           <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
             <button id="btnSystemFolder" type="button" class="cu-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
-              <i data-lucide="folder-open" class="w-4 h-4"></i><span>Carpeta masiva (3.900+ archivos)</span>
+              <i data-lucide="folder-open" class="w-4 h-4"></i><span>Cargar carpeta de archivos</span>
             </button>
             <button id="btnSystemZip" type="button" class="px-4 py-2 text-xs font-semibold rounded-[10px] bg-[#5e5ce6] hover:brightness-110 text-white inline-flex items-center gap-1.5">
               <i data-lucide="file-archive" class="w-4 h-4"></i><span>Cargar .ZIP masivo</span>
@@ -1244,7 +1244,7 @@
         <div class="sm:col-span-2"><label class="block text-[11px] text-[#98989d] mb-1">Nombre y Apellido</label><input id="edInqName" type="text" required class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
         <div><label class="block text-[11px] text-[#98989d] mb-1">Teléfono</label><input id="edInqPhone" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
         <div><label class="block text-[11px] text-[#98989d] mb-1">E-mail</label><input id="edInqEmail" type="email" class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
-        <div><label class="block text-[11px] text-[#98989d] mb-1">Medio</label><select id="edInqChannel" class="cu-input w-full px-2 py-1.5 text-xs"><option value="WhatsApp">WhatsApp</option><option value="Facebook Marketplace">Facebook Marketplace</option><option value="Llamada">Llamada</option><option value="Web Excellence">Web Excellence</option><option value="Cartel">Cartel</option><option value="Instagram">Instagram</option><option value="Referido">Referido</option></select></div>
+        <div><label class="block text-[11px] text-[#98989d] mb-1">Medio</label><select id="edInqChannel" class="cu-input w-full px-2 py-1.5 text-xs"><option value="WhatsApp">WhatsApp</option><option value="Facebook Marketplace">Facebook Marketplace</option><option value="Llamada">Llamada</option><option value="Sitio Web Propio">Sitio Web Propio</option><option value="Cartel">Cartel</option><option value="Instagram">Instagram</option><option value="Referido">Referido</option></select></div>
         <div><label class="block text-[11px] text-[#98989d] mb-1">Propiedad consultada</label><input id="edInqPropCode" type="text" list="dlProperties" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
         <div><label class="block text-[11px] text-[#98989d] mb-1">Tipo de búsqueda / negocio</label><select id="edInqBusinessType" class="cu-input w-full px-2 py-1.5 text-xs"><option value="Compra">Compra</option><option value="Alquiler">Alquiler</option><option value="Alquiler Temporario">Alquiler Temporario</option><option value="Tasación / Venta">Tasación / Venta</option><option value="Inversión">Inversión</option></select></div>
         <div><label class="block text-[11px] text-[#98989d] mb-1">Tag / Fidelizado</label><div class="flex gap-1"><select id="edInqTag" class="cu-input w-1/2 px-1.5 py-1.5 text-xs"><option value="POT">POT</option><option value="C">C</option><option value="BDD">BDD</option></select><select id="edInqLoyalty" class="cu-input w-1/2 px-1.5 py-1.5 text-xs"><option value="En Proceso">En Proceso</option><option value="Sí">Sí</option><option value="Sin Respuesta">Sin Resp.</option><option value="No">No</option></select></div></div>
@@ -1425,11 +1425,11 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label class="block text-[10px] text-[#98989d] mb-1">Inmobiliaria</label>
-              <input id="cfgBrokerAgency" type="text" value="EXCELLENCE SERVICIOS INMOBILIARIOS" class="cu-input w-full px-3 py-1.5 text-xs" />
+              <input id="cfgBrokerAgency" type="text" value="" placeholder="Ej.: Tu Inmobiliaria" class="cu-input w-full px-3 py-1.5 text-xs" />
             </div>
             <div>
               <label class="block text-[10px] text-[#98989d] mb-1">Corredor y Matrícula</label>
-              <input id="cfgBrokerCredential" type="text" value="MATIAS JESUS RAGUSA CCI MAT1269" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
+              <input id="cfgBrokerCredential" type="text" value="" placeholder="Ej.: Corredor Inmobiliario Mat. N° XXXX" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
             </div>
           </div>
         </div>

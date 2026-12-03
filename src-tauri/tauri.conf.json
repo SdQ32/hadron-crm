@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "HADRON",
-  "version": "1.1.0",
-  "identifier": "ar.com.excellence.hadron",
+  "version": "1.1.2",
+  "identifier": "org.hadron.crm",
   "build": {
     "frontendDist": "../src-web"
   },
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "HADRON v1.1.0 — CRM Inmobiliario Local",
+        "title": "HADRON v1.1.2 — CRM Inmobiliario Local",
         "width": 1380,
         "height": 860,
         "minWidth": 960,

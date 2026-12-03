@@ -2,16 +2,16 @@
  * static/js/hadron_v8_shared_pdf.js
  * HADRON v0.8.0 — Generador de PDF Compartido multipágina para colegas de Rosario (Ley 13.154 Santa Fe / COCIR):
  * - Diferenciado del PDF Exposición de Seguimiento (que es interno para el propietario).
- * - Excluye por completo: código interno (RAGUSA-xxxx / RAIZ-xxxx), propietario, documentación/papeles y seguimiento.
+ * - Excluye por completo: código interno (RAIZ-xxxx), propietario, documentación/papeles y seguimiento.
  * - Página 1: Dirección + Precio destacados, 1 foto principal limpia, ficha técnica veraz y descripción comercial.
  * - Página 2+: Encabezado compacto repitiendo Dirección + Precio, resumen acotado y collage ordenado de fotos (6 por pág.).
- * - Pie normativo configurable (por defecto activado): EXCELLENCE SERVICIOS INMOBILIARIOS · MATIAS JESUS RAGUSA CCI MAT1269.
+ * - Pie normativo configurable por el usuario desde Opciones o asistente inicial.
  */
 (function () {
   'use strict';
 
-  const DEFAULT_BROKER_AGENCY = 'EXCELLENCE SERVICIOS INMOBILIARIOS';
-  const DEFAULT_BROKER_CREDENTIAL = 'MATIAS JESUS RAGUSA CCI MAT1269';
+  const DEFAULT_BROKER_AGENCY = '';
+  const DEFAULT_BROKER_CREDENTIAL = '';
 
   function escHtml(s) {
     return String(s == null ? '' : s)
@@ -59,9 +59,9 @@
         if (m) {
           const k = m[1].trim();
           // Exclude any internal code or owner leaked into features
-          if (/c[oó]digo|ragusa|raiz|propietario|due[ñn]o|escritura|papeles|comisi[oó]n/i.test(k)) return;
+          if (/c[oó]digo|raiz|propietario|due[ñn]o|escritura|papeles|comisi[oó]n/i.test(k)) return;
           add(k, m[2].trim());
-        } else if (clean.length <= 60 && !/ragusa-|raiz-/i.test(clean)) {
+        } else if (clean.length <= 60 && !/raiz-|cod-/i.test(clean)) {
           add('Característica', clean);
         }
       });
@@ -78,7 +78,7 @@
   function sanitizeCommercialText(text) {
     if (!text) return '';
     return String(text)
-      .replace(/\b(?:RAGUSA|RAIZ)[-\s]?\d{3,6}\b/gi, '')
+      .replace(/\b(?:RAIZ|COD)[-\s]?\d{3,6}\b/gi, '')
       .replace(/\n{3,}/g, '\n\n')
       .trim();
   }
@@ -91,7 +91,7 @@
     // Filter out institutional plaques / flyers
     const isInst = (ph) => !!(
       ph.isInstitutional ||
-      /(institucional|excellence|inmobiliaria|brochure|membrete|flyer|banner|logo)/i.test(String(ph.name || ''))
+      /(institucional|inmobiliaria|brochure|membrete|flyer|banner|logo)/i.test(String(ph.name || ''))
     );
     const clean = included.filter(ph => !isInst(ph));
     const pool = clean.length ? clean : included;
@@ -361,19 +361,64 @@
 </html>`;
   }
 
-  function openSharedPdfPreview(prop) {
-    if (!prop) return;
-    const html = buildSharedPdfHtml(prop);
-    const w = window.open('', '_blank', 'width=940,height=860');
-    if (!w) {
-      if (window.HadronApp && window.HadronApp.toast) {
-        window.HadronApp.toast('Permití ventanas emergentes para generar el PDF Compartido.', 'warn');
-      }
-      return;
+  async function hydrateHtmlPhotosForPdf(html) {
+    if (!window.HadronApi || !window.HadronApi.resolvePhotoDataUrl) return html;
+    const matches = Array.from(html.matchAll(/\/api\/photo\/([^/"'?#]+)\/([^/"'?#]+)/g));
+    let out = html;
+    for (const mm of matches) {
+      const full = mm[0];
+      const dataUrl = await window.HadronApi.resolvePhotoDataUrl(decodeURIComponent(mm[1]), decodeURIComponent(mm[2]));
+      if (dataUrl) out = out.split(full).join(dataUrl);
     }
-    w.document.open();
-    w.document.write(html);
-    w.document.close();
+    return out;
+  }
+
+  async function openSharedPdfPreview(prop) {
+    const rawHtml = buildSharedPdfHtml(prop);
+    const html = await hydrateHtmlPhotosForPdf(rawHtml);
+
+    if (document.body.classList.contains('hadron-mobile')) {
+      try {
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const fname = `FICHA_${(prop && prop.code) || 'PROPIEDAD'}.html`;
+        const file = new File([blob], fname, { type: 'text/html' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ title: fname, files: [file] });
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = fname;
+        document.body.appendChild(a); a.click();
+        setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 2000);
+        if (window.HadronApp && window.HadronApp.toast) {
+          window.HadronApp.toast('Ficha descargada para compartir o imprimir a PDF.', 'success');
+        }
+        return;
+      } catch (_) {}
+    }
+
+    // Impresión nativa vía iframe oculto (0 ventanas emergentes bloqueadas)
+    const prev = document.getElementById('hadronSharedPdfPrintFrame');
+    if (prev) prev.remove();
+    const iframe = document.createElement('iframe');
+    iframe.id = 'hadronSharedPdfPrintFrame';
+    iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentDocument || iframe.contentWindow.document;
+    doc.open();
+    doc.write(html);
+    doc.close();
+    setTimeout(() => {
+      try {
+        iframe.contentWindow.focus();
+        iframe.contentWindow.print();
+      } catch (err) {
+        if (window.HadronApp && window.HadronApp.toast) {
+          window.HadronApp.toast('No se pudo abrir el diálogo de impresión: ' + String(err), 'error');
+        }
+      }
+    }, 350);
   }
 
   window.HadronV8SharedPdf = {
@@ -393,7 +438,7 @@
         });
       }
 
-      // Bind Options broker preferences (pre-filled with Matías Ragusa CCI MAT1269)
+      // Bind Options broker preferences (configured manually by user)
       const cb = document.getElementById('cfgPdfIncludeBroker');
       const ag = document.getElementById('cfgBrokerAgency');
       const cr = document.getElementById('cfgBrokerCredential');

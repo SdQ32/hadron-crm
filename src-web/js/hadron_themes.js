@@ -270,3 +270,57 @@
 
   window.HadronThemes = { applyTheme, getAllThemes, populateThemeSelect };
 })();
+
+
+// HADRON v1.1.2 — Selector de Tipografía Empresarial (IBM Plex Sans por defecto, modificable por el usuario)
+(function () {
+  'use strict';
+  const FONT_KEY = 'hadron_font_family_v1';
+  const FONTS = {
+    'ibm-plex': { name: 'IBM Plex Sans (Empresarial)', css: '"IBM Plex Sans", "Inter", system-ui, sans-serif' },
+    'inter': { name: 'Inter (Moderna / SaaS)', css: '"Inter", "IBM Plex Sans", system-ui, sans-serif' },
+    'source-sans': { name: 'Source Sans 3 (Editorial)', css: '"Source Sans 3", "IBM Plex Sans", system-ui, sans-serif' },
+    'jakarta': { name: 'Plus Jakarta Sans (Geométrica)', css: '"Plus Jakarta Sans", "Inter", system-ui, sans-serif' },
+    'system': { name: 'Tipografía nativa del sistema', css: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif' }
+  };
+
+  function applyFont(fontId) {
+    const id = fontId || localStorage.getItem(FONT_KEY) || 'ibm-plex';
+    const f = FONTS[id] || FONTS['ibm-plex'];
+    document.documentElement.style.setProperty('--font-ui', f.css);
+    try { localStorage.setItem(FONT_KEY, id); } catch (_) {}
+    const sel = document.getElementById('cfgFontSelect');
+    if (sel && sel.value !== id) sel.value = id;
+  }
+
+  function injectFontSelector() {
+    const box = document.getElementById('hadronThemeConfigBox');
+    if (!box || document.getElementById('cfgFontSelect')) return;
+    const row = document.createElement('div');
+    row.className = 'pt-2 border-t border-white/10 space-y-1.5';
+    row.innerHTML = `
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-semibold text-[#d1d1d6]">Tipografía Empresarial</span>
+        <span class="text-[10px] text-[#98989d]">Editable en PC y Android</span>
+      </div>
+      <select id="cfgFontSelect" class="cu-input w-full px-2.5 py-2 text-xs"></select>
+    `;
+    box.appendChild(row);
+    const sel = document.getElementById('cfgFontSelect');
+    Object.entries(FONTS).forEach(([id, meta]) => {
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = meta.name;
+      sel.appendChild(opt);
+    });
+    sel.value = localStorage.getItem(FONT_KEY) || 'ibm-plex';
+    sel.addEventListener('change', (e) => applyFont(e.target.value));
+  }
+
+  applyFont();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => { injectFontSelector(); applyFont(); });
+  } else {
+    setTimeout(() => { injectFontSelector(); applyFont(); }, 50);
+  }
+})();

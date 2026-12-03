@@ -292,3 +292,66 @@ body.hadron-mobile #btnPickFolder {
 body.hadron-mobile #mobileAndroidStorageBanner {
   display: block !important;
 }
+
+/* === FIXES v1.1.1 ANDROID === */
+body.hadron-mobile header.cu-glass {
+  padding-top: max(env(safe-area-inset-top, 0px), 32px) !important;
+}
+body.hadron-mobile #mobileDrawerPanel.open,
+body.hadron-mobile.mobile-prop-detail-open #mobilePropBackBar,
+body.hadron-mobile.mobile-tasks-sheet-open #mobileTasksSheetCloseBar {
+  padding-top: max(env(safe-area-inset-top, 0px), 34px) !important;
+}
+body.hadron-mobile > div.max-w-\[1680px\] {
+  padding-left: 8px !important;
+  padding-right: 8px !important;
+  padding-top: 8px !important;
+}
+body.hadron-mobile #sectionCalendario:not(.hidden) {
+  height: auto !important;
+  overflow: visible !important;
+  gap: 8px !important;
+}
+body.hadron-mobile .hadron-cal-split {
+  gap: 8px !important;
+  width: 100% !important;
+}
+body.hadron-mobile .hadron-cal-month-box {
+  flex: none !important;
+  max-height: none !important;
+  overflow: visible !important;
+  width: 100% !important;
+  padding: 8px 6px !important;
+}
+body.hadron-mobile #calendarGridBody {
+  gap: 3px !important;
+}
+body.hadron-mobile #calendarGridBody > * {
+  min-height: 40px !important;
+  padding: 2px !important;
+  font-size: 11px !important;
+}
+body.hadron-mobile .hadron-cal-chrono-box {
+  flex: none !important;
+  max-height: 46dvh !important;
+  width: 100% !important;
+  padding: 10px 8px !important;
+}
+body.hadron-mobile #sectionCrm,
+body.hadron-mobile #sectionCrm .cu-card {
+  max-width: 100% !important;
+  overflow-x: hidden !important;
+  padding: 12px 10px !important;
+}
+body.hadron-mobile #sectionCrm form,
+body.hadron-mobile #sectionCrm .grid {
+  grid-template-columns: 1fr !important;
+  gap: 8px !important;
+}
+body.hadron-mobile #sectionCrm input,
+body.hadron-mobile #sectionCrm select,
+body.hadron-mobile #sectionCrm textarea,
+body.hadron-mobile #sectionCrm button {
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
