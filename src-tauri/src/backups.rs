@@ -94,7 +94,7 @@ pub fn restore_manual_backup_bytes(
 
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        let name = entry.name().to_string();
+        let name = entry.name().map_err(|e| e.to_string())?.to_string();
         if name.ends_with("datos_sistema/manifest.json") {
             let mut s = String::new();
             if entry.read_to_string(&mut s).is_ok() {

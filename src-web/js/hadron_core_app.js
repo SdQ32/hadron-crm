@@ -897,11 +897,13 @@
           const d = await r.json();
           if (d.status === 'started' && d.job_id) startPollingJob(d.job_id);
           else if (d.status === 'ok') { state.properties = d.properties || []; if (d.last_id) state.selectedId = d.last_id; renderAll(); toast(`${d.detected}: ${d.added} nuevas, ${d.merged} actualizadas.`, 'success'); }
-        } catch (err) { toast(err.message, 'error'); }
+          else if (d.status === 'cancelled') { toast('Selección cancelada.', 'info'); }
+          else if (d.detail || d.status === 'error') { toast(d.detail || 'No se pudieron importar los archivos.', 'error'); }
+        } catch (err) { toast(err.message || String(err), 'error'); }
         finally { setLoading(false); }
       }
       document.getElementById('btnSystemFolder').addEventListener('click', () => triggerJob('/api/jobs/start-folder', 'Seleccionar carpeta de archivos...'));
-      document.getElementById('btnSystemZip').addEventListener('click', () => triggerJob('/api/jobs/start-zip', 'Seleccionar archivo .ZIP...'));
+      document.getElementById('btnSystemZip').addEventListener('click', () => triggerJob('/api/jobs/start-zip', 'Seleccionar archivo comprimido (.ZIP / .7z / .RAR)...'));
       document.getElementById('btnSystemFiles').addEventListener('click', () => triggerJob('/api/ingest-system-files', 'Seleccionar PDF / HTML...'));
 
       async function collectEntryFiles(entry, prefix = '') {
@@ -935,6 +937,7 @@
       ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drop-active'); }));
       ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drop-active'); }));
       dz.addEventListener('drop', async e => {
+        if (window.__TAURI__ && window.__TAURI__.event) return; // handled natively via tauri://drag-drop
         const items = Array.from(e.dataTransfer?.items || []);
         const handles = items.map(it => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null)).filter(Boolean);
         if (handles.length) {
@@ -945,6 +948,42 @@
           uploadCollectedFiles(Array.from(e.dataTransfer.files).map(f => ({ file: f, relPath: f.name })));
         }
       });
+
+      // Native Tauri 2.0 Drag & Drop (soporta carpetas completas, PDFs, HTML + _files, ZIP, 7z y RAR)
+      if (window.__TAURI__ && window.__TAURI__.event && typeof window.__TAURI__.event.listen === 'function') {
+        window.__TAURI__.event.listen('tauri://drag-enter', () => {
+          if (dz) dz.classList.add('drop-active');
+        }).catch(() => {});
+        window.__TAURI__.event.listen('tauri://drag-leave', () => {
+          if (dz) dz.classList.remove('drop-active');
+        }).catch(() => {});
+        window.__TAURI__.event.listen('tauri://drag-drop', async (event) => {
+          if (dz) dz.classList.remove('drop-active');
+          const paths = (event && event.payload && Array.isArray(event.payload.paths)) ? event.payload.paths : [];
+          if (!paths.length) return;
+          setLoading(true, 'Importando archivos y carpetas arrastradas...', `${paths.length} elemento(s)`);
+          try {
+            const r = await fetch('/api/ingest-paths', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ paths })
+            });
+            const d = await r.json();
+            if (d.status === 'ok') {
+              state.properties = d.properties || [];
+              if (d.last_id) state.selectedId = d.last_id;
+              renderAll();
+              toast(`${d.detected}: ${d.added} nuevas, ${d.merged} actualizadas.`, 'success');
+            } else if (d.detail) {
+              toast(d.detail, 'error');
+            }
+          } catch (err) {
+            toast(err.message || String(err), 'error');
+          } finally {
+            setLoading(false);
+          }
+        }).catch(() => {});
+      }
 
       // ---------- EXPORT MODAL, BACKUP & DIAGNOSTIC LOGS ----------
       function showDoneModal(data, label, openBtnText = 'Abrir archivo') {

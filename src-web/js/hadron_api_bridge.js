@@ -273,19 +273,35 @@
       document.body.appendChild(input);
 
       let settled = false;
+      let graceTimer = null;
+      const cleanup = () => {
+        if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; }
+        window.removeEventListener('focus', onReturn);
+        document.removeEventListener('visibilitychange', onVisibility);
+        try { input.remove(); } catch (_) {}
+      };
       const done = (files) => {
         if (settled) return;
         settled = true;
-        input.remove();
+        cleanup();
         resolve(files || []);
+      };
+      const scheduleEmptyResolve = () => {
+        if (settled) return;
+        if (graceTimer) clearTimeout(graceTimer);
+        graceTimer = setTimeout(() => {
+          if (!settled && (!input.files || !input.files.length)) done([]);
+        }, 900);
+      };
+      const onReturn = () => scheduleEmptyResolve();
+      const onVisibility = () => {
+        if (document.visibilityState === 'visible') scheduleEmptyResolve();
       };
 
       input.addEventListener('change', () => done(Array.from(input.files || [])));
-      window.addEventListener('focus', () => {
-        setTimeout(() => {
-          if (!settled && (!input.files || !input.files.length)) done([]);
-        }, 600);
-      }, { once: true });
+      input.addEventListener('cancel', () => done([]));
+      window.addEventListener('focus', onReturn);
+      document.addEventListener('visibilitychange', onVisibility);
 
       input.click();
     });
@@ -306,14 +322,18 @@
   }
 
   async function pickFilesAndIngestViaBytes(accept) {
-    const files = await pickFilesViaInput(accept || '.pdf,.html,.htm,.txt,.zip', true);
-    if (!files.length) return { status: 'cancelled' };
-    const payloads = [];
-    for (const f of files) {
-      const buf = await f.arrayBuffer();
-      payloads.push({ name: f.name || 'archivo', base64: arrayBufferToBase64(buf) });
+    try {
+      const files = await pickFilesViaInput(accept || '.pdf,.html,.htm,.txt,.zip,.7z,.rar', true);
+      if (!files.length) return { status: 'cancelled' };
+      const payloads = [];
+      for (const f of files) {
+        const buf = await f.arrayBuffer();
+        payloads.push({ name: f.name || 'archivo', base64: arrayBufferToBase64(buf) });
+      }
+      return await window.__TAURI__.core.invoke('cmd_ingest_files_bytes', { files: payloads });
+    } catch (err) {
+      return { status: 'error', detail: String(err || 'Error leyendo archivos seleccionados') };
     }
-    return await window.__TAURI__.core.invoke('cmd_ingest_files_bytes', { files: payloads });
   }
 
   function showFirstRunWorkspaceModal(defaultDir) {
@@ -398,6 +418,7 @@
     if (url === '/api/jobs/start-zip' && m === 'POST') return { cmd: 'cmd_ingest_pick_zip', args: {} };
     if (url === '/api/ingest-system-files' && m === 'POST') return { cmd: 'cmd_ingest_pick_files', args: {} };
     if (url === '/api/ingest' && m === 'POST') return { cmd: '__FORM_INGEST__', args: {} };
+    if (url === '/api/ingest-paths' && m === 'POST') return { cmd: 'cmd_ingest_paths', args: { paths: (bodyObj && bodyObj.paths) || [] } };
 
     // Fotos de propiedad
     const photosUploadMatch = url.match(/^\/api\/property\/([^/]+)\/photos$/);

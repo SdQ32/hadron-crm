@@ -1,6 +1,7 @@
 pub mod backups;
 pub mod commands;
 pub mod exports;
+pub mod parser_media;
 pub mod storage;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -20,6 +21,7 @@ pub fn run() {
             commands::cmd_ingest_pick_files,
             commands::cmd_ingest_pick_zip,
             commands::cmd_ingest_files_bytes,
+            commands::cmd_ingest_paths,
             commands::cmd_next_code,
             commands::cmd_save_config,
             commands::cmd_get_logs,

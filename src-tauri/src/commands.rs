@@ -5,6 +5,7 @@ use crate::backups::{
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::backups::restore_manual_backup_zip;
 use crate::exports::export_excel_by_kind;
+use crate::parser_media::{ingest_named_buffers, ingest_paths};
 use crate::storage::{
     append_log_line, append_structured_log, WorkspaceStorage, APP_VERSION,
 };
@@ -12,12 +13,10 @@ use chrono::Local;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fs;
-use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
-use zip::ZipArchive;
 
 #[derive(Deserialize)]
 pub struct UploadedFilePayload {
@@ -79,176 +78,6 @@ fn ensure_property_defaults(obj: &mut serde_json::Map<String, Value>, code: &str
             trk.insert("monthly".into(), json!([]));
         }
     }
-}
-
-fn extract_text_title_from_bytes(name: &str, bytes: &[u8]) -> (String, String) {
-    let stem = Path::new(name)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("Propiedad importada")
-        .replace(['_', '-'], " ");
-    let text = String::from_utf8_lossy(bytes);
-    let lower = name.to_lowercase();
-    if lower.ends_with(".html") || lower.ends_with(".htm") {
-        let mut title = stem.clone();
-        if let Some(s) = text.to_lowercase().find("<title>") {
-            if let Some(e) = text.to_lowercase()[s + 7..].find("</title>") {
-                let raw = text[s + 7..s + 7 + e].trim();
-                if !raw.is_empty() {
-                    title = raw.to_string();
-                }
-            }
-        }
-        // Strip tags for a clean short description
-        let mut out = String::new();
-        let mut in_tag = false;
-        for ch in text.chars() {
-            if ch == '<' {
-                in_tag = true;
-            } else if ch == '>' {
-                in_tag = false;
-                out.push(' ');
-            } else if !in_tag {
-                out.push(ch);
-            }
-            if out.len() > 1400 {
-                break;
-            }
-        }
-        let desc = out.split_whitespace().collect::<Vec<_>>().join(" ");
-        return (title, desc);
-    }
-    if lower.ends_with(".txt") || lower.ends_with(".md") {
-        let desc: String = text.chars().take(1400).collect();
-        return (stem, desc);
-    }
-    (stem, format!("Importado desde archivo: {name}"))
-}
-
-fn ingest_named_buffers(
-    st: &WorkspaceStorage,
-    items: Vec<(String, Vec<u8>)>,
-) -> Result<Value, String> {
-    let mut db = st.load_database()?;
-    let mut added: usize = 0;
-    let mut merged: usize = 0;
-    let mut last_id = String::new();
-
-    for (raw_name, bytes) in items {
-        let lower = raw_name.to_lowercase();
-        if lower.ends_with(".zip") {
-            if let Ok(mut arch) = ZipArchive::new(Cursor::new(&bytes)) {
-                let mut inner_items = Vec::new();
-                for i in 0..arch.len() {
-                    if let Ok(mut entry) = arch.by_index(i) {
-                        if entry.is_dir() {
-                            continue;
-                        }
-                        let ename = entry.name().to_string();
-                        let elow = ename.to_lowercase();
-                        if elow.ends_with(".html")
-                            || elow.ends_with(".htm")
-                            || elow.ends_with(".pdf")
-                            || elow.ends_with(".txt")
-                        {
-                            let mut buf = Vec::new();
-                            if entry.read_to_end(&mut buf).is_ok() {
-                                inner_items.push((ename, buf));
-                            }
-                        }
-                    }
-                }
-                if !inner_items.is_empty() {
-                    let sub = ingest_named_buffers(st, inner_items)?;
-                    added += sub.get("added").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                    merged += sub.get("merged").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                    if let Some(lid) = sub.get("last_id").and_then(|v| v.as_str()) {
-                        if !lid.is_empty() {
-                            last_id = lid.to_string();
-                        }
-                    }
-                    db = st.load_database()?;
-                }
-            }
-            continue;
-        }
-
-        if !(lower.ends_with(".html")
-            || lower.ends_with(".htm")
-            || lower.ends_with(".pdf")
-            || lower.ends_with(".txt"))
-        {
-            continue;
-        }
-
-        let (title, desc) = extract_text_title_from_bytes(&raw_name, &bytes);
-        let next_code = {
-            let mut max_num: u32 = 0;
-            if let Some(arr) = db.get("properties").and_then(|v| v.as_array()) {
-                for p in arr {
-                    if let Some(c) = p.get("code").and_then(|v| v.as_str()) {
-                        let digits: String = c.chars().filter(|ch| ch.is_ascii_digit()).collect();
-                        if let Ok(n) = digits.parse::<u32>() {
-                            if n > max_num {
-                                max_num = n;
-                            }
-                        }
-                    }
-                }
-            }
-            format!("RAIZ-{:04}", max_num + 1)
-        };
-        let prop_id = format!(
-            "prop_{}_{}",
-            next_code.to_lowercase(),
-            Local::now().timestamp_millis()
-        );
-        let new_prop = json!({
-            "id": prop_id,
-            "code": next_code,
-            "folderName": next_code,
-            "title": title,
-            "address": title,
-            "source": "Importado",
-            "operation": "Venta",
-            "propertyType": "Departamento",
-            "currency": "USD",
-            "price": 0,
-            "description": desc,
-            "photos": [],
-            "tracking": { "visitPeriods": [], "channels": {}, "monthly": [] },
-            "createdAt": Local::now().to_rfc3339()
-        });
-        if let Some(arr) = db.get_mut("properties").and_then(|v| v.as_array_mut()) {
-            arr.insert(0, new_prop);
-            added += 1;
-            last_id = prop_id;
-        }
-    }
-
-    st.save_database(&db)?;
-    let reloaded = st.load_database()?;
-    let props = reloaded
-        .get("properties")
-        .cloned()
-        .unwrap_or_else(|| json!([]));
-
-    append_structured_log(
-        &st.log_file(),
-        "OK",
-        "INGEST_FILES",
-        "Importar archivos seleccionados y actualizar cartera",
-        &format!("Importadas {added} nuevas, {merged} actualizadas"),
-    );
-
-    Ok(json!({
-        "status": "ok",
-        "detected": "Importación completada",
-        "added": added,
-        "merged": merged,
-        "last_id": last_id,
-        "properties": props
-    }))
 }
 
 #[tauri::command]
@@ -526,36 +355,16 @@ pub async fn cmd_ingest_pick_folder(app: tauri::AppHandle) -> Result<Value, Stri
         };
         let dir = fp.into_path().map_err(|e| e.to_string())?;
         let st = WorkspaceStorage::for_app(&app)?;
-        let mut collected: Vec<(String, Vec<u8>)> = Vec::new();
-        fn walk_dir(d: &Path, out: &mut Vec<(String, Vec<u8>)>) {
-            if let Ok(rd) = fs::read_dir(d) {
-                for entry in rd.flatten() {
-                    let p = entry.path();
-                    if p.is_dir() {
-                        walk_dir(&p, out);
-                    } else if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                        let low = name.to_lowercase();
-                        if low.ends_with(".html")
-                            || low.ends_with(".htm")
-                            || low.ends_with(".pdf")
-                            || low.ends_with(".txt")
-                            || low.ends_with(".zip")
-                        {
-                            if let Ok(b) = fs::read(&p) {
-                                out.push((name.to_string(), b));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        walk_dir(&dir, &mut collected);
-        ingest_named_buffers(&st, collected)
+        let cfg = WorkspaceStorage::load_config(&app);
+        let base_url = WorkspaceStorage::effective_base_url(&cfg);
+        tauri::async_runtime::spawn_blocking(move || ingest_paths(&st, &[dir], &base_url))
+            .await
+            .map_err(|e| e.to_string())?
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = app;
-        Ok(json!({ "status": "use_file_picker", "accept": ".html,.htm,.pdf,.txt,.zip" }))
+        Ok(json!({ "status": "use_file_picker", "accept": ".html,.htm,.pdf,.txt,.zip,.7z,.rar" }))
     }
 }
 
@@ -568,7 +377,10 @@ pub async fn cmd_ingest_pick_files(app: tauri::AppHandle) -> Result<Value, Strin
             app_clone
                 .dialog()
                 .file()
-                .add_filter("Propiedades (PDF, HTML, ZIP, TXT)", &["pdf", "html", "htm", "zip", "txt"])
+                .add_filter(
+                    "Propiedades y comprimidos (PDF, HTML, ZIP, 7z, RAR, TXT)",
+                    &["pdf", "html", "htm", "zip", "7z", "rar", "tar", "gz", "tgz", "txt"],
+                )
                 .blocking_pick_files()
         })
         .await
@@ -577,21 +389,21 @@ pub async fn cmd_ingest_pick_files(app: tauri::AppHandle) -> Result<Value, Strin
         let Some(files) = picked else {
             return Ok(json!({ "status": "cancelled" }));
         };
-        let st = WorkspaceStorage::for_app(&app)?;
-        let mut collected = Vec::new();
-        for fp in files {
-            if let Ok(p) = fp.into_path() {
-                if let (Some(name), Ok(bytes)) = (p.file_name().and_then(|n| n.to_str()), fs::read(&p)) {
-                    collected.push((name.to_string(), bytes));
-                }
-            }
+        let paths: Vec<PathBuf> = files.into_iter().filter_map(|fp| fp.into_path().ok()).collect();
+        if paths.is_empty() {
+            return Ok(json!({ "status": "cancelled" }));
         }
-        ingest_named_buffers(&st, collected)
+        let st = WorkspaceStorage::for_app(&app)?;
+        let cfg = WorkspaceStorage::load_config(&app);
+        let base_url = WorkspaceStorage::effective_base_url(&cfg);
+        tauri::async_runtime::spawn_blocking(move || ingest_paths(&st, &paths, &base_url))
+            .await
+            .map_err(|e| e.to_string())?
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = app;
-        Ok(json!({ "status": "use_file_picker", "accept": ".pdf,.html,.htm,.txt,.zip" }))
+        Ok(json!({ "status": "use_file_picker", "accept": ".pdf,.html,.htm,.txt,.zip,.7z,.rar" }))
     }
 }
 
@@ -604,7 +416,10 @@ pub async fn cmd_ingest_pick_zip(app: tauri::AppHandle) -> Result<Value, String>
             app_clone
                 .dialog()
                 .file()
-                .add_filter("Archivo ZIP", &["zip"])
+                .add_filter(
+                    "Archivos comprimidos (ZIP, 7z, RAR, TAR, GZ)",
+                    &["zip", "7z", "rar", "tar", "gz", "tgz"],
+                )
                 .blocking_pick_file()
         })
         .await
@@ -614,35 +429,61 @@ pub async fn cmd_ingest_pick_zip(app: tauri::AppHandle) -> Result<Value, String>
             return Ok(json!({ "status": "cancelled" }));
         };
         let p = fp.into_path().map_err(|e| e.to_string())?;
-        let bytes = fs::read(&p).map_err(|e| format!("No se pudo leer el ZIP: {e}"))?;
-        let name = p
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("lote.zip")
-            .to_string();
         let st = WorkspaceStorage::for_app(&app)?;
-        ingest_named_buffers(&st, vec![(name, bytes)])
+        let cfg = WorkspaceStorage::load_config(&app);
+        let base_url = WorkspaceStorage::effective_base_url(&cfg);
+        tauri::async_runtime::spawn_blocking(move || ingest_paths(&st, &[p], &base_url))
+            .await
+            .map_err(|e| e.to_string())?
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = app;
-        Ok(json!({ "status": "use_file_picker", "accept": ".zip,application/zip" }))
+        Ok(json!({ "status": "use_file_picker", "accept": ".zip,.7z,.rar,.tar,.gz,.tgz,application/zip,application/x-7z-compressed,application/vnd.rar" }))
     }
 }
 
 #[tauri::command]
-pub fn cmd_ingest_files_bytes(
+pub async fn cmd_ingest_paths(
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+) -> Result<Value, String> {
+    let pb: Vec<PathBuf> = paths
+        .into_iter()
+        .map(|s| PathBuf::from(s.trim()))
+        .filter(|p| p.exists())
+        .collect();
+    if pb.is_empty() {
+        return Ok(json!({ "status": "cancelled" }));
+    }
+    let st = WorkspaceStorage::for_app(&app)?;
+    let cfg = WorkspaceStorage::load_config(&app);
+    let base_url = WorkspaceStorage::effective_base_url(&cfg);
+    tauri::async_runtime::spawn_blocking(move || ingest_paths(&st, &pb, &base_url))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn cmd_ingest_files_bytes(
     app: tauri::AppHandle,
     files: Vec<UploadedFilePayload>,
 ) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
+    let cfg = WorkspaceStorage::load_config(&app);
+    let base_url = WorkspaceStorage::effective_base_url(&cfg);
     let mut collected = Vec::new();
     for f in files {
         if let Ok(bytes) = decode_base64(&f.base64) {
             collected.push((f.name, bytes));
         }
     }
-    ingest_named_buffers(&st, collected)
+    if collected.is_empty() {
+        return Ok(json!({ "status": "cancelled" }));
+    }
+    tauri::async_runtime::spawn_blocking(move || ingest_named_buffers(&st, collected, &base_url))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

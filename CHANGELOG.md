@@ -1,5 +1,15 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.1.3] - 2026-12-03
+### Corregido y Mejorado (Sprint K)
+- **Motor de ingesta real en Rust (`parser_media.rs`, paridad `v0.6.8`):** extracción completa de metadatos en fichas HTML y PDF (código real, dirección, ubicación, tipología, operación, precios USD/ARS, expensas, superficies, características, servicios, URL, agente y descripción), filtrado de HTML auxiliares dentro de `_files/` (corrige la creación de propiedades fantasma/duplicadas), fusión inteligente por código real y rescate de fotos filtrando logos, QR, tiles de mapas y placas institucionales.
+- **Drag & Drop nativo (`tauri://drag-drop`) + Comprimidos multi-formato:** soporte para arrastrar carpetas completas, PDFs, HTMLs y archivos comprimidos directo a HADRON; botón **"Cargar comprimido (.ZIP / .7z / .RAR)"** sin la palabra *"masivo"*.
+- **Fix pantalla "Cargando..." trabada en Android/Desktop:** cierre garantizado del overlay al cancelar o finalizar la selección de archivos (`cancel`, `visibilitychange`, `focus` + `try/finally`).
+- **Seguridad Dependabot (`zip = "9.0.5"`):** cierra las 3 alertas de seguridad (`CVE-2026-115905`, `CVE-2026-115909`, `CVE-2026-115906`) adaptando `entry.name()`.
+- **Desinstalador Windows (`hooks.nsh`):** limpieza total de residuos con consulta separada para conservar los archivos de la carpeta `backups/` en `Documentos\HADRON_Backups_Resguardados` si el usuario decide borrar los datos de la app.
+- **GitHub Actions v2 (`release-multiplatform.yml`):** arreglo `--repo "$GITHUB_REPOSITORY"` en `gh release create`, caché de Rust (`Swatinem/rust-cache@v2`) y `tauri-cli`, selectores de plataforma en `workflow_dispatch` y actualización a actions nativos de Node.js 24.
+- **Limpieza:** eliminado `compilar_local_Windows.bat` (compilador local inutilizado).
+
 ## [1.1.2] — 2026-12-03
 ### Versión Pública Open Source, Tipografía Empresarial y Releases Automáticas
 - **Identidad 100% neutra y configurable localmente:** eliminados todos los datos personales/comerciales del código fuente; identificador actualizado a `org.hadron.crm`. Nuevo **Asistente de Perfil Profesional** al iniciar por primera vez para cargar manualmente Inmobiliaria, Corredor/Matrícula y Sitio Web (guardados solo en el dispositivo local).
