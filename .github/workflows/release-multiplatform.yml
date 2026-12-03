@@ -57,7 +57,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Configurar Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -67,12 +67,11 @@ jobs:
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi
 
-      - name: Configurar Android SDK y NDK
-        uses: android-actions/setup-android@v3
-
-      - name: Instalar NDK y Tauri CLI v2
+      - name: Instalar NDK, plataforma Android y Tauri CLI v2
         run: |
-          sdkmanager "ndk;26.3.11579264"
+          SDK_BIN="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK_BIN" --licenses >/dev/null 2>&1 || true
+          "$SDK_BIN" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264"
           echo "NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
           cargo install tauri-cli --version "^2" --locked
 
