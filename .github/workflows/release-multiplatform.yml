@@ -74,14 +74,37 @@ jobs:
           echo "NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> $GITHUB_ENV
           cargo install tauri-cli --version "^2" --locked
 
-      - name: Inicializar y compilar Android APK
+      - name: Inicializar, compilar y firmar Android APK
         working-directory: src-tauri
         run: |
           cargo tauri android init --ci
           cargo tauri android build --apk
+          UNSIGNED_APK=$(find gen/android/app/build/outputs/apk -name "*universal*unsigned.apk" | head -n 1)
+          if [ -z "$UNSIGNED_APK" ]; then
+            UNSIGNED_APK=$(find gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          fi
+          echo "Firmando APK: $UNSIGNED_APK"
+          keytool -genkeypair -v -keystore /tmp/hadron.keystore -alias hadron \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass hadron123 -keypass hadron123 \
+            -dname "CN=HADRON, OU=Excellence, O=Excellence Servicios Inmobiliarios, L=Rosario, ST=Santa Fe, C=AR"
+          "$ANDROID_HOME/build-tools/34.0.0/zipalign" -p -f 4 "$UNSIGNED_APK" /tmp/hadron-aligned.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign \
+            --ks /tmp/hadron.keystore \
+            --ks-key-alias hadron \
+            --ks-pass pass:hadron123 \
+            --key-pass pass:hadron123 \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out /tmp/HADRON-Android-signed.apk \
+            /tmp/hadron-aligned.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose /tmp/HADRON-Android-signed.apk
+          mkdir -p gen/android/signed
+          cp /tmp/HADRON-Android-signed.apk gen/android/signed/HADRON-Android-signed.apk
 
       - name: Subir APK de Android
         uses: actions/upload-artifact@v4
         with:
           name: HADRON-Android-APK
-          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          path: src-tauri/gen/android/signed/HADRON-Android-signed.apk
