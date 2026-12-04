@@ -600,6 +600,120 @@ fn grab_section(lines: &[String], starts: &[&str], stops: &[&str]) -> String {
     buf.join("\n").trim().to_string()
 }
 
+fn detect_portal(og_url: &str, raw_title: &str) -> String {
+    let combo = format!("{og_url} {raw_title}").to_lowercase();
+    if combo.contains("propia.com") || combo.contains("| propia") {
+        "Propia".to_string()
+    } else if combo.contains("adinco.net") {
+        "Adinco".to_string()
+    } else if combo.contains("argenprop") {
+        "Argenprop".to_string()
+    } else if combo.contains("zonaprop") {
+        "ZonaProp".to_string()
+    } else if combo.contains("mercadolibre") {
+        "MercadoLibre".to_string()
+    } else {
+        "HTML".to_string()
+    }
+}
+
+fn valid_coord(lat: f64, lng: f64) -> bool {
+    lat.is_finite()
+        && lng.is_finite()
+        && lat.abs() > 0.1
+        && lng.abs() > 0.1
+        && (-90.0..=90.0).contains(&lat)
+        && (-180.0..=180.0).contains(&lng)
+}
+
+fn extract_coordinates(raw: &str) -> (Option<f64>, Option<f64>) {
+    // 1. JSON "latitude": -32.9477 ... "longitude": -60.6408 (Adinco, MercadoLibre, JSON-LD)
+    let re_json = Regex::new(
+        r#"(?i)"latitude"\s*:\s*"?(-?\d{1,2}\.\d{4,10})"?[\s\S]{0,80}?"longitude"\s*:\s*"?(-?\d{1,3}\.\d{4,10})"?"#,
+    )
+    .unwrap();
+    if let Some(c) = re_json.captures(raw) {
+        if let (Ok(lat), Ok(lng)) = (c[1].parse::<f64>(), c[2].parse::<f64>()) {
+            if valid_coord(lat, lng) {
+                return (Some(lat), Some(lng));
+            }
+        }
+    }
+
+    // 2. Texto plano: Latitud -32.9477 ... Longitud -60.6408 (Adinco ficha)
+    let re_txt = Regex::new(
+        r"(?is)latitud[:\s]+(-?\d{1,2}\.\d{4,10}).{0,60}?longitud[:\s]+(-?\d{1,3}\.\d{4,10})",
+    )
+    .unwrap();
+    if let Some(c) = re_txt.captures(raw) {
+        if let (Ok(lat), Ok(lng)) = (c[1].parse::<f64>(), c[2].parse::<f64>()) {
+            if valid_coord(lat, lng) {
+                return (Some(lat), Some(lng));
+            }
+        }
+    }
+
+    // 3. URLs de mapas: center=-32.9478%2C-60.6400 o @-32.9478,-60.6400
+    let re_url = Regex::new(
+        r"(?i)(?:center=|@)(-?\d{1,2}\.\d{4,10})(?:,|%2C)(-?\d{1,3}\.\d{4,10})",
+    )
+    .unwrap();
+    if let Some(c) = re_url.captures(raw) {
+        if let (Ok(lat), Ok(lng)) = (c[1].parse::<f64>(), c[2].parse::<f64>()) {
+            if valid_coord(lat, lng) {
+                return (Some(lat), Some(lng));
+            }
+        }
+    }
+
+    // 4. Array compacto (Propia): ,-32.947716,-60.640858,
+    let re_arr = Regex::new(r",(-?\d{1,2}\.\d{5,8}),(-?\d{1,3}\.\d{5,8}),").unwrap();
+    if let Some(c) = re_arr.captures(raw) {
+        if let (Ok(lat), Ok(lng)) = (c[1].parse::<f64>(), c[2].parse::<f64>()) {
+            if valid_coord(lat, lng) {
+                return (Some(lat), Some(lng));
+            }
+        }
+    }
+
+    (None, None)
+}
+
+fn extract_pdf_embedded_jpegs(pdf_bytes: &[u8]) -> Vec<(Value, Vec<u8>)> {
+    let mut photos = Vec::new();
+    let mut pos = 0usize;
+    let mut idx = 0usize;
+    let len = pdf_bytes.len();
+    while pos + 4 < len && idx < 40 {
+        if pdf_bytes[pos] == 0xFF && pdf_bytes[pos + 1] == 0xD8 && pdf_bytes[pos + 2] == 0xFF {
+            let start = pos;
+            let mut end = None;
+            let mut j = pos + 3;
+            while j + 1 < len {
+                if pdf_bytes[j] == 0xFF && pdf_bytes[j + 1] == 0xD9 {
+                    end = Some(j + 2);
+                    break;
+                }
+                j += 1;
+            }
+            if let Some(e) = end {
+                let slice = &pdf_bytes[start..e];
+                if slice.len() >= 2500 {
+                    let fname = format!("pdf_img_{:02}.jpg", idx + 1);
+                    if let Some(rec) = analyze_and_encode_image(slice, &fname, false, 180, 120, idx) {
+                        photos.push(rec);
+                        idx += 1;
+                    }
+                }
+                pos = e;
+                continue;
+            }
+        }
+        pos += 1;
+    }
+    deduplicate_photos(photos, 8)
+}
+
 pub fn parse_property_text(
     raw_text: &str,
     file_name: &str,
@@ -881,6 +995,41 @@ pub fn parse_property_text(
     obj.insert("mpDate".into(), json!(""));
     obj.insert("mpFbLink".into(), json!(""));
     obj.insert("mpNotes".into(), json!(""));
+    let sale_title = hints
+        .get("saleTitle")
+        .cloned()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| mp_title.clone());
+    let apt_credit = Regex::new(r"(?i)apto\s+cr[eé]dito|cr[eé]dito\s+hipotecario")
+        .unwrap()
+        .is_match(&full);
+    let accepts_swap = Regex::new(r"(?i)acepta\s+permuta|\bpermuta\b")
+        .unwrap()
+        .is_match(&full);
+    let (mut lat_opt, mut lng_opt) = (
+        hints.get("lat").and_then(|s| s.parse::<f64>().ok()),
+        hints.get("lng").and_then(|s| s.parse::<f64>().ok()),
+    );
+    if lat_opt.is_none() || lng_opt.is_none() {
+        let (fl, fn_) = extract_coordinates(&full);
+        if lat_opt.is_none() { lat_opt = fl; }
+        if lng_opt.is_none() { lng_opt = fn_; }
+    }
+    let portal = hints
+        .get("sourcePortal")
+        .cloned()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| source_type.to_string());
+
+    obj.insert("saleTitle".into(), json!(sale_title));
+    obj.insert("aptCredit".into(), json!(apt_credit));
+    obj.insert("acceptsSwap".into(), json!(accepts_swap));
+    obj.insert("sourcePortal".into(), json!(portal));
+    if let (Some(la), Some(lo)) = (lat_opt, lng_opt) {
+        obj.insert("latitude".into(), json!(la));
+        obj.insert("longitude".into(), json!(lo));
+        obj.insert("geoPrecision".into(), json!("exact"));
+    }
     obj.insert("geminiEnhanced".into(), json!(false));
     obj.insert(
         "tracking".into(),
@@ -972,9 +1121,18 @@ pub fn extract_html_property(
         })
         .unwrap_or_default();
 
+    let portal = detect_portal(&og_url, &raw_title);
+    hints.insert("sourcePortal".into(), portal);
+    if let (Some(la), Some(lo)) = extract_coordinates(&html) {
+        hints.insert("lat".into(), la.to_string());
+        hints.insert("lng".into(), lo.to_string());
+    }
     if !raw_title.is_empty() {
+        let portal_suffix_re = Regex::new(r"(?i)\s*[|–-]\s*(Propia|Argenprop|Zonaprop|Mercado\s*Libre|MercadoLibre|Adinco).*$").unwrap();
+        let no_portal = portal_suffix_re.replace(&raw_title, "");
         let prefix_re = Regex::new(r"(?i)^[A-Z]{2,15}-\d{2,8}\s*[-|:]\s*").unwrap();
-        let cleaned = prefix_re.replace(&raw_title, "");
+        let cleaned = prefix_re.replace(&no_portal, "").trim().to_string();
+        hints.insert("saleTitle".into(), cleaned.clone());
         hints.insert("address".into(), strip_file_extension(&cleaned));
     }
 
@@ -994,14 +1152,20 @@ pub fn extract_html_property(
     (prop, photos)
 }
 
-pub fn extract_pdf_property(pdf_bytes: &[u8], filename: &str, base_url: &str) -> Value {
+pub fn extract_pdf_property(
+    pdf_bytes: &[u8],
+    filename: &str,
+    base_url: &str,
+) -> (Value, Vec<(Value, Vec<u8>)>) {
     let bytes_owned = pdf_bytes.to_vec();
     let extracted = std::panic::catch_unwind(move || {
         pdf_extract::extract_text_from_mem(&bytes_owned).unwrap_or_default()
     })
     .unwrap_or_default();
     let hints = HashMap::new();
-    parse_property_text(&extracted, filename, "PDF", base_url, "", &hints)
+    let prop = parse_property_text(&extracted, filename, "PDF", base_url, "", &hints);
+    let photos = extract_pdf_embedded_jpegs(pdf_bytes);
+    (prop, photos)
 }
 
 fn is_incomplete_field(v: &str) -> bool {
@@ -1048,6 +1212,30 @@ fn smart_merge_property(existing: &mut Map<String, Value>, incoming: &Map<String
         if cur == 0 && inc > 0 {
             existing.insert(num_k.into(), json!(inc));
             completed += 1;
+        }
+    }
+
+    for bool_k in ["aptCredit", "acceptsSwap"] {
+        let cur = existing.get(bool_k).and_then(|v| v.as_bool()).unwrap_or(false);
+        let inc = incoming.get(bool_k).and_then(|v| v.as_bool()).unwrap_or(false);
+        if !cur && inc {
+            existing.insert(bool_k.into(), json!(true));
+            completed += 1;
+        }
+    }
+    if existing.get("latitude").is_none() && incoming.get("latitude").is_some() {
+        if let (Some(la), Some(lo)) = (incoming.get("latitude").cloned(), incoming.get("longitude").cloned()) {
+            existing.insert("latitude".into(), la);
+            existing.insert("longitude".into(), lo);
+            completed += 1;
+        }
+    }
+    if existing.get("saleTitle").and_then(|v| v.as_str()).unwrap_or("").is_empty() {
+        if let Some(st_val) = incoming.get("saleTitle").and_then(|v| v.as_str()) {
+            if !st_val.is_empty() {
+                existing.insert("saleTitle".into(), json!(st_val));
+                completed += 1;
+            }
         }
     }
 
@@ -1387,8 +1575,8 @@ pub fn ingest_paths(
             }
         } else if low.ends_with(".pdf") {
             if let Ok(bytes) = fs::read(&p) {
-                let prop = extract_pdf_property(&bytes, fname, base_url);
-                let (is_new, pid) = upsert_property_in_db(st, &mut db, prop, Vec::new());
+                let (prop, photos) = extract_pdf_property(&bytes, fname, base_url);
+                let (is_new, pid) = upsert_property_in_db(st, &mut db, prop, photos);
                 if is_new { added += 1; } else { merged += 1; }
                 if !pid.is_empty() { last_id = pid; }
             }

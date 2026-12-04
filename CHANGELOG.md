@@ -1,5 +1,13 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.2.0-nightly.3] - 2026-12-03
+### Nuevo y Mejorado (Sprint R — Multi-Portal, Fotos de PDF, Campos Nuevos y SIG Mapa)
+- **Extractor Multi-Portal en Rust (`parser_media.rs`):** soporte para fichas HTML de **Propia (`propia.com.ar`)**, **Adinco (`propiedades.adinco.net`)**, **Argenprop (`argenprop.com`)**, **ZonaProp (`zonaprop.com.ar`)**, **Mercado Libre (`mercadolibre.com.ar`)** y la ficha clásica, relevando portal de origen, *Título de venta*, `Apto Crédito`, `Acepta Permuta` y coordenadas exactas (`latitude`/`longitude`).
+- **Extracción de fotos incrustadas en PDF:** escaneo nativo en Rust de imágenes JPEG embebidas dentro de archivos `.pdf` con filtrado automático de logos/QR/duplicados y guardado directo en la galería de la propiedad.
+- **Nuevos campos en UI y Excel:** agregado **🏷️ Título de venta** en la pestaña *Publicación*, switches dedicados **🏦 Apto Crédito** y **🔄 Acepta Permuta** en *Datos*, y las 5 nuevas columnas en la exportación Excel ejecutiva.
+- **SIG / Mapa Interactivo (`hadron_v120_sig_map.js`):** mapa Leaflet + OpenStreetMap en la ficha de propiedad con zoom, geocodificación por dirección (*Ubicar por dirección*) y **marcador arrastrable** que guarda la posición exacta corregida en SQLite.
+- **Imagen estática del mapa en PDF Compartido:** genera automáticamente una imagen PNG estática del mapa centrado en las coordenadas de la propiedad (con pin marcado) para incrustarla en la ficha compartida con colegas.
+
 ## [1.2.0-nightly.2] - 2026-12-03
 ### Corregido y Mejorado (Sprint Q — CRM, Agenda Semanal 50/50, Calendario e Íconos)
 - **Opciones en pestañas corregidas (`hadron_options_tabs.js`):** *Preferencias e integración Gemini* y *Matrícula en PDF Compartido* permanecen estrictamente en **Sistema y Preferencias**; **Apariencia y Temas** muestra exclusivamente el selector de temas y la tipografía empresarial.

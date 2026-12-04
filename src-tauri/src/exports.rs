@@ -351,6 +351,11 @@ fn build_executive_wb(db: &Value) -> Result<Workbook, String> {
             "URL Ficha",
             "Descripción",
             "Notas Internas",
+            "Título de Venta",
+            "Apto Crédito",
+            "Acepta Permuta",
+            "Latitud",
+            "Longitud",
         ];
         let last_col = (headers.len() - 1) as u16;
         write_banner(
@@ -363,7 +368,7 @@ fn build_executive_wb(db: &Value) -> Result<Workbook, String> {
             ws,
             &[
                 14.0, 28.0, 20.0, 22.0, 15.0, 14.0, 16.0, 15.0, 16.0, 16.0, 22.0, 24.0, 24.0,
-                15.0, 17.0, 15.0, 11.0, 9.0, 22.0, 28.0, 38.0, 26.0,
+                15.0, 17.0, 15.0, 11.0, 9.0, 22.0, 28.0, 38.0, 26.0, 34.0, 14.0, 15.0, 13.0, 13.0,
             ],
         );
         let _ = ws.set_row_height(3, 26);
@@ -431,6 +436,13 @@ fn build_executive_wb(db: &Value) -> Result<Workbook, String> {
             }
             let _ = ws.write_string_with_format(r, 20, str_field(p, "description"), &fmt_cell(z));
             let _ = ws.write_string_with_format(r, 21, str_field(p, "valuationNotes"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 22, str_field(p, "saleTitle"), &fmt_cell(z));
+            let apt_txt = if p.get("aptCredit").and_then(|v| v.as_bool()).unwrap_or(false) { "Sí" } else { "No" };
+            let swap_txt = if p.get("acceptsSwap").and_then(|v| v.as_bool()).unwrap_or(false) { "Sí" } else { "No" };
+            let _ = ws.write_string_with_format(r, 23, apt_txt, &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 24, swap_txt, &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 25, str_field(p, "latitude"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 26, str_field(p, "longitude"), &fmt_cell(z));
         }
         let last_r = (3 + props.len()) as u32;
         let _ = ws.autofilter(3, 0, last_r.max(4), last_col);

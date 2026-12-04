@@ -47,6 +47,8 @@
     add('Tipología', prop.propertyType || prop.type || '');
     add('Operación', prop.operationType || '');
     add('Ubicación / Zona', prop.location || '');
+    if (prop.aptCredit) add('Apto Crédito', 'Sí — Apto crédito hipotecario');
+    if (prop.acceptsSwap) add('Acepta Permuta', 'Sí — Evalúa permuta');
     if (prop.expenses && String(prop.expenses).trim()) add('Expensas', prop.expenses);
 
     // Parse key:value pairs or bullet lines from features & services
@@ -190,6 +192,7 @@
         </div>
 
         ${desc ? `
+          ${(opts && opts.staticMapDataUrl) ? `<div class="section-title">Ubicación en Mapa</div><div style="margin:8px 0 14px 0;text-align:center;"><img src="${opts.staticMapDataUrl}" alt="Mapa de ubicación" style="width:100%;max-height:240px;object-fit:cover;border-radius:10px;border:1px solid #d1d1d6;" /></div>` : ''}
           <div class="section-title">Descripción de la Propiedad</div>
           <div class="desc-box">${escHtml(desc).replace(/\n/g, '<br/>')}</div>` : ''}
 
@@ -374,7 +377,13 @@
   }
 
   async function openSharedPdfPreview(prop) {
-    const rawHtml = buildSharedPdfHtml(prop);
+    let staticMapDataUrl = '';
+    if (window.HadronSIG && typeof window.HadronSIG.renderStaticMapDataUrl === 'function' && prop && prop.latitude && prop.longitude) {
+      try {
+        staticMapDataUrl = await window.HadronSIG.renderStaticMapDataUrl(prop.latitude, prop.longitude, prop.address || prop.location || '');
+      } catch (_) {}
+    }
+    const rawHtml = buildSharedPdfHtml(prop, { staticMapDataUrl });
     const html = await hydrateHtmlPhotosForPdf(rawHtml);
 
     if (document.body.classList.contains('hadron-mobile')) {
