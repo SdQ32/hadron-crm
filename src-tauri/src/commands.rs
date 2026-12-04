@@ -13,10 +13,13 @@ use chrono::Local;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipWriter};
 
 #[derive(Deserialize)]
 pub struct UploadedFilePayload {
@@ -296,7 +299,9 @@ pub fn cmd_read_photo_data_url(
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(&file_name);
-    let p = st.root.join("propiedades").join(safe_folder).join(safe_file);
+    let p_fotos = st.root.join("propiedades").join(safe_folder).join("fotos").join(safe_file);
+    let p_direct = st.root.join("propiedades").join(safe_folder).join(safe_file);
+    let p = if p_fotos.is_file() { p_fotos } else { p_direct };
     let bytes = fs::read(&p).map_err(|e| format!("No se pudo leer foto: {e}"))?;
     let lower = safe_file.to_lowercase();
     let mime = if lower.ends_with(".png") {
@@ -357,7 +362,8 @@ pub async fn cmd_ingest_pick_folder(app: tauri::AppHandle) -> Result<Value, Stri
         let st = WorkspaceStorage::for_app(&app)?;
         let cfg = WorkspaceStorage::load_config(&app);
         let base_url = WorkspaceStorage::effective_base_url(&cfg);
-        tauri::async_runtime::spawn_blocking(move || ingest_paths(&st, &[dir], &base_url))
+        let app_emit = app.clone();
+        tauri::async_runtime::spawn_blocking(move || ingest_paths(&st, &[dir], &base_url, Some(&app_emit)))
             .await
             .map_err(|e| e.to_string())?
     }
@@ -396,7 +402,8 @@ pub async fn cmd_ingest_pick_files(app: tauri::AppHandle) -> Result<Value, Strin
         let st = WorkspaceStorage::for_app(&app)?;
         let cfg = WorkspaceStorage::load_config(&app);
         let base_url = WorkspaceStorage::effective_base_url(&cfg);
-        tauri::async_runtime::spawn_blocking(move || ingest_paths(&st, &paths, &base_url))
+        let app_emit = app.clone();
+        tauri::async_runtime::spawn_blocking(move || ingest_paths(&st, &paths, &base_url, Some(&app_emit)))
             .await
             .map_err(|e| e.to_string())?
     }
@@ -432,7 +439,8 @@ pub async fn cmd_ingest_pick_zip(app: tauri::AppHandle) -> Result<Value, String>
         let st = WorkspaceStorage::for_app(&app)?;
         let cfg = WorkspaceStorage::load_config(&app);
         let base_url = WorkspaceStorage::effective_base_url(&cfg);
-        tauri::async_runtime::spawn_blocking(move || ingest_paths(&st, &[p], &base_url))
+        let app_emit = app.clone();
+        tauri::async_runtime::spawn_blocking(move || ingest_paths(&st, &[p], &base_url, Some(&app_emit)))
             .await
             .map_err(|e| e.to_string())?
     }
@@ -459,7 +467,8 @@ pub async fn cmd_ingest_paths(
     let st = WorkspaceStorage::for_app(&app)?;
     let cfg = WorkspaceStorage::load_config(&app);
     let base_url = WorkspaceStorage::effective_base_url(&cfg);
-    tauri::async_runtime::spawn_blocking(move || ingest_paths(&st, &pb, &base_url))
+    let app_emit = app.clone();
+    tauri::async_runtime::spawn_blocking(move || ingest_paths(&st, &pb, &base_url, Some(&app_emit)))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -481,7 +490,8 @@ pub async fn cmd_ingest_files_bytes(
     if collected.is_empty() {
         return Ok(json!({ "status": "cancelled" }));
     }
-    tauri::async_runtime::spawn_blocking(move || ingest_named_buffers(&st, collected, &base_url))
+    let app_emit = app.clone();
+    tauri::async_runtime::spawn_blocking(move || ingest_named_buffers(&st, collected, &base_url, Some(&app_emit)))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -753,25 +763,219 @@ pub fn cmd_backup_restore_bytes(
     Ok(res)
 }
 
+fn dir_size_bytes(path: &Path) -> u64 {
+    let mut total = 0u64;
+    if let Ok(rd) = fs::read_dir(path) {
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                total += dir_size_bytes(&p);
+            } else if let Ok(meta) = p.metadata() {
+                total += meta.len();
+            }
+        }
+    }
+    total
+}
+
 #[tauri::command]
 pub fn cmd_optimize_storage(app: tauri::AppHandle) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
+    let before_bytes = dir_size_bytes(&st.root);
+    let stamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let cold_dir = st.root.join("archivo_frio");
+    let _ = fs::create_dir_all(&cold_dir);
+
+    let mut db = st.load_database()?;
+    let mut discarded_archived: usize = 0;
+    let mut sold_archived: usize = 0;
+    let mut backups_compressed: usize = 0;
+    let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+
+    // 1. Archivar y eliminar fotos descartadas (included == false)
+    {
+        let disc_zip_path = cold_dir.join(format!("fotos_descartadas_{stamp}.zip"));
+        let mut disc_entries: Vec<(String, Vec<u8>)> = Vec::new();
+        if let Some(props) = db.get_mut("properties").and_then(|v| v.as_array_mut()) {
+            for p in props.iter_mut() {
+                let folder = p
+                    .get("folderName")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| p.get("code").and_then(|v| v.as_str()))
+                    .unwrap_or("")
+                    .to_string();
+                if folder.is_empty() {
+                    continue;
+                }
+                if let Some(photos) = p.get("photos").and_then(|v| v.as_array()).cloned() {
+                    let mut kept = Vec::new();
+                    for ph in photos {
+                        let inc = ph.get("included").and_then(|v| v.as_bool()).unwrap_or(true);
+                        if !inc {
+                            let fname = ph
+                                .get("file")
+                                .and_then(|v| v.as_str())
+                                .or_else(|| ph.get("name").and_then(|v| v.as_str()))
+                                .unwrap_or("");
+                            if !fname.is_empty() {
+                                let p1 = st.root.join("propiedades").join(&folder).join("fotos").join(fname);
+                                let p2 = st.root.join("propiedades").join(&folder).join(fname);
+                                let target = if p1.is_file() { Some(p1) } else if p2.is_file() { Some(p2) } else { None };
+                                if let Some(tp) = target {
+                                    if let Ok(bytes) = fs::read(&tp) {
+                                        disc_entries.push((format!("{folder}/{fname}"), bytes));
+                                        let _ = fs::remove_file(&tp);
+                                        discarded_archived += 1;
+                                    }
+                                }
+                            }
+                        } else {
+                            kept.push(ph);
+                        }
+                    }
+                    if let Some(pobj) = p.as_object_mut() {
+                        pobj.insert("photos".into(), Value::Array(kept));
+                    }
+                }
+            }
+        }
+        if !disc_entries.is_empty() {
+            if let Ok(f) = fs::File::create(&disc_zip_path) {
+                let mut zf = ZipWriter::new(f);
+                for (name, bytes) in disc_entries {
+                    if zf.start_file(&name, opts).is_ok() {
+                        let _ = zf.write_all(&bytes);
+                    }
+                }
+                let _ = zf.finish();
+            }
+        }
+    }
+
+    // 2. Archivar en frío fotos secundarias de propiedades Vendidas (conservando portada)
+    {
+        let sold_zip_path = cold_dir.join(format!("propiedades_vendidas_{stamp}.zip"));
+        let mut sold_entries: Vec<(String, Vec<u8>)> = Vec::new();
+        if let Some(props) = db.get_mut("properties").and_then(|v| v.as_array_mut()) {
+            for p in props.iter_mut() {
+                let status = p
+                    .get("tracking")
+                    .and_then(|t| t.get("marketStatus"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_lowercase();
+                if status != "vendida" {
+                    continue;
+                }
+                let folder = p
+                    .get("folderName")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| p.get("code").and_then(|v| v.as_str()))
+                    .unwrap_or("")
+                    .to_string();
+                if folder.is_empty() {
+                    continue;
+                }
+                if let Some(photos) = p.get("photos").and_then(|v| v.as_array()).cloned() {
+                    if photos.len() <= 1 {
+                        continue;
+                    }
+                    let cover = photos[0].clone();
+                    for ph in photos.iter().skip(1) {
+                        let fname = ph
+                            .get("file")
+                            .and_then(|v| v.as_str())
+                            .or_else(|| ph.get("name").and_then(|v| v.as_str()))
+                            .unwrap_or("");
+                        if !fname.is_empty() {
+                            let p1 = st.root.join("propiedades").join(&folder).join("fotos").join(fname);
+                            let p2 = st.root.join("propiedades").join(&folder).join(fname);
+                            let target = if p1.is_file() { Some(p1) } else if p2.is_file() { Some(p2) } else { None };
+                            if let Some(tp) = target {
+                                if let Ok(bytes) = fs::read(&tp) {
+                                    sold_entries.push((format!("{folder}/{fname}"), bytes));
+                                    let _ = fs::remove_file(&tp);
+                                    sold_archived += 1;
+                                }
+                            }
+                        }
+                    }
+                    if let Some(pobj) = p.as_object_mut() {
+                        pobj.insert("photos".into(), Value::Array(vec![cover]));
+                    }
+                }
+            }
+        }
+        if !sold_entries.is_empty() {
+            if let Ok(f) = fs::File::create(&sold_zip_path) {
+                let mut zf = ZipWriter::new(f);
+                for (name, bytes) in sold_entries {
+                    if zf.start_file(&name, opts).is_ok() {
+                        let _ = zf.write_all(&bytes);
+                    }
+                }
+                let _ = zf.finish();
+            }
+        }
+    }
+
+    // 3. Comprimir respaldos JSON antiguos en backups_db/ (conservando los últimos 5)
+    {
+        let bdir = st.root.join("backups_db");
+        if bdir.is_dir() {
+            let mut jsons: Vec<PathBuf> = fs::read_dir(&bdir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()).map(|s| s.eq_ignore_ascii_case("json")).unwrap_or(false))
+                .collect();
+            jsons.sort();
+            if jsons.len() > 5 {
+                let old_ones = &jsons[..jsons.len() - 5];
+                let bzip_path = cold_dir.join(format!("backups_db_{stamp}.zip"));
+                if let Ok(f) = fs::File::create(&bzip_path) {
+                    let mut zf = ZipWriter::new(f);
+                    for jp in old_ones {
+                        if let (Some(name), Ok(bytes)) = (jp.file_name().and_then(|n| n.to_str()), fs::read(jp)) {
+                            if zf.start_file(name, opts).is_ok() {
+                                let _ = zf.write_all(&bytes);
+                                let _ = fs::remove_file(jp);
+                                backups_compressed += 1;
+                            }
+                        }
+                    }
+                    let _ = zf.finish();
+                }
+            }
+        }
+    }
+
+    // 4. Guardar DB limpia y compactar SQLite WAL
+    let _ = st.save_database(&db);
     st.vacuum()?;
+    let after_bytes = dir_size_bytes(&st.root);
+
+    let before_mb = ((before_bytes as f64) / (1024.0 * 1024.0) * 100.0).round() / 100.0;
+    let after_mb = ((after_bytes as f64) / (1024.0 * 1024.0) * 100.0).round() / 100.0;
+    let saved_mb = (((before_bytes.saturating_sub(after_bytes)) as f64) / (1024.0 * 1024.0) * 100.0).round() / 100.0;
+
     append_structured_log(
         &st.log_file(),
         "OK",
         "OPTIMIZE_STORAGE",
-        "Compactar base SQLite WAL con VACUUM",
-        "VACUUM ejecutado sin errores",
+        "Archivar fotos descartadas/vendidas, comprimir backups y compactar SQLite WAL",
+        &format!("{before_mb} MB -> {after_mb} MB (ahorrados {saved_mb} MB · {discarded_archived} desc., {sold_archived} vend., {backups_compressed} backups)"),
     );
+
     Ok(json!({
         "status": "ok",
-        "before_mb": 0,
-        "after_mb": 0,
-        "saved_mb": 0,
-        "discarded_archived": 0,
-        "sold_archived": 0,
-        "backups_compressed": 0
+        "before_mb": before_mb,
+        "after_mb": after_mb,
+        "saved_mb": saved_mb,
+        "discarded_archived": discarded_archived,
+        "sold_archived": sold_archived,
+        "backups_compressed": backups_compressed
     }))
 }
 

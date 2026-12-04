@@ -591,7 +591,7 @@
 
         const cover = this.getBestCoverPhoto(p);
         const imgHtml = (cover && p.folderName)
-          ? `<img src="/api/photo/${encodeURIComponent(p.folderName)}/${encodeURIComponent(cover.file)}" class="w-14 h-14 rounded-xl object-cover bg-black border border-white/10 shrink-0" loading="lazy" />`
+          ? `<img src="/api/photo/${encodeURIComponent(p.folderName)}/${encodeURIComponent(cover.file || cover.name || '')}" class="w-14 h-14 rounded-xl object-cover bg-black border border-white/10 shrink-0" loading="lazy" />`
           : `<div class="w-14 h-14 rounded-xl bg-[#2c2c2e] border border-white/10 flex items-center justify-center shrink-0 text-[#6e6e73] text-lg font-bold">🏠</div>`;
 
         const active = p.id === app.state.selectedId;

@@ -1,5 +1,19 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.1.6] - 2026-12-03
+### Nuevo y Mejorado (Sprint O — CRM Flotante, Agenda Sectorizada, Metas Dopamínicas y Speechs/Mails)
+- **Agenda Semanal con tira calendario Lun–Dom y botonera sectorizada:** reemplazados los selectores desplegables por una botonera visual dividida en 3 sectores (**Contactación**, **Seguimientos** y **Comercialización**) con etiqueta/vínculo combinado a Cliente o Propiedad y detalle opcional.
+- **Formularios de CRM en ventanas flotantes:** los formularios de carga de **Clientes**, **Consultas**, **Agenda Semanal** y **Vendido Acumulado** ahora abren en modales flotantes (`+ Nuevo...`), liberando todo el espacio de pantalla para las tablas en Desktop y Android.
+- **Barras de progreso dopamínicas en Proyecto de Negocios:** barras más gruesas (`15px`) con gradiente neón animado en movimiento continuo, destello de brillo y efecto *Jackpot* dorado al llegar al 100%.
+- **Biblioteca ampliada de Speechs y Mails al Corredor Inmobiliario (100% sanitizada):** sumadas 10 plantillas profesionales (contactación multicanal, seguimiento a compradores, fidelización post-venta y los 5 mails estructurados al Corredor: *Aprobación/Legajo*, *Publicación*, *Oferta/Reserva*, *Cierre/Venta* y *Seguimiento de operación*) con botón directo **"📧 Enviar Mail"**.
+
+## [1.1.5d] - 2026-12-03
+### Corregido y Mejorado (Sprint N)
+- **Renderizado de fotos en Cartera Local y Ficha:** corregida la clave `file`/`name` en `parser_media.rs` y la ruta `propiedades/<carpeta>/fotos/` en `cmd_read_photo_data_url`, recuperando instantáneamente las fotos incluso de propiedades ya importadas.
+- **Barra de progreso real + Animación de partículas físicas (`hadron_loading_fx.js`):** emisión de progreso en vivo desde Rust (`hadron://ingest-progress`) con contador archivo por archivo, porcentaje, botón de cierre de seguridad y animación Canvas 60fps de partículas cuánticas.
+- **Fix Excel `/xl/styles.xml` en los 7 tipos de exportación:** corregidos los formatos de moneda (`"U$D "#,##0` y `"$ "#,##0`) y tamaños de fuente enteros en `exports.rs` para abrir sin carteles de reparación en Microsoft Excel.
+- **Optimizador y Compresor real (paridad `v0.6.8`):** archiva fotos descartadas y de propiedades vendidas en `archivo_frio/`, comprime backups antiguos, ejecuta `PRAGMA wal_checkpoint(TRUNCATE); VACUUM;` e informa los MB reales ahorrados.
+
 ## [1.1.5a] - 2026-12-03
 ### Corregido y Mejorado
 - **Corrección de compilación Rust (`parser_media.rs`):** resuelto error de tipo (`E0308`) en `existing_hashes.insert(h.to_string())` para compilar limpiamente en Windows 11, macOS Universal y Android.

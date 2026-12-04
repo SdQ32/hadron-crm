@@ -461,7 +461,7 @@
           card.className = `rounded-xl overflow-hidden border cursor-pointer transition-all ${ph.included ? 'border-white/15 hover:border-[#0a84ff]' : 'border-[#ff453a]/40 opacity-55'}`;
           card.innerHTML = `
             <div class="relative aspect-[4/3] bg-black">
-              <img src="/api/photo/${encodeURIComponent(prop.folderName)}/${encodeURIComponent(ph.file)}" class="w-full h-full object-cover" loading="lazy" />
+              <img src="/api/photo/${encodeURIComponent(prop.folderName)}/${encodeURIComponent(ph.file || ph.name || '')}" class="w-full h-full object-cover" loading="lazy" />
               <span class="absolute top-1.5 right-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${ph.included ? 'bg-[#30d158] text-black' : 'bg-[#ff453a] text-white'}">${ph.included ? 'OK' : 'Desc.'}</span>
             </div>
             <div class="p-2 bg-[#2c2c2e] text-[10px] text-[#d1d1d6] truncate font-mono-code">${ph.width || '?'}×${ph.height || '?'} · ${esc(ph.reason || '')}</div>`;

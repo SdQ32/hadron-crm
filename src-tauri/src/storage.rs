@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 
-pub const APP_VERSION: &str = "1.1.5a";
+pub const APP_VERSION: &str = "1.1.6";
 pub const SCHEMA_VERSION: i32 = 2;
 pub const DEFAULT_BASE_URL: &str = "";
 
@@ -340,7 +340,7 @@ impl WorkspaceStorage {
 
     pub fn vacuum(&self) -> Result<(), String> {
         let conn = self.connect()?;
-        conn.execute_batch("VACUUM;").map_err(|e| e.to_string())
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;").map_err(|e| e.to_string())
     }
 
     pub fn log_file(&self) -> PathBuf {

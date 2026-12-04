@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
+use tauri::Emitter;
 use zip::ZipArchive;
 
 fn sanitize_slug(raw: &str, max_len: usize) -> String {
@@ -278,6 +279,7 @@ fn analyze_and_encode_image(
 
     let meta = json!({
         "id": format!("web_{idx}_{}", sanitize_slug(filename, 14)),
+        "file": safe_name,
         "name": safe_name,
         "width": w,
         "height": h,
@@ -1246,6 +1248,7 @@ fn persist_property_photos(
         if fs::write(photos_dir.join(&name), &jpg_bytes).is_ok() {
             let mut m = meta;
             if let Some(mobj) = m.as_object_mut() {
+                mobj.insert("file".into(), json!(name.clone()));
                 mobj.insert("webUrl".into(), json!(format!("/media/{folder}/fotos/{name}")));
             }
             if !h.is_empty() {
@@ -1315,7 +1318,24 @@ pub fn ingest_paths(
     st: &WorkspaceStorage,
     paths: &[PathBuf],
     base_url: &str,
+    app: Option<&tauri::AppHandle>,
 ) -> Result<Value, String> {
+    let emit_prog = |phase: &str, current: usize, total: usize, item: &str, added: usize, merged: usize| {
+        if let Some(a) = app {
+            let _ = a.emit(
+                "hadron://ingest-progress",
+                json!({
+                    "phase": phase,
+                    "current": current,
+                    "total": total,
+                    "item": item,
+                    "added": added,
+                    "merged": merged
+                }),
+            );
+        }
+    };
+    emit_prog("Analizando archivos y carpetas...", 0, 0, "", 0, 0);
     let mut db = st.load_database()?;
     let mut all_files: Vec<PathBuf> = Vec::new();
     for p in paths {
@@ -1348,8 +1368,12 @@ pub fn ingest_paths(
         }
     }
 
-    for p in expanded_files {
+    let total_files = expanded_files.len();
+    for (f_idx, p) in expanded_files.into_iter().enumerate() {
         let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if f_idx == 0 || f_idx % 2 == 0 || f_idx + 1 == total_files {
+            emit_prog("Extrayendo fichas y fotos...", f_idx + 1, total_files, fname, added, merged);
+        }
         let rel = p.to_string_lossy();
         let low = fname.to_lowercase();
 
@@ -1383,6 +1407,7 @@ pub fn ingest_paths(
         let _ = fs::remove_dir_all(td);
     }
 
+    emit_prog("Guardando cartera en SQLite...", total_files, total_files, "", added, merged);
     st.save_database(&db)?;
     append_structured_log(
         &st.log_file(),
@@ -1406,6 +1431,7 @@ pub fn ingest_named_buffers(
     st: &WorkspaceStorage,
     items: Vec<(String, Vec<u8>)>,
     base_url: &str,
+    app: Option<&tauri::AppHandle>,
 ) -> Result<Value, String> {
     let tmp = std::env::temp_dir().join(format!(
         "hadron_buf_{}",
@@ -1427,7 +1453,7 @@ pub fn ingest_named_buffers(
         }
         let _ = fs::write(&target, &bytes);
     }
-    let res = ingest_paths(st, &[tmp.clone()], base_url);
+    let res = ingest_paths(st, &[tmp.clone()], base_url, app);
     let _ = fs::remove_dir_all(&tmp);
     res
 }
