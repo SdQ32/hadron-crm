@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "HADRON v1.2.0-nightly.1 — CRM Inmobiliario Local",
+        "title": "HADRON v1.2.0-nightly.2 — CRM Inmobiliario Local",
         "width": 1380,
         "height": 860,
         "minWidth": 960,

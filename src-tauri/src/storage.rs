@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 
-pub const APP_VERSION: &str = "1.2.0-nightly.1";
+pub const APP_VERSION: &str = "1.2.0-nightly.2";
 pub const SCHEMA_VERSION: i32 = 2;
 pub const DEFAULT_BASE_URL: &str = "";
 

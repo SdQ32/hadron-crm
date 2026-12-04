@@ -1,7 +1,9 @@
 /**
  * src-web/js/hadron_options_tabs.js
- * HADRON v1.2.0-nightly.1 — Organiza la ventana de Opciones en 3 pestañas temáticas compactas
- * (Sistema y Preferencias | Apariencia y Temas | Compresión y Respaldos) evitando el scroll de toda la app.
+ * HADRON v1.2.0-nightly.2 — Organiza la ventana de Opciones en 3 pestañas temáticas compactas:
+ *  - Sistema y Preferencias (Carpeta, Guardado, Gemini, Matrícula PDF Compartido, Sonido)
+ *  - Apariencia y Temas (SOLO selector de temas y tipografía empresarial)
+ *  - Compresión y Respaldos (Optimizador y Backups .ZIP)
  */
 (function () {
   'use strict';
@@ -13,14 +15,12 @@
     if (!card) return;
     modal.dataset.hadronTabbed = '1';
 
-    // Mantener la ventana compacta y con scroll interno exclusivo del contenido
-    card.classList.add('max-h-[84dvh]', 'flex', 'flex-col', 'overflow-hidden');
-    card.style.maxHeight = '84dvh';
+    card.classList.add('max-h-[82dvh]', 'flex', 'flex-col', 'overflow-hidden');
+    card.style.maxHeight = '82dvh';
 
     const header = card.firstElementChild;
     const blocks = Array.from(card.children).slice(1);
 
-    // Crear barra de pestañas
     const tabBar = document.createElement('div');
     tabBar.id = 'hadronOptionsTabBar';
     tabBar.className = 'cu-segmented inline-flex flex-wrap gap-1 text-xs font-semibold shrink-0';
@@ -51,29 +51,55 @@
     bodyWrap.appendChild(paneRespaldos);
 
     const classifyNode = (node) => {
-      if (!node || !node.id && !node.textContent) return paneSistema;
-      const id = node.id || '';
-      const txt = (node.textContent || '').toLowerCase();
+      if (!node || node.nodeType !== 1) return paneSistema;
+      // 1. Sistema y Preferencias: Carpeta, Guardado, Gemini, Matrícula PDF, Sonido
       if (
-        id.includes('Theme') || id.includes('Font') ||
-        txt.includes('apariencia') || txt.includes('temas visuales') || txt.includes('tipografía')
+        node.id === 'hadronSoundOptionsBox' ||
+        node.querySelector('#workspacePathLabel') ||
+        node.querySelector('#cfgBaseUrl') ||
+        node.querySelector('#cfgApiKey') ||
+        node.querySelector('#cfgBrokerAgency')
       ) {
-        return paneApariencia;
+        return paneSistema;
       }
+      // 2. Compresión y Respaldos
       if (
-        txt.includes('compresión') || txt.includes('respaldos manuales') ||
-        node.querySelector('#btnOptimizeStorage') || node.querySelector('#btnOptBackupExport')
+        node.querySelector('#btnOptimizeStorage') ||
+        node.querySelector('#btnOptBackupExport')
       ) {
         return paneRespaldos;
+      }
+      // 3. Apariencia y Temas (SOLO temas y tipografía)
+      const id = (node.id || '').toLowerCase();
+      const txt = (node.textContent || '').toLowerCase();
+      if (
+        id.includes('theme') || id.includes('font') ||
+        node.querySelector('#hadronThemeSelect') ||
+        node.querySelector('#hadronFontSelect') ||
+        txt.includes('temas visuales') || txt.includes('tipografía')
+      ) {
+        return paneApariencia;
       }
       return paneSistema;
     };
 
-    blocks.forEach((b) => {
-      classifyNode(b).appendChild(b);
-    });
+    blocks.forEach((b) => classifyNode(b).appendChild(b));
 
-    // Reubicar dinámicamente paneles inyectados después (ej. temas, tipografía, sonido)
+    // Reubicar paneles inyectados dinámicamente (temas, tipografía, sonido)
+    const sweepAppearanceNodes = () => {
+      ['hadronThemeSettingsBlock', 'hadronFontSettingsBlock', 'themeSettingsCard', 'fontSettingsCard'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el && el.parentElement !== paneApariencia) paneApariencia.appendChild(el);
+      });
+      // Si hadron_themes.js inyectó controles dentro de paneSistema, mover solo esos bloques a paneApariencia
+      paneSistema.querySelectorAll('#hadronThemeSelect, #hadronFontSelect').forEach((sel) => {
+        const wrap = sel.closest('.cu-elevated, [id*="Theme"], [id*="Font"]');
+        if (wrap && !wrap.querySelector('#cfgApiKey') && !wrap.querySelector('#cfgBaseUrl')) {
+          paneApariencia.appendChild(wrap);
+        }
+      });
+    };
+
     const obs = new MutationObserver((muts) => {
       for (const m of muts) {
         m.addedNodes.forEach((node) => {
@@ -82,8 +108,10 @@
           classifyNode(node).appendChild(node);
         });
       }
+      sweepAppearanceNodes();
     });
     obs.observe(card, { childList: true });
+    setTimeout(sweepAppearanceNodes, 250);
 
     header.insertAdjacentElement('afterend', tabBar);
     tabBar.insertAdjacentElement('afterend', bodyWrap);

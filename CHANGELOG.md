@@ -1,5 +1,12 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.2.0-nightly.2] - 2026-12-03
+### Corregido y Mejorado (Sprint Q — CRM, Agenda Semanal 50/50, Calendario e Íconos)
+- **Opciones en pestañas corregidas (`hadron_options_tabs.js`):** *Preferencias e integración Gemini* y *Matrícula en PDF Compartido* permanecen estrictamente en **Sistema y Preferencias**; **Apariencia y Temas** muestra exclusivamente el selector de temas y la tipografía empresarial.
+- **Agenda Semanal inline 50/50 de ancho fijo:** retirada de la ventana flotante y reestructurada con título superior, 50% izquierdo (Mes, Año, detalle de semana de ancho fijo y selector de semanas) y 50% derecho (tira de días, botonera sectorizada y campos de etiquetado/notas mostrando **dirección/nombre de propiedades** en vez de códigos).
+- **Modales flotantes CRM reestructurados:** distribución limpia en 2 columnas con etiquetas claras en *Nuevo Cliente*, *Seguimiento de Consultas y Matching* (título actualizado y botón arriba a la derecha) y *Vendido Acumulado* (bloque compacto de Dólar Oficial Promedio).
+- **Calendario ampliado + Íconos:** bloques de Calendario y Cronología unidos con mayor espacio visual (`9/3`), más íconos en las 5 pestañas del CRM y en las características de las propiedades.
+
 ## [1.2.0-nightly.1] - 2026-12-03
 ### Nuevo y Corregido (Sprint P — Nightly Windows + Linux Stable + Android + Modos Claros + Opciones)
 - **Alerta CodeQL #1 cerrada:** agregado bloque explícito `permissions: { contents: read }` en `.github/workflows/check-rust.yml` con soporte para rama `nightly`.
