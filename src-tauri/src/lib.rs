@@ -28,6 +28,7 @@ pub fn run() {
             commands::cmd_log_client,
             commands::cmd_export_logs,
             commands::cmd_notifications_due,
+            commands::cmd_send_native_notification,
             commands::cmd_backup_export,
             commands::cmd_backup_restore,
             commands::cmd_backup_restore_bytes,

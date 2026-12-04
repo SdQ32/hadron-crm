@@ -68,7 +68,7 @@ fn fmt_banner() -> Format {
 fn fmt_subtitle() -> Format {
     Format::new()
         .set_font_name("Segoe UI")
-        .set_font_size(9.5)
+        .set_font_size(10)
         .set_italic()
         .set_font_color(Color::RGB(TEXT_MUTED))
         .set_background_color(Color::RGB(SLATE_LIGHT))
@@ -105,7 +105,7 @@ fn fmt_header() -> Format {
 fn fmt_cell(zebra: bool) -> Format {
     let f = Format::new()
         .set_font_name("Segoe UI")
-        .set_font_size(9.5)
+        .set_font_size(10)
         .set_font_color(Color::RGB(TEXT_BODY))
         .set_border(FormatBorder::Thin)
         .set_border_color(Color::RGB(BORDER_COLOR))
@@ -279,7 +279,7 @@ fn build_executive_wb(db: &Value) -> Result<Workbook, String> {
             ("TOTAL PROPIEDADES", total_props, "#,##0"),
             ("ACTIVAS EN MERCADO", active_count, "#,##0"),
             ("PUBLICADAS", published_count, "#,##0"),
-            ("CARTERA TOTAL USD", total_usd, "U$D #,##0"),
+            ("CARTERA TOTAL USD", total_usd, "\"U$D \"#,##0"),
             ("CONSULTAS REGISTRADAS", inqs.len() as f64, "#,##0"),
             ("FOTOS INCLUIDAS", total_photos, "#,##0"),
         ];
@@ -411,8 +411,8 @@ fn build_executive_wb(db: &Value) -> Result<Workbook, String> {
             let _ = ws.write_string_with_format(r, 4, str_field(p, "propertyType"), &fmt_cell(z));
             let _ = ws.write_string_with_format(r, 5, str_field(p, "operationType"), &fmt_cell(z));
             let _ = ws.write_string_with_format(r, 6, str_field(p, "price"), &fmt_cell(z));
-            let _ = ws.write_number_with_format(r, 7, num_field(p, "priceUsd"), &fmt_num_cell(z, "U$D #,##0"));
-            let _ = ws.write_number_with_format(r, 8, num_field(p, "priceArs"), &fmt_num_cell(z, "$ #,##0"));
+            let _ = ws.write_number_with_format(r, 7, num_field(p, "priceUsd"), &fmt_num_cell(z, "\"U$D \"#,##0"));
+            let _ = ws.write_number_with_format(r, 8, num_field(p, "priceArs"), &fmt_num_cell(z, "\"$ \"#,##0"));
             let _ = ws.write_string_with_format(r, 9, exp_txt, &fmt_cell(z));
             let _ = ws.write_string_with_format(r, 10, str_field(p, "surfaces"), &fmt_cell(z));
             let _ = ws.write_string_with_format(r, 11, str_field(p, "features"), &fmt_cell(z));
@@ -849,10 +849,10 @@ fn build_sold_wb(db: &Value) -> Result<Workbook, String> {
             let _ = ws.write_string_with_format(r, 3, str_field(s, "location"), &fmt_cell(z));
             let _ = ws.write_string_with_format(r, 4, ptype, &fmt_cell(z));
             let _ = ws.write_string_with_format(r, 5, str_field(s, "operationType"), &fmt_cell(z));
-            let _ = ws.write_number_with_format(r, 6, num_field(s, "publishedPrice"), &fmt_num_cell(z, "U$D #,##0"));
-            let _ = ws.write_number_with_format(r, 7, num_field(s, "closingPrice"), &fmt_num_cell(z, "U$D #,##0"));
-            let _ = ws.write_number_with_format(r, 8, num_field(s, "commissionUsd"), &fmt_num_cell(z, "U$D #,##0"));
-            let _ = ws.write_number_with_format(r, 9, num_field(s, "commissionArs"), &fmt_num_cell(z, "$ #,##0"));
+            let _ = ws.write_number_with_format(r, 6, num_field(s, "publishedPrice"), &fmt_num_cell(z, "\"U$D \"#,##0"));
+            let _ = ws.write_number_with_format(r, 7, num_field(s, "closingPrice"), &fmt_num_cell(z, "\"U$D \"#,##0"));
+            let _ = ws.write_number_with_format(r, 8, num_field(s, "commissionUsd"), &fmt_num_cell(z, "\"U$D \"#,##0"));
+            let _ = ws.write_number_with_format(r, 9, num_field(s, "commissionArs"), &fmt_num_cell(z, "\"$ \"#,##0"));
             let _ = ws.write_number_with_format(r, 10, num_field(s, "dom"), &fmt_num_cell(z, "#,##0"));
             let _ = ws.write_string_with_format(r, 11, str_field(s, "notes"), &fmt_cell(z));
         }

@@ -127,3 +127,60 @@ html[data-theme-mode="light"] #optimizeResultBox {
 html[data-theme-mode="light"] .divide-white\/5 > :not([hidden]) ~ :not([hidden]) {
   border-color: rgba(60, 60, 67, 0.12) !important;
 }
+
+/* Fix v1.2.0-nightly.1: eliminar fondos negros residuales en Cartera Local, Título de Ficha y textos blancos en Tareas */
+html[data-theme-mode="light"] .bg-\[\#242426\],
+html[data-theme-mode="light"] .bg-\[\#18181a\],
+html[data-theme-mode="light"] .bg-\[\#1a1a1c\],
+html[data-theme-mode="light"] .bg-\[\#202022\],
+html[data-theme-mode="light"] .bg-\[\#1c1c1e\]\/95,
+html[data-theme-mode="light"] #inspectorContent > div:first-child,
+html[data-theme-mode="light"] #workspaceSplit aside.cu-card,
+html[data-theme-mode="light"] #propertyList {
+  background-color: #ffffff !important;
+  color: #1c1c1e !important;
+}
+html[data-theme-mode="light"] #inspectorContent > div:first-child {
+  background-color: #f2f2f7 !important;
+  border-bottom-color: rgba(60, 60, 67, 0.16) !important;
+}
+html[data-theme-mode="light"] #propertyList button {
+  color: #1c1c1e !important;
+}
+html[data-theme-mode="light"] #propertyList button:hover {
+  background-color: #ececf2 !important;
+}
+html[data-theme-mode="light"] #railTasksList,
+html[data-theme-mode="light"] #railTasksList > div,
+html[data-theme-mode="light"] #railGoalsBody,
+html[data-theme-mode="light"] #goalsNotifOverlay .cu-notif-pulse {
+  color: #1c1c1e !important;
+}
+html[data-theme-mode="light"] #railTasksList .text-white,
+html[data-theme-mode="light"] #railTasksList .text-\[\#e5e5ea\],
+html[data-theme-mode="light"] #railTasksList .text-\[\#f5f5f7\],
+html[data-theme-mode="light"] #railGoalsBody .text-white,
+html[data-theme-mode="light"] #calendarGridBody .text-white,
+html[data-theme-mode="light"] #calendarChronoList .text-white,
+html[data-theme-mode="light"] #optionsModal .text-white {
+  color: #1c1c1e !important;
+}
+html[data-theme-mode="light"] #railTasksList [style*="color:#ffffff"],
+html[data-theme-mode="light"] #railTasksList [style*="color: #ffffff"],
+html[data-theme-mode="light"] #railTasksList [style*="color:#fff"] {
+  color: #1c1c1e !important;
+}
+html[data-theme-mode="light"] .hadron-crm-modal-card {
+  background: #ffffff !important;
+  color: #1c1c1e !important;
+}
+html[data-theme-mode="light"] .hadron-sector-btn {
+  background: #f2f2f7 !important;
+  color: #1c1c1e !important;
+  border-color: rgba(60, 60, 67, 0.16) !important;
+}
+html[data-theme-mode="light"] .hadron-sector-btn.active-c,
+html[data-theme-mode="light"] .hadron-sector-btn.active-s,
+html[data-theme-mode="light"] .hadron-sector-btn.active-m {
+  color: #ffffff !important;
+}

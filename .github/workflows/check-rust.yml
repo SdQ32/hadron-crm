@@ -2,10 +2,13 @@ name: Verificación rápida Rust (cargo check)
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "nightly"]
     paths:
       - "src-tauri/**"
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   cargo-check:
