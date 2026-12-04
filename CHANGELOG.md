@@ -1,5 +1,13 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.2.0-nightly.4] - 2026-12-04
+### Corregido y Pulido (QA Pre-Stable v1.2.0)
+- **Opciones → Apariencia y Temas:** movido `#hadronThemeConfigBox` (temas y tipografía empresarial) fuera de *Preferencias e integración Gemini* hacia la pestaña exclusiva **Apariencia y Temas**.
+- **Carga en segundo plano real:** al tocar **"Enviar a segundo plano"** en la pantalla de carga, el modal se oculta definitivamente y el progreso en vivo continúa visible en una mini-tarjeta en la zona de notificaciones (`#toastBox`) con botón *Ver*.
+- **Mapa SIG en Ficha de Publicación + Switches en Datos:** movido el mapa interactivo (Leaflet/OSM con pin arrastrable y guardado de coordenadas) a la pestaña **Ficha de Publicación**, manteniendo **Apto Crédito** y **Acepta Permuta** en **Datos, Servicios y Papeles**.
+- **Filtro anti-propiedades fantasma (ZonaProp/Closure):** bloqueados archivos auxiliares con *"Copyright The Closure Library Authors"* y códigos falsos como `DURATION-50`.
+- **Control humano de fotos descartadas:** las imágenes descartadas (QR/logos/baja resolución, excluyendo tiles de mapas) ahora se guardan con `included: false` para poder revisarlas y reactivarlas desde *"Mostrar descartadas"*, y luego comprimirlas con **Optimizar y Comprimir Base de Datos**.
+
 ## [1.2.0-nightly.3] - 2026-12-03
 ### Nuevo y Mejorado (Sprint R — Multi-Portal, Fotos de PDF, Campos Nuevos y SIG Mapa)
 - **Extractor Multi-Portal en Rust (`parser_media.rs`):** soporte para fichas HTML de **Propia (`propia.com.ar`)**, **Adinco (`propiedades.adinco.net`)**, **Argenprop (`argenprop.com`)**, **ZonaProp (`zonaprop.com.ar`)**, **Mercado Libre (`mercadolibre.com.ar`)** y la ficha clásica, relevando portal de origen, *Título de venta*, `Apto Crédito`, `Acepta Permuta` y coordenadas exactas (`latitude`/`longitude`).

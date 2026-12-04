@@ -733,12 +733,22 @@ pub fn parse_property_text(
 
     let code_re = Regex::new(r"(?i)\b([A-ZÁÉÍÓÚÑ]{2,20}-\d{2,8})\b").unwrap();
     let mut code = String::new();
+    let bad_code_re = Regex::new(
+        r"(?i)^(DURATION|UTF|ISO|SHA|MD|CSS|JS|HTTP|HTTPS|FONT|ICON|BORDER|MARGIN|PADDING|WIDTH|HEIGHT|COLOR|SIZE|MAX|MIN|GRID|FLEX|COL|ROW|GAP|ZINDEX|OPACITY|SCALE|ROTATE|TRANSITION|ANIMATION|LINEAR|RADIAL|RGBA|HSL|ERROR|STATUS|CODE|VERSION|BUILD|CHROME|SAFARI|MOZILLA|WEBKIT|ARIA|DATA|TEST)-\d+$",
+    )
+    .unwrap();
     for src in [explicit_url, full.as_str(), stem.as_str()] {
-        if let Some(cap) = code_re.captures(src) {
+        for cap in code_re.captures_iter(src) {
             if let Some(m) = cap.get(1) {
-                code = m.as_str().to_uppercase();
-                break;
+                let cand = m.as_str().to_uppercase();
+                if !bad_code_re.is_match(&cand) {
+                    code = cand;
+                    break;
+                }
             }
+        }
+        if !code.is_empty() {
+            break;
         }
     }
     if code.is_empty() {
@@ -1420,8 +1430,12 @@ fn persist_property_photos(
     }
 
     for (meta, jpg_bytes) in photos {
-        let included = meta.get("included").and_then(|v| v.as_bool()).unwrap_or(false);
-        if !included {
+        let reason_l = meta
+            .get("reason")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if reason_l.contains("mapa web") || reason_l.contains("tile") {
             continue;
         }
         let h = meta.get("hash").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -1567,6 +1581,13 @@ pub fn ingest_paths(
 
         if is_primary_property_html(&rel, fname) {
             if let Ok(bytes) = fs::read(&p) {
+                let raw_check = String::from_utf8_lossy(&bytes);
+                let low_check = raw_check.to_lowercase();
+                if low_check.contains("copyright the closure library authors")
+                    || (low_check.len() < 800 && (low_check.contains("recaptcha") || low_check.contains("googletagmanager")))
+                {
+                    continue;
+                }
                 let imgs = collect_sibling_images_for_html(&p);
                 let (prop, photos) = extract_html_property(&bytes, fname, &imgs, base_url);
                 let (is_new, pid) = upsert_property_in_db(st, &mut db, prop, photos);

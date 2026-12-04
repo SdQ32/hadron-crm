@@ -112,7 +112,8 @@
       });
     }
 
-    if (tabData && !document.getElementById('hadronSigMapBox')) {
+    const tabPub = document.getElementById('tabMarketplace');
+    if (tabPub && !document.getElementById('hadronSigMapBox')) {
       const mapBox = document.createElement('div');
       mapBox.id = 'hadronSigMapBox';
       mapBox.className = 'cu-elevated p-3.5 rounded-xl space-y-2.5 border border-white/10';
@@ -142,7 +143,7 @@
         </div>
         <div id="hadronLeafletMap" style="height:260px;width:100%;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:#141416;z-index:1;"></div>
       `;
-      tabData.appendChild(mapBox);
+      tabPub.appendChild(mapBox);
 
       const latInp = document.getElementById('fLat');
       const lngInp = document.getElementById('fLng');

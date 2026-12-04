@@ -87,13 +87,12 @@
 
     // Reubicar paneles inyectados dinámicamente (temas, tipografía, sonido)
     const sweepAppearanceNodes = () => {
-      ['hadronThemeSettingsBlock', 'hadronFontSettingsBlock', 'themeSettingsCard', 'fontSettingsCard'].forEach((id) => {
+      ['hadronThemeConfigBox', 'hadronThemeSettingsBlock', 'hadronFontSettingsBlock'].forEach((id) => {
         const el = document.getElementById(id);
         if (el && el.parentElement !== paneApariencia) paneApariencia.appendChild(el);
       });
-      // Si hadron_themes.js inyectó controles dentro de paneSistema, mover solo esos bloques a paneApariencia
-      paneSistema.querySelectorAll('#hadronThemeSelect, #hadronFontSelect').forEach((sel) => {
-        const wrap = sel.closest('.cu-elevated, [id*="Theme"], [id*="Font"]');
+      paneSistema.querySelectorAll('#cfgThemeSelect, #cfgFontSelect').forEach((sel) => {
+        const wrap = sel.closest('#hadronThemeConfigBox, .cu-elevated');
         if (wrap && !wrap.querySelector('#cfgApiKey') && !wrap.querySelector('#cfgBaseUrl')) {
           paneApariencia.appendChild(wrap);
         }
@@ -111,7 +110,9 @@
       sweepAppearanceNodes();
     });
     obs.observe(card, { childList: true });
-    setTimeout(sweepAppearanceNodes, 250);
+    setTimeout(sweepAppearanceNodes, 150);
+    setTimeout(sweepAppearanceNodes, 600);
+    document.getElementById('btnOpenOptions')?.addEventListener('click', () => setTimeout(sweepAppearanceNodes, 40));
 
     header.insertAdjacentElement('afterend', tabBar);
     tabBar.insertAdjacentElement('afterend', bodyWrap);
