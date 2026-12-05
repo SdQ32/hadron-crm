@@ -625,7 +625,31 @@
         sdBody.querySelectorAll('[data-jump-prop]').forEach(b => b.addEventListener('click', () => window.HadronV5 && window.HadronV5.jumpToPropertyByCode(b.dataset.jumpProp)));
         document.getElementById('kpiSoldUsd').textContent = 'U$D ' + Math.round(totUsd).toLocaleString('es-AR');
         document.getElementById('kpiSoldArs').textContent = '$ ' + Math.round(totArs).toLocaleString('es-AR');
-        sdBody.querySelectorAll('[data-del-sd]').forEach(b => b.addEventListener('click', () => { state.sold_records = state.sold_records.filter(x => x.id !== b.dataset.delSd); markDirty(); renderCrm(); }));
+        sdBody.querySelectorAll('[data-del-sd]').forEach(b => b.addEventListener('click', () => {
+          const removed = state.sold_records.find(x => x.id === b.dataset.delSd);
+          state.sold_records = state.sold_records.filter(x => x.id !== b.dataset.delSd);
+          let revertedCode = '';
+          if (removed) {
+            const rCode = String(removed.code || '').trim().toUpperCase();
+            const stillSold = rCode && state.sold_records.some(x => String(x.code || '').trim().toUpperCase() === rCode);
+            if (!stillSold) {
+              const lp = state.properties.find(p =>
+                (rCode && String(p.code || '').trim().toUpperCase() === rCode) ||
+                (removed.address && String(p.address || '').trim().toLowerCase() === String(removed.address || '').trim().toLowerCase())
+              );
+              if (lp) {
+                lp.tracking = lp.tracking || {};
+                lp.tracking.marketStatus = 'Pendiente';
+                lp.mpStatus = 'Pendiente';
+                revertedCode = lp.code || lp.address || '';
+              }
+            }
+          }
+          markDirty();
+          renderAll();
+          if (window.HadronV5) window.HadronV5.renderRightRail();
+          toast(revertedCode ? `Venta eliminada y ${revertedCode} volvió a estado Pendiente.` : 'Venta eliminada.', 'info');
+        }));
 
         // 5. Speech & Mensajería
         const spSel = document.getElementById('speechPropSelect');

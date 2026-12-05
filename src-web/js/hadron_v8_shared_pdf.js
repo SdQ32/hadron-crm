@@ -131,7 +131,22 @@
     const typePill = opType ? `${propType} · ${opType}` : propType;
 
     const specs = extractSpecs(prop);
-    const desc = sanitizeCommercialText(prop.description || prop.postText || '');
+    // Priorizar descripción comercial depurada con Gemini (postText) cuando exista
+    const rawPreferredDesc = String(prop.postText || '').trim() || String(prop.description || '').trim();
+    const desc = sanitizeCommercialText(rawPreferredDesc);
+    const hasMap = Boolean(opts && opts.staticMapDataUrl);
+    const maxP1Chars = hasMap ? 480 : 880;
+    let descPage1 = desc;
+    let descOverflow = '';
+    if (desc.length > maxP1Chars) {
+      let cut = desc.lastIndexOf('\n', maxP1Chars);
+      if (cut < maxP1Chars * 0.55) cut = desc.lastIndexOf('. ', maxP1Chars);
+      if (cut < maxP1Chars * 0.55) cut = desc.lastIndexOf(' ', maxP1Chars);
+      if (cut < 120) cut = maxP1Chars;
+      descPage1 = desc.slice(0, cut + 1).trim();
+      descOverflow = desc.slice(cut + 1).trim();
+    }
+    const descFontPx = descPage1.length > 620 ? '9.6px' : (descPage1.length > 420 ? '10.2px' : '10.8px');
     const photos = getCleanPhotos(prop);
     const folder = prop.folderName || '';
     const photoUrl = (ph) => folder
@@ -191,10 +206,10 @@
             </div>`).join('')}
         </div>
 
-        ${desc ? `
-          ${(opts && opts.staticMapDataUrl) ? `<div class="section-title">Ubicación en Mapa</div><div style="margin:8px 0 14px 0;text-align:center;"><img src="${opts.staticMapDataUrl}" alt="Mapa de ubicación" style="width:100%;max-height:240px;object-fit:cover;border-radius:10px;border:1px solid #d1d1d6;" /></div>` : ''}
+        ${hasMap ? `<div class="section-title">Ubicación en Mapa</div><div class="map-wrap"><img src="${opts.staticMapDataUrl}" alt="Mapa de ubicación" class="map-img" /></div>` : ''}
+        ${descPage1 ? `
           <div class="section-title">Descripción de la Propiedad</div>
-          <div class="desc-box">${escHtml(desc).replace(/\n/g, '<br/>')}</div>` : ''}
+          <div class="desc-box" style="font-size:${descFontPx};">${escHtml(descPage1).replace(/\n/g, '<br/>')}${descOverflow ? '<div class="desc-cont-note">Continúa en la página siguiente →</div>' : ''}</div>` : ''}
 
         ${footerHtml(1)}
       </section>`;
@@ -212,6 +227,9 @@
             <div class="p2-price">${escHtml(priceTxt)}</div>
           </header>
 
+          ${(idx === 0 && descOverflow) ? `
+            <div class="section-title" style="margin-top:0;">Descripción (continuación)</div>
+            <div class="desc-box-cont">${escHtml(descOverflow).replace(/\n/g, '<br/>')}</div>` : ''}
           <div class="compact-strip">
             ${compactSpecs.map(s => `
               <div class="compact-pill">
@@ -237,7 +255,7 @@
   <meta charset="utf-8" />
   <title>Ficha Compartida — ${escHtml(address)}</title>
   <style>
-    @page { size: A4 portrait; margin: 12mm; }
+    @page { size: A4 portrait; margin: 10mm; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -258,12 +276,14 @@
     }
     .toolbar button:hover { background: #0071e3; }
     .pdf-page {
-      width: 210mm; min-height: 273mm;
-      margin: 14px auto; padding: 12mm 13mm 11mm 13mm;
+      width: 210mm; height: 297mm; max-height: 297mm;
+      overflow: hidden;
+      margin: 14px auto; padding: 10mm 12mm 10mm 12mm;
       background: #ffffff;
       box-shadow: 0 8px 28px rgba(0,0,0,0.14);
       display: flex; flex-direction: column;
       page-break-after: always;
+      break-after: page;
     }
     .pdf-page:last-child { page-break-after: auto; }
     .p1-header {
@@ -284,9 +304,14 @@
     .price-label { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: #aeaeb2; }
     .price-value { font-size: 17px; font-weight: 800; color: #30d158; margin-top: 1px; white-space: nowrap; }
     .hero-wrap {
-      width: 100%; height: 92mm; border-radius: 10px; overflow: hidden;
-      background: #f2f2f7; border: 1px solid #e5e5ea; margin-bottom: 12px;
+      width: 100%; height: ${hasMap ? '64mm' : '80mm'}; flex-shrink: 0; border-radius: 10px; overflow: hidden;
+      background: #f2f2f7; border: 1px solid #e5e5ea; margin-bottom: 9px;
     }
+    .map-wrap {
+      width: 100%; height: 34mm; flex-shrink: 0; border-radius: 9px; overflow: hidden;
+      border: 1px solid #d1d1d6; margin-bottom: 8px;
+    }
+    .map-img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .hero-img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .hero-empty {
       width: 100%; height: 55mm; border-radius: 10px; background: #f2f2f7;
@@ -306,9 +331,17 @@
     .spec-label { font-size: 9px; font-weight: 600; text-transform: uppercase; color: #8e8e93; }
     .spec-value { font-size: 11px; font-weight: 600; color: #1c1c1e; margin-top: 2px; line-height: 1.25; }
     .desc-box {
-      font-size: 11px; line-height: 1.5; color: #2c2c2e;
+      font-size: 10.5px; line-height: 1.42; color: #2c2c2e;
       background: #fafafa; border: 1px solid #ececef; border-radius: 8px;
-      padding: 9px 11px; flex: 1;
+      padding: 8px 10px; flex: 1; min-height: 0; overflow: hidden;
+    }
+    .desc-cont-note {
+      margin-top: 5px; font-size: 9px; font-weight: 700; color: #0a84ff; text-align: right;
+    }
+    .desc-box-cont {
+      font-size: 10px; line-height: 1.4; color: #2c2c2e;
+      background: #fafafa; border: 1px solid #ececef; border-radius: 8px;
+      padding: 7px 10px; margin-bottom: 8px;
     }
     .p2-header {
       display: flex; justify-content: space-between; align-items: center; gap: 12px;

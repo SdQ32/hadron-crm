@@ -163,7 +163,7 @@
     }
     #hadronHelpTooltip {
       position: fixed;
-      z-index: 9999;
+      z-index: 10300 !important;
       max-width: 320px;
       padding: 8px 11px;
       border-radius: 10px;

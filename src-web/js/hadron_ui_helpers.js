@@ -48,6 +48,17 @@
         const btn = e.target && e.target.closest && e.target.closest('.cu-help-btn');
         if (btn && btn === activeBtn) hideTip();
       });
+      document.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest && e.target.closest('.cu-help-btn');
+        if (btn) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (activeBtn === btn && tip.classList.contains('visible')) hideTip();
+          else showTip(btn);
+        } else if (activeBtn) {
+          hideTip();
+        }
+      });
       window.addEventListener('scroll', hideTip, true);
     })();
 

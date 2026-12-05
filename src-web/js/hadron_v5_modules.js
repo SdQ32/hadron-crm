@@ -950,11 +950,70 @@
       const elR = document.getElementById('kpiAvgSaleRatio'); if (elR) elR.textContent = `${avgRatio}%`;
       const elD = document.getElementById('kpiAvgDom'); if (elD) elD.textContent = `${avgDom} días`;
 
+      const ratioColors = rows.map((_, i) => {
+        const rv = ratios[i] || 0;
+        if (rv >= 100) return '#30d158';
+        if (rv >= 90) return '#bf5af2';
+        return '#ff9f0a';
+      });
       if (this.charts.ratio) this.charts.ratio.destroy();
-      this.charts.ratio = new window.Chart(document.getElementById('chartSalesRatio'), {
+      const ratioCanvas = document.getElementById('chartSalesRatio');
+      if (ratioCanvas && ratioCanvas.parentElement) {
+        let cap = ratioCanvas.parentElement.parentElement?.querySelector('.hadron-ratio-caption');
+        if (!cap && ratioCanvas.parentElement.parentElement) {
+          cap = document.createElement('div');
+          cap.className = 'hadron-ratio-caption text-[10px] text-[#98989d] mb-1.5';
+          cap.textContent = 'Fórmula: (Precio Cierre ÷ Precio Publicado) × 100 · 100% = vendido al valor de lista · <100% = descuento negociado.';
+          ratioCanvas.parentElement.parentElement.insertBefore(cap, ratioCanvas.parentElement);
+        }
+      }
+      this.charts.ratio = new window.Chart(ratioCanvas, {
         type: 'bar',
-        data: { labels: rows.length ? rows.map(r => r.code || r.address.slice(0, 12)) : ['Sin datos'], datasets: [{ label: 'Cierre / Publicado (%)', data: rows.length ? ratios : [0], backgroundColor: '#bf5af2', borderRadius: 4 }] },
-        options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: axisColor }, grid: { color: gridColor } }, y: { beginAtZero: true, max: 120, ticks: { color: axisColor, callback: v => v + '%' }, grid: { color: gridColor } } } }
+        data: {
+          labels: rows.length ? rows.map(r => r.code || String(r.address || '').slice(0, 14)) : ['Sin datos'],
+          datasets: [{
+            label: 'Cierre / Publicado (%)',
+            data: rows.length ? ratios : [0],
+            backgroundColor: rows.length ? ratioColors : ['#bf5af2'],
+            borderRadius: 4
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                title: (items) => {
+                  const idx = items?.[0]?.dataIndex ?? 0;
+                  const row = rows[idx];
+                  if (!row) return 'Sin operaciones';
+                  return `${row.code ? row.code + ' · ' : ''}${row.address || 'Operación'}`;
+                },
+                label: (ctx) => {
+                  const row = rows[ctx.dataIndex];
+                  if (!row) return 'Sin datos';
+                  const pub = Number(row.listedAmount) || Number(row.finalAmount) || 0;
+                  const fin = Number(row.finalAmount) || 0;
+                  const pct = ratios[ctx.dataIndex] || 0;
+                  const diff = pub > 0 ? (((fin - pub) / pub) * 100).toFixed(1) : '0.0';
+                  const sign = Number(diff) > 0 ? '+' : '';
+                  return [
+                    `Ratio cierre/lista: ${pct}% (brecha ${sign}${diff}%)`,
+                    `Publicado: U$D ${Math.round(pub).toLocaleString('es-AR')}`,
+                    `Cierre real: U$D ${Math.round(fin).toLocaleString('es-AR')}`
+                  ];
+                }
+              }
+            }
+          },
+          scales: {
+            x: { ticks: { color: axisColor }, grid: { color: gridColor } },
+            y: { beginAtZero: true, max: 120, ticks: { color: axisColor, callback: v => v + '%' }, grid: { color: gridColor } }
+          }
+        }
       });
     }
   };

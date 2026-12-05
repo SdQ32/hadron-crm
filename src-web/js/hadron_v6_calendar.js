@@ -410,9 +410,34 @@
           const r = await fetch('/api/storage/optimize', { method: 'POST' });
           const d = await r.json();
           if (!r.ok) throw new Error(d.detail || 'Error al optimizar');
+          if (Array.isArray(d.properties) && this.app.state) {
+            this.app.state.properties = d.properties;
+            if (typeof this.app.renderAll === 'function') this.app.renderAll();
+          }
           const msg = `Optimizado: ${d.before_mb} MB → ${d.after_mb} MB (Ahorrados ${d.saved_mb} MB · ${d.discarded_archived} descartadas · ${d.sold_archived} vendidas · ${d.backups_compressed} backups comprimidos).`;
           if (outEl) outEl.textContent = msg;
           this.app.toast(`Espacio optimizado: -${d.saved_mb} MB.`, 'success');
+        } catch (err) {
+          if (outEl) outEl.textContent = 'Error: ' + err.message;
+          this.app.toast(err.message, 'error');
+        }
+      });
+      document.getElementById('btnRevertOptimization')?.addEventListener('click', async () => {
+        const outEl = document.getElementById('optimizeResultBox');
+        try {
+          if (outEl) { outEl.classList.remove('hidden'); outEl.textContent = 'Restaurando fotos archivadas desde archivo_frio/...'; }
+          const r = await fetch('/api/storage/revert', { method: 'POST' });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.detail || 'Error al revertir optimización');
+          if (Array.isArray(d.properties) && this.app.state) {
+            this.app.state.properties = d.properties;
+            if (typeof this.app.renderAll === 'function') this.app.renderAll();
+          }
+          const msg = d.restored_photos > 0
+            ? `Optimización revertida: ${d.restored_photos} foto(s) recuperadas en ${d.restored_properties} propiedad(es) (${d.archives_processed} archivo(s) frío(s)).`
+            : (d.message || 'No había fotos archivadas en frío pendientes de restaurar.');
+          if (outEl) outEl.textContent = msg;
+          this.app.toast(msg, d.restored_photos > 0 ? 'success' : 'info');
         } catch (err) {
           if (outEl) outEl.textContent = 'Error: ' + err.message;
           this.app.toast(err.message, 'error');

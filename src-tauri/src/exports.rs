@@ -213,6 +213,19 @@ pub fn export_excel_by_kind(
     Ok(out_path)
 }
 
+pub fn export_excel_bytes_by_kind(db: &Value, kind: &str) -> Result<Vec<u8>, String> {
+    let mut wb = match kind {
+        "calendar" => build_calendar_wb(db)?,
+        "clients" => build_clients_wb(db)?,
+        "inquiries" => build_inquiries_wb(db)?,
+        "agenda" => build_agenda_wb(db)?,
+        "sold" => build_sold_wb(db)?,
+        _ => build_executive_wb(db)?,
+    };
+    wb.save_to_buffer()
+        .map_err(|e| format!("Error serializando Excel en memoria: {e}"))
+}
+
 fn build_executive_wb(db: &Value) -> Result<Workbook, String> {
     let mut wb = Workbook::new();
     let props = db

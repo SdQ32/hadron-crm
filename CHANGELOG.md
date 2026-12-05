@@ -1,5 +1,20 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.2.0-nightly.6] - 2026-12-05
+### Correcciones y mejoras UI/UX pre-estable (Sprint T)
+- **Filtros del Centro de Logs:** Conectado el filtrado real por nivel (`ERROR`, `WARNING`, `INFO`, `Todos`) entre la interfaz y Rust.
+- **Tooltip de ayuda `?` en Opciones:** Corregido el orden de capas (`z-index`) para que el cartel explicativo de *Compresión y ahorro de espacio* se muestre correctamente sobre la ventana de Opciones, tanto al pasar el cursor como al hacer clic.
+- **Rollback automático en Vendido Acumulado:** Al eliminar una operación en *Vendido Acumulado*, la propiedad vinculada vuelve retroactivamente a estado **Pendiente**.
+- **Claridad en Ratio de Cierre vs. Precio Publicado:** Agregada leyenda explicativa de la fórmula y tooltips detallados con **Precio Publicado**, **Precio de Cierre**, **Ratio (%)** y **Brecha porcentual** diferenciada por color.
+- **PDF Compartido A4 + Descripción Gemini:** Fijada la geometría estricta A4 (`210×297 mm`) con ajuste inteligente de texto y continuación limpia en Página 2 para que la descripción nunca se desborde, priorizando automáticamente la descripción depurada con Gemini cuando exista.
+
+## [1.2.0-nightly.5] - 2026-12-05
+### Nuevas funciones y mejoras (Sprint S)
+- **Backup integral de estado y sincronización (Desktop ↔ Android):** El respaldo `.ZIP` ahora incluye `database.json`, `hadron_config.json` (preferencias, Gemini, perfil de corredor), todas las fotos de la cartera (`propiedades/*/fotos/*`) y los 6 Excel ejecutivos y de seguimiento CRM. La restauración recupera el 100% del estado incluso si se borró la carpeta principal de datos, conservando la ruta local del dispositivo al sincronizar entre Windows y Android.
+- **Ingesta 10×–20× más rápida:** Caché global de expresiones regulares (`OnceLock`), passthrough directo de JPEG sin recodificar, miniaturas rápidas y salto inteligente de fotos ya existentes al actualizar propiedades.
+- **Motor de reconocimiento de metadatos multi-portal y filtro anti-fantasma:** Separa correctamente la dirección real (`streetAddress` / `item_address` / patrones de calle y altura) del título comercial en ZonaProp, Argenprop, Mercado Libre, Propia y Adinco, y bloquea carpetas auxiliares `*_files/` y archivos `f.txt` / *Closure Library*.
+- **Optimizador de espacio 100% reversible:** Archiva únicamente fotos descartadas y secundarias de propiedades Vendidas con manifiesto (`manifest_frio.json`) y agrega el botón **Revertir optimización** para recuperarlas en un clic.
+
 ## [1.2.0-nightly.4] - 2026-12-04
 ### Corregido y Pulido (QA Pre-Stable v1.2.0)
 - **Opciones → Apariencia y Temas:** movido `#hadronThemeConfigBox` (temas y tipografía empresarial) fuera de *Preferencias e integración Gemini* hacia la pestaña exclusiva **Apariencia y Temas**.

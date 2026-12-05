@@ -1370,10 +1370,13 @@
       <div class="cu-elevated p-4 space-y-2.5">
         <div class="flex items-center gap-1.5">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Compresión y ahorro de espacio</div>
-          <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Archiva en frío (.zip) fotos descartadas y propiedades vendidas (conservando portada WebP) y ejecuta SQLite VACUUM.">?</button>
+          <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Archiva en frío (.zip en archivo_frio/) SOLO las fotos descartadas manualmente y las fotos secundarias de propiedades Vendidas (nunca toca fotos activas de propiedades en comercialización) y compacta SQLite. Podés revertirlo en cualquier momento con el botón Revertir optimización.">?</button>
         </div>
         <button id="btnOptimizeStorage" type="button" class="cu-btn-secondary w-full py-2 text-xs font-semibold text-[#30d158] inline-flex items-center justify-center gap-1.5">
           <i data-lucide="minimize-2" class="w-3.5 h-3.5"></i><span>Optimizar y Comprimir Base de Datos</span>
+        </button>
+        <button id="btnRevertOptimization" type="button" class="cu-btn-secondary w-full py-2 text-xs font-semibold text-[#64d2ff] inline-flex items-center justify-center gap-1.5">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i><span>Revertir optimización (recuperar fotos en frío)</span>
         </button>
         <div id="optimizeResultBox" class="hidden text-[11px] font-mono-code text-[#64d2ff] bg-black/40 border border-white/10 rounded-lg p-2"></div>
       </div>

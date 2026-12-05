@@ -33,6 +33,7 @@ pub fn run() {
             commands::cmd_backup_restore,
             commands::cmd_backup_restore_bytes,
             commands::cmd_optimize_storage,
+            commands::cmd_revert_optimization,
             commands::cmd_open_path,
             commands::cmd_open_url,
             commands::cmd_pick_folder,

@@ -2,6 +2,22 @@ use crate::storage::{append_structured_log, WorkspaceStorage};
 use chrono::Local;
 use image::{DynamicImage, GenericImageView, ImageFormat};
 use regex::Regex;
+use std::sync::{OnceLock, RwLock};
+
+fn rx(pattern: &'static str) -> Regex {
+    static CACHE: OnceLock<RwLock<HashMap<&'static str, Regex>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(guard) = cache.read() {
+        if let Some(r) = guard.get(pattern) {
+            return r.clone();
+        }
+    }
+    let compiled = Regex::new(pattern).expect("Invalid static regex pattern");
+    if let Ok(mut guard) = cache.write() {
+        guard.insert(pattern, compiled.clone());
+    }
+    compiled
+}
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -47,9 +63,9 @@ pub fn normalize_code(raw: &str) -> String {
 }
 
 fn strip_file_extension(name: &str) -> String {
-    let re_ext = Regex::new(r"(?i)(\.html?|\.pdf|\.mhtml?)$").unwrap();
-    let re_files = Regex::new(r"(?i)(_files|_archivos)$").unwrap();
-    let re_dup = Regex::new(r"\s*\(\d+\)$").unwrap();
+    let re_ext = rx(r"(?i)(\.html?|\.pdf|\.mhtml?)$");
+    let re_files = rx(r"(?i)(_files|_archivos)$");
+    let re_dup = rx(r"\s*\(\d+\)$");
     let s = re_ext.replace(name.trim(), "");
     let s = re_files.replace(&s, "");
     let s = re_dup.replace(&s, "");
@@ -65,10 +81,7 @@ pub fn is_primary_property_html(rel_path: &str, filename: &str) -> bool {
     if norm_rel.contains("_files/") || norm_rel.contains("_archivos/") {
         return false;
     }
-    let aux_re = Regex::new(
-        r"(?i)^(anchor|bframe|saved_resource|recaptcha|blank|empty|iframe|embed|widget|pixel|tracker|analytics|gtm|xetbx)(\(\d+\))?(\.html?)?$",
-    )
-    .unwrap();
+    let aux_re = rx(r"(?i)^(anchor|bframe|saved_resource|recaptcha|blank|empty|iframe|embed|widget|pixel|tracker|analytics|gtm|xetbx)(\(\d+\))?(\.html?)?$");
     let stem = strip_file_extension(filename);
     if aux_re.is_match(filename) || aux_re.is_match(&stem) {
         return false;
@@ -80,21 +93,12 @@ fn is_potential_image_file(filename: &str) -> bool {
     if filename.trim().is_empty() {
         return false;
     }
-    let non_img = Regex::new(
-        r"(?i)\.(js|mjs|css|html?|xml|json|txt|woff2?|ttf|eot|otf|svg|ico|map|mp4|webm|mov|avi|pdf|zip|7z|rar|tar|gz)$",
-    )
-    .unwrap();
+    let non_img = rx(r"(?i)\.(js|mjs|css|html?|xml|json|txt|woff2?|ttf|eot|otf|svg|ico|map|mp4|webm|mov|avi|pdf|zip|7z|rar|tar|gz)$");
     if non_img.is_match(filename) {
         return false;
     }
-    let excl = Regex::new(
-        r"(?i)(logo|icon|icono|favicon|qr|avatar|sprite|badge|watermark|marca|whatsapp|facebook|instagram|twitter|linkedin|youtube|youtu\.be|vimeo|tiktok|play[-_]?btn|video|maps\.googleapis|google\.com/maps|openstreetmap|mapbox|cartocdn|staticmap|khms|maptile|leaflet|marker|pin[-_]?map|loading|spinner|placeholder|blank)",
-    )
-    .unwrap();
-    let tile = Regex::new(
-        r"(?i)^(vt|tile|khms|staticmap|maptile|roadmap|satellite|hybrid|terrain|osm|mapbox|carto|gmap|map)(\s*\(\d+\)|[_-]\d+)*(\.[a-z0-9]+)?$",
-    )
-    .unwrap();
+    let excl = rx(r"(?i)(logo|icon|icono|favicon|qr|avatar|sprite|badge|watermark|marca|whatsapp|facebook|instagram|twitter|linkedin|youtube|youtu\.be|vimeo|tiktok|play[-_]?btn|video|maps\.googleapis|google\.com/maps|openstreetmap|mapbox|cartocdn|staticmap|khms|maptile|leaflet|marker|pin[-_]?map|loading|spinner|placeholder|blank)");
+    let tile = rx(r"(?i)^(vt|tile|khms|staticmap|maptile|roadmap|satellite|hybrid|terrain|osm|mapbox|carto|gmap|map)(\s*\(\d+\)|[_-]\d+)*(\.[a-z0-9]+)?$");
     if excl.is_match(filename) || tile.is_match(filename) {
         return false;
     }
@@ -131,10 +135,7 @@ fn canonical_image_key(name: &str) -> String {
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_lowercase();
-    let re = Regex::new(
-        r"(?i)([_-])?(thumb|thumbnail|small|mini|medium|med|large|big|full|orig|original|preview|low|high|hd|s|m|l|\d{2,4}x\d{2,4})$",
-    )
-    .unwrap();
+    let re = rx(r"(?i)([_-])?(thumb|thumbnail|small|mini|medium|med|large|big|full|orig|original|preview|low|high|hd|s|m|l|\d{2,4}x\d{2,4})$");
     re.replace(&stem, "").trim_end_matches(['_', '-']).to_string()
 }
 
@@ -155,7 +156,7 @@ fn analyze_and_encode_image(
     let ar = (w.max(h) as f64) / (w.min(h).max(1) as f64);
 
     let small_rgb = im
-        .resize_exact(32, 32, image::imageops::FilterType::Triangle)
+        .resize_exact(32, 32, image::imageops::FilterType::Nearest)
         .to_rgb8();
     let mut sum_r = 0.0;
     let mut sum_g = 0.0;
@@ -208,10 +209,7 @@ fn analyze_and_encode_image(
     }
     let edge_score = diffs / (32.0 * 31.0);
 
-    let inst_re = Regex::new(
-        r"(?i)(institucional|inmobiliaria|brochure|membrete|flyer|banner|portada[-_]?emp|encabezado|pie[-_]?pagina|datos[-_]?oficina|cocir|matricula|quienes[-_]?somos|nuestros[-_]?servicios|presentacion[-_]?emp|contacto[-_]?emp)",
-    )
-    .unwrap();
+    let inst_re = rx(r"(?i)(institucional|inmobiliaria|brochure|membrete|flyer|banner|portada[-_]?emp|encabezado|pie[-_]?pagina|datos[-_]?oficina|cocir|matricula|quienes[-_]?somos|nuestros[-_]?servicios|presentacion[-_]?emp|contacto[-_]?emp)");
 
     let is_logo_or_qr = w < 90
         || h < 75
@@ -256,14 +254,23 @@ fn analyze_and_encode_image(
     };
 
     let ahash = compute_ahash(&im);
-    let rgb_out = im.to_rgb8();
-    let mut jpg_bytes = Vec::new();
-    if DynamicImage::ImageRgb8(rgb_out)
-        .write_to(&mut Cursor::new(&mut jpg_bytes), ImageFormat::Jpeg)
-        .is_err()
-    {
-        return None;
-    }
+    let is_already_jpeg = raw_bytes.len() >= 3
+        && raw_bytes[0] == 0xFF
+        && raw_bytes[1] == 0xD8
+        && raw_bytes[2] == 0xFF;
+    let jpg_bytes = if is_already_jpeg {
+        raw_bytes.to_vec()
+    } else {
+        let rgb_out = im.to_rgb8();
+        let mut buf = Vec::new();
+        if DynamicImage::ImageRgb8(rgb_out)
+            .write_to(&mut Cursor::new(&mut buf), ImageFormat::Jpeg)
+            .is_err()
+        {
+            return None;
+        }
+        buf
+    };
 
     let safe_name = format!(
         "img_{:03}_{}.jpg",
@@ -287,6 +294,8 @@ fn analyze_and_encode_image(
         "hash": ahash,
         "included": !excluded,
         "reason": reason,
+        "srcName": filename,
+        "srcSize": raw_bytes.len(),
         "isLogoOrQr": is_logo_or_qr,
         "isInstitutional": is_institutional,
         "relevanceScore": (relevance * 10.0).round() / 10.0,
@@ -402,21 +411,15 @@ fn deduplicate_photos(mut items: Vec<(Value, Vec<u8>)>, min_photos_target: usize
 }
 
 fn parse_arg_money_int(raw_num: &str) -> u64 {
-    let re_cents = Regex::new(r"[,.]\d{1,2}$").unwrap();
+    let re_cents = rx(r"[,.]\d{1,2}$");
     let stripped = re_cents.replace(raw_num.trim(), "");
     let digits: String = stripped.chars().filter(|c| c.is_ascii_digit()).collect();
     digits.parse::<u64>().unwrap_or(0)
 }
 
 fn extract_expenses(text: &str) -> (u64, String) {
-    let p1 = Regex::new(
-        r"(?i)expensas\s*(?:aprox\.?|aproximadas|mensuales|ordinarias|de)?\s*[:\-]?\s*(U\$D|USD|US\$|AR\$|ARS|\$)?\s*([\d]{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|[\d]{2,9}(?:[.,]\d{1,2})?)",
-    )
-    .unwrap();
-    let p2 = Regex::new(
-        r"(?i)(?:\+\s*)?(U\$D|USD|US\$|AR\$|ARS|\$)\s*([\d]{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|[\d]{2,9}(?:[.,]\d{1,2})?)\s*(?:de\s+)?expensas",
-    )
-    .unwrap();
+    let p1 = rx(r"(?i)expensas\s*(?:aprox\.?|aproximadas|mensuales|ordinarias|de)?\s*[:\-]?\s*(U\$D|USD|US\$|AR\$|ARS|\$)?\s*([\d]{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|[\d]{2,9}(?:[.,]\d{1,2})?)");
+    let p2 = rx(r"(?i)(?:\+\s*)?(U\$D|USD|US\$|AR\$|ARS|\$)\s*([\d]{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|[\d]{2,9}(?:[.,]\d{1,2})?)\s*(?:de\s+)?expensas");
     for re in [&p1, &p2] {
         if let Some(cap) = re.captures(text) {
             let cur_tok = cap.get(1).map(|m| m.as_str()).unwrap_or("").to_uppercase();
@@ -435,9 +438,9 @@ fn extract_expenses(text: &str) -> (u64, String) {
 }
 
 fn extract_split_prices(price_str: &str, full_text: &str) -> (u64, u64) {
-    let re_usd = Regex::new(r"(?i)(?:U\$D|USD|US\$)\s*([\d.,]+)").unwrap();
-    let re_ars = Regex::new(r"(?i)(?:ARS|AR\$|(?:^|[^A-Za-z])\$)\s*([\d.,]+)").unwrap();
-    let re_ars_strict = Regex::new(r"(?i)(?:ARS|AR\$)\s*([\d.,]+)").unwrap();
+    let re_usd = rx(r"(?i)(?:U\$D|USD|US\$)\s*([\d.,]+)");
+    let re_ars = rx(r"(?i)(?:ARS|AR\$|(?:^|[^A-Za-z])\$)\s*([\d.,]+)");
+    let re_ars_strict = rx(r"(?i)(?:ARS|AR\$)\s*([\d.,]+)");
 
     let mut usd_val = re_usd
         .captures(price_str)
@@ -628,10 +631,7 @@ fn valid_coord(lat: f64, lng: f64) -> bool {
 
 fn extract_coordinates(raw: &str) -> (Option<f64>, Option<f64>) {
     // 1. JSON "latitude": -32.9477 ... "longitude": -60.6408 (Adinco, MercadoLibre, JSON-LD)
-    let re_json = Regex::new(
-        r#"(?i)"latitude"\s*:\s*"?(-?\d{1,2}\.\d{4,10})"?[\s\S]{0,80}?"longitude"\s*:\s*"?(-?\d{1,3}\.\d{4,10})"?"#,
-    )
-    .unwrap();
+    let re_json = rx(r#"(?i)"latitude"\s*:\s*"?(-?\d{1,2}\.\d{4,10})"?[\s\S]{0,80}?"longitude"\s*:\s*"?(-?\d{1,3}\.\d{4,10})"?"#);
     if let Some(c) = re_json.captures(raw) {
         if let (Ok(lat), Ok(lng)) = (c[1].parse::<f64>(), c[2].parse::<f64>()) {
             if valid_coord(lat, lng) {
@@ -641,10 +641,7 @@ fn extract_coordinates(raw: &str) -> (Option<f64>, Option<f64>) {
     }
 
     // 2. Texto plano: Latitud -32.9477 ... Longitud -60.6408 (Adinco ficha)
-    let re_txt = Regex::new(
-        r"(?is)latitud[:\s]+(-?\d{1,2}\.\d{4,10}).{0,60}?longitud[:\s]+(-?\d{1,3}\.\d{4,10})",
-    )
-    .unwrap();
+    let re_txt = rx(r"(?is)latitud[:\s]+(-?\d{1,2}\.\d{4,10}).{0,60}?longitud[:\s]+(-?\d{1,3}\.\d{4,10})");
     if let Some(c) = re_txt.captures(raw) {
         if let (Ok(lat), Ok(lng)) = (c[1].parse::<f64>(), c[2].parse::<f64>()) {
             if valid_coord(lat, lng) {
@@ -654,10 +651,7 @@ fn extract_coordinates(raw: &str) -> (Option<f64>, Option<f64>) {
     }
 
     // 3. URLs de mapas: center=-32.9478%2C-60.6400 o @-32.9478,-60.6400
-    let re_url = Regex::new(
-        r"(?i)(?:center=|@)(-?\d{1,2}\.\d{4,10})(?:,|%2C)(-?\d{1,3}\.\d{4,10})",
-    )
-    .unwrap();
+    let re_url = rx(r"(?i)(?:center=|@)(-?\d{1,2}\.\d{4,10})(?:,|%2C)(-?\d{1,3}\.\d{4,10})");
     if let Some(c) = re_url.captures(raw) {
         if let (Ok(lat), Ok(lng)) = (c[1].parse::<f64>(), c[2].parse::<f64>()) {
             if valid_coord(lat, lng) {
@@ -667,7 +661,7 @@ fn extract_coordinates(raw: &str) -> (Option<f64>, Option<f64>) {
     }
 
     // 4. Array compacto (Propia): ,-32.947716,-60.640858,
-    let re_arr = Regex::new(r",(-?\d{1,2}\.\d{5,8}),(-?\d{1,3}\.\d{5,8}),").unwrap();
+    let re_arr = rx(r",(-?\d{1,2}\.\d{5,8}),(-?\d{1,3}\.\d{5,8}),");
     if let Some(c) = re_arr.captures(raw) {
         if let (Ok(lat), Ok(lng)) = (c[1].parse::<f64>(), c[2].parse::<f64>()) {
             if valid_coord(lat, lng) {
@@ -723,7 +717,7 @@ pub fn parse_property_text(
     hints: &HashMap<String, String>,
 ) -> Value {
     let stem = strip_file_extension(file_name);
-    let ws_re = Regex::new(r"\s+").unwrap();
+    let ws_re = rx(r"\s+");
     let lines: Vec<String> = raw_text
         .lines()
         .map(|ln| ws_re.replace_all(ln.trim(), " ").to_string())
@@ -731,12 +725,9 @@ pub fn parse_property_text(
         .collect();
     let full = lines.join("\n");
 
-    let code_re = Regex::new(r"(?i)\b([A-ZÁÉÍÓÚÑ]{2,20}-\d{2,8})\b").unwrap();
+    let code_re = rx(r"(?i)\b([A-ZÁÉÍÓÚÑ]{2,20}-\d{2,8})\b");
     let mut code = String::new();
-    let bad_code_re = Regex::new(
-        r"(?i)^(DURATION|UTF|ISO|SHA|MD|CSS|JS|HTTP|HTTPS|FONT|ICON|BORDER|MARGIN|PADDING|WIDTH|HEIGHT|COLOR|SIZE|MAX|MIN|GRID|FLEX|COL|ROW|GAP|ZINDEX|OPACITY|SCALE|ROTATE|TRANSITION|ANIMATION|LINEAR|RADIAL|RGBA|HSL|ERROR|STATUS|CODE|VERSION|BUILD|CHROME|SAFARI|MOZILLA|WEBKIT|ARIA|DATA|TEST)-\d+$",
-    )
-    .unwrap();
+    let bad_code_re = rx(r"(?i)^(DURATION|UTF|ISO|SHA|MD|CSS|JS|HTTP|HTTPS|FONT|ICON|BORDER|MARGIN|PADDING|WIDTH|HEIGHT|COLOR|SIZE|MAX|MIN|GRID|FLEX|COL|ROW|GAP|ZINDEX|OPACITY|SCALE|ROTATE|TRANSITION|ANIMATION|LINEAR|RADIAL|RGBA|HSL|ERROR|STATUS|CODE|VERSION|BUILD|CHROME|SAFARI|MOZILLA|WEBKIT|ARIA|DATA|TEST)-\d+$");
     for src in [explicit_url, full.as_str(), stem.as_str()] {
         for cap in code_re.captures_iter(src) {
             if let Some(m) = cap.get(1) {
@@ -756,7 +747,7 @@ pub fn parse_property_text(
     }
     let code = normalize_code(&code);
 
-    let price_re = Regex::new(r"(?i)(?:U\$D|USD|US\$|\$)\s?[\d.,]+").unwrap();
+    let price_re = rx(r"(?i)(?:U\$D|USD|US\$|\$)\s?[\d.,]+");
     let mut price = hints
         .get("price")
         .cloned()
@@ -782,7 +773,7 @@ pub fn parse_property_text(
                 prop_type = rhs.trim().to_string();
             }
         }
-        let skip_sec = Regex::new(r"(?i)^(Características|Superficies|Servicios|Descripción)$").unwrap();
+        let skip_sec = rx(r"(?i)^(Características|Superficies|Servicios|Descripción)$");
         let nxt: Vec<&String> = lines[h_idx + 1..(h_idx + 6).min(lines.len())]
             .iter()
             .filter(|ln| !skip_sec.is_match(ln) && !ln.contains(&price))
@@ -790,8 +781,8 @@ pub fn parse_property_text(
         if address.is_empty() && !nxt.is_empty() {
             address = nxt[0].clone();
         }
-        let entre_re = Regex::new(r"(?i)^entre\s").unwrap();
-        let pipe_re = Regex::new(r"\s*\|\s*").unwrap();
+        let entre_re = rx(r"(?i)^entre\s");
+        let pipe_re = rx(r"\s*\|\s*");
         for ln in nxt.iter().skip(1) {
             if entre_re.is_match(ln) {
                 between = (*ln).clone();
@@ -802,10 +793,7 @@ pub fn parse_property_text(
     }
 
     if prop_type.is_empty() {
-        let op_re = Regex::new(
-            r"(?i)(Departamento|Casa|Terreno|Lote|Local|Oficina|Cochera|Galpón|PH|Campo|Dúplex|Quinta|Tipo casa PH)[^\n]{0,35}(Venta|Alquiler|Temporario)",
-        )
-        .unwrap();
+        let op_re = rx(r"(?i)(Departamento|Casa|Terreno|Lote|Local|Oficina|Cochera|Galpón|PH|Campo|Dúplex|Quinta|Tipo casa PH)[^\n]{0,35}(Venta|Alquiler|Temporario)");
         prop_type = op_re
             .find(&full)
             .map(|m| m.as_str().trim().to_string())
@@ -813,7 +801,7 @@ pub fn parse_property_text(
     }
 
     if address.is_empty() {
-        let nav_re = Regex::new(r"(?i)^(inicio|home|propiedades|contacto|buscar|menu|inmobiliaria)").unwrap();
+        let nav_re = rx(r"(?i)^(inicio|home|propiedades|contacto|buscar|menu|inmobiliaria)");
         let cand = lines
             .iter()
             .find(|ln| ln.len() > 4 && ln.len() < 75 && !nav_re.is_match(ln))
@@ -882,7 +870,7 @@ pub fn parse_property_text(
         hint_desc
     };
     if description.len() < 30 {
-        let legal_re = Regex::new(r"(?i)nota importante:|toda la información y medidas provistas|cookies|derechos reservados|copyright").unwrap();
+        let legal_re = rx(r"(?i)nota importante:|toda la información y medidas provistas|cookies|derechos reservados|copyright");
         let long_paras: Vec<&str> = lines
             .iter()
             .filter(|ln| ln.len() >= 60 && !legal_re.is_match(ln))
@@ -894,9 +882,9 @@ pub fn parse_property_text(
         }
     }
 
-    let email_re = Regex::new(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}").unwrap();
-    let wa_re1 = Regex::new(r"(?i)(\d{9,14})\s*\(Whatsapp\)").unwrap();
-    let wa_re2 = Regex::new(r"(?i)whatsapp[:\s]+(\+?\d[\d\s-]{7,15})").unwrap();
+    let email_re = rx(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}");
+    let wa_re1 = rx(r"(?i)(\d{9,14})\s*\(Whatsapp\)");
+    let wa_re2 = rx(r"(?i)whatsapp[:\s]+(\+?\d[\d\s-]{7,15})");
     let email = email_re.find(&full).map(|m| m.as_str().to_string()).unwrap_or_default();
     let wa = wa_re1
         .captures(&full)
@@ -949,7 +937,7 @@ pub fn parse_property_text(
 
     let (norm_ptype, norm_op) = normalize_property_and_operation(&prop_type);
     let is_rent = norm_op.to_lowercase().contains("alquiler");
-    let surf_re = Regex::new(r"(?i)(\d+[\d.,]*\s*m(?:2|²))").unwrap();
+    let surf_re = rx(r"(?i)(\d+[\d.,]*\s*m(?:2|²))");
     let surf_tok = surf_re.find(&surfaces).map(|m| m.as_str().to_string()).unwrap_or_default();
     let clean_addr = strip_file_extension(&address);
     let loc_final = if location.is_empty() {
@@ -1010,11 +998,9 @@ pub fn parse_property_text(
         .cloned()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| mp_title.clone());
-    let apt_credit = Regex::new(r"(?i)apto\s+cr[eé]dito|cr[eé]dito\s+hipotecario")
-        .unwrap()
+    let apt_credit = rx(r"(?i)apto\s+cr[eé]dito|cr[eé]dito\s+hipotecario")
         .is_match(&full);
-    let accepts_swap = Regex::new(r"(?i)acepta\s+permuta|\bpermuta\b")
-        .unwrap()
+    let accepts_swap = rx(r"(?i)acepta\s+permuta|\bpermuta\b")
         .is_match(&full);
     let (mut lat_opt, mut lng_opt) = (
         hints.get("lat").and_then(|s| s.parse::<f64>().ok()),
@@ -1078,16 +1064,238 @@ fn decode_html_entities(s: &str) -> String {
 }
 
 fn strip_html_blocks_and_tags(html: &str) -> String {
-    let block_re = Regex::new(
-        r"(?is)<(script|style|noscript|video|iframe|svg|nav|footer|aside|form|button)\b[^>]*>.*?</(script|style|noscript|video|iframe|svg|nav|footer|aside|form|button)>",
-    )
-    .unwrap();
+    let block_re = rx(r"(?is)<(script|style|noscript|video|iframe|svg|nav|footer|aside|form|button)\b[^>]*>.*?</(script|style|noscript|video|iframe|svg|nav|footer|aside|form|button)>");
     let cleaned = block_re.replace_all(html, "\n");
-    let br_re = Regex::new(r"(?i)<(br|p|div|li|tr|h1|h2|h3|h4|h5|h6|section|article)\b[^>]*>").unwrap();
+    let br_re = rx(r"(?i)<(br|p|div|li|tr|h1|h2|h3|h4|h5|h6|section|article)\b[^>]*>");
     let with_nl = br_re.replace_all(&cleaned, "\n");
-    let tag_re = Regex::new(r"(?s)<[^>]+>").unwrap();
+    let tag_re = rx(r"(?s)<[^>]+>");
     let plain = tag_re.replace_all(&with_nl, " ");
     decode_html_entities(&plain)
+}
+
+fn looks_like_marketing_title(s: &str) -> bool {
+    let low = s.trim().to_lowercase();
+    if low.is_empty() || low.len() > 85 {
+        return true;
+    }
+    let marketing_starts = [
+        "venta ",
+        "alquiler ",
+        "departamento ",
+        "depto ",
+        "casa ",
+        "ph ",
+        "terreno ",
+        "lote ",
+        "local ",
+        "oficina ",
+        "cochera ",
+        "galpón ",
+        "galpon ",
+        "duplex ",
+        "dúplex ",
+        "excelente ",
+        "hermoso ",
+        "hermosa ",
+        "oportunidad ",
+        "imperdible ",
+    ];
+    if marketing_starts.iter().any(|p| low.starts_with(p)) {
+        return true;
+    }
+    low.contains("dormitorio") || low.contains("dorm.") || low.contains("ambientes") || low.contains("con balc")
+}
+
+fn clean_extracted_address(raw: &str) -> String {
+    let tag_re = rx(r"(?s)<[^>]+>");
+    let decoded = decode_html_entities(&tag_re.replace_all(raw, " "));
+    let collapsed = rx(r"\s+").replace_all(&decoded, " ").trim().to_string();
+    let trimmed = collapsed
+        .trim_matches(|c: char| c == ',' || c == '-' || c == '|' || c == '·' || c == '"' || c == '\'')
+        .trim()
+        .to_string();
+    if trimmed.contains('{') || trimmed.contains('}') || trimmed.contains("font-size") || trimmed.len() > 95 {
+        return String::new();
+    }
+    trimmed
+}
+
+fn extract_structured_address_and_location(
+    html: &str,
+    raw_title: &str,
+    full_text: &str,
+    portal: &str,
+) -> (String, String) {
+    let mut addr = String::new();
+    let mut loc = String::new();
+
+    // 1. JSON-LD streetAddress / addressLocality (ZonaProp, Argenprop, etc.)
+    if let Some(c) = rx(r#""streetAddress"\s*:\s*"([^"]{3,90})""#).captures(html) {
+        let cand = clean_extracted_address(c.get(1).map(|m| m.as_str()).unwrap_or(""));
+        if !cand.is_empty() && !looks_like_marketing_title(&cand) {
+            addr = cand;
+        }
+    }
+    if let Some(c) = rx(r#""addressLocality"\s*:\s*"([^"]{2,60})""#).captures(html) {
+        let cand = clean_extracted_address(c.get(1).map(|m| m.as_str()).unwrap_or(""));
+        if !cand.is_empty() {
+            loc = cand;
+        }
+    }
+    if let Some(c) = rx(r#""addressRegion"\s*:\s*"([^"]{2,60})""#).captures(html) {
+        let reg = clean_extracted_address(c.get(1).map(|m| m.as_str()).unwrap_or(""));
+        if !reg.is_empty() && !loc.to_lowercase().contains(&reg.to_lowercase()) {
+            loc = if loc.is_empty() { reg } else { format!("{loc}, {reg}") };
+        }
+    }
+
+    // 2. MercadoLibre embedded JSON item_address / item_location
+    if addr.is_empty() {
+        if let Some(c) = rx(r#""item_address"\s*:\s*"([^"]{3,90})""#).captures(html) {
+            let cand = clean_extracted_address(c.get(1).map(|m| m.as_str()).unwrap_or(""));
+            if !cand.is_empty() && !looks_like_marketing_title(&cand) {
+                addr = cand;
+            }
+        }
+    }
+    if loc.is_empty() {
+        if let Some(c) = rx(r#""item_location"\s*:\s*"([^"]{2,80})""#).captures(html) {
+            let cand = clean_extracted_address(c.get(1).map(|m| m.as_str()).unwrap_or(""));
+            if !cand.is_empty() {
+                loc = cand;
+            }
+        }
+    }
+
+    // 3. Argenprop titlebar__address / ZonaProp section-location-property
+    if addr.is_empty() {
+        for pat in [
+            r#"(?is)<(?:h2|h3|h4|p|div)[^>]*class="[^"]*titlebar__address[^"]*"[^>]*>(.*?)</(?:h2|h3|h4|p|div)>"#,
+            r#"(?is)<(?:h2|h3|h4|p|div)[^>]*class="[^"]*section-location-property[^"]*"[^>]*>(.*?)</(?:h2|h3|h4|p|div)>"#,
+        ] {
+            if let Some(c) = rx(pat).captures(html) {
+                let cand = clean_extracted_address(c.get(1).map(|m| m.as_str()).unwrap_or(""));
+                if !cand.is_empty() && !looks_like_marketing_title(&cand) {
+                    addr = cand.split(',').next().unwrap_or(&cand).trim().to_string();
+                    break;
+                }
+            }
+        }
+    }
+
+    // 4. Adinco / Propia <title> patterns
+    let clean_title = rx(r"(?i)\s*[|–-]\s*(Propia|Argenprop|Zonaprop|Mercado\s*Libre|MercadoLibre|Adinco).*$")
+        .replace(raw_title, "")
+        .trim()
+        .to_string();
+
+    if addr.is_empty() && (portal == "Adinco" || clean_title.contains(" - ")) {
+        let parts: Vec<&str> = clean_title.split(" - ").map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+        if let Some(last) = parts.last() {
+            if !looks_like_marketing_title(last) && rx(r"\d{2,5}").is_match(last) {
+                addr = (*last).to_string();
+            }
+        }
+    }
+
+    if addr.is_empty() {
+        // Propia style: "Ricardone 1200, Santa Fe VENTA DEPARTAMENTO..."
+        if let Some(c) = rx(r"(?i)^((?:Bv\.|Av\.|Pte\.|Cda\.|Cortada|Pasaje|Pje\.)?\s*[A-ZÁÉÍÓÚÑ][a-zA-ZÁÉÍÓÚÑáéíóúñ\s\.]{2,32}\s+(?:al\s+)?\d{2,5})\b").captures(&clean_title) {
+            let cand = c.get(1).map(|m| m.as_str().trim().to_string()).unwrap_or_default();
+            if !cand.is_empty() && !looks_like_marketing_title(&cand) {
+                addr = cand;
+            }
+        }
+    }
+
+    // 5. Structured text labels ("Dirección:", "Ubicación:", "Cortada Ricardone 1290")
+    if addr.is_empty() {
+        if let Some(c) = rx(r"(?im)^(?:Direcci[oó]n|Domicilio|Calle)\s*[:\-]\s*([^\n]{4,80})$").captures(full_text) {
+            let cand = clean_extracted_address(c.get(1).map(|m| m.as_str()).unwrap_or(""));
+            if !cand.is_empty() && !looks_like_marketing_title(&cand) {
+                addr = cand;
+            }
+        }
+    }
+    if addr.is_empty() {
+        if let Some(c) = rx(r"(?i)\b((?:Bv\.|Av\.|Pte\.|Cda\.|Cortada|Pasaje|Pje\.)\s*[A-ZÁÉÍÓÚÑ][a-zA-ZÁÉÍÓÚÑáéíóúñ\s\.]{2,28}\s+(?:al\s+)?\d{2,5})\b").captures(full_text) {
+            let cand = clean_extracted_address(c.get(1).map(|m| m.as_str()).unwrap_or(""));
+            if !cand.is_empty() && !looks_like_marketing_title(&cand) {
+                addr = cand;
+            }
+        }
+    }
+
+    (addr, loc)
+}
+
+pub fn extract_html_metadata_only(
+    html_bytes: &[u8],
+    filename: &str,
+    base_url: &str,
+) -> Value {
+    let html = String::from_utf8_lossy(html_bytes);
+    let og_url = rx(r#"(?i)<meta[^>]+property=["']og:url["'][^>]+content=["']([^"']+)["']"#)
+        .captures(&html)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().trim().to_string())
+        .unwrap_or_default();
+
+    let mut hints: HashMap<String, String> = HashMap::new();
+    let tag_re = rx(r"(?s)<[^>]+>");
+
+    let h1_title = rx(r"(?is)<h1\b[^>]*>(.*?)</h1>")
+        .captures(&html)
+        .and_then(|c| c.get(1))
+        .map(|m| decode_html_entities(&tag_re.replace_all(m.as_str(), " ")).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_default();
+
+    let page_title = rx(r"(?is)<title\b[^>]*>(.*?)</title>")
+        .captures(&html)
+        .and_then(|c| c.get(1))
+        .map(|m| decode_html_entities(m.as_str()).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            rx(r#"(?i)<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']"#)
+                .captures(&html)
+                .and_then(|c| c.get(1))
+                .map(|m| decode_html_entities(m.as_str()).trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or_default();
+
+    let raw_title = if !h1_title.is_empty() { h1_title.clone() } else { page_title.clone() };
+    let portal = detect_portal(&og_url, if !page_title.is_empty() { &page_title } else { &raw_title });
+    hints.insert("sourcePortal".into(), portal.clone());
+    if let (Some(la), Some(lo)) = extract_coordinates(&html) {
+        hints.insert("lat".into(), la.to_string());
+        hints.insert("lng".into(), lo.to_string());
+    }
+    if !raw_title.is_empty() {
+        let no_portal = rx(r"(?i)\s*[|–-]\s*(Propia|Argenprop|Zonaprop|Mercado\s*Libre|MercadoLibre|Adinco).*$")
+            .replace(&raw_title, "");
+        let cleaned = rx(r"(?i)^[A-Z]{2,15}-\d{2,8}\s*[-|:]\s*")
+            .replace(&no_portal, "")
+            .trim()
+            .to_string();
+        if !cleaned.is_empty() {
+            hints.insert("saleTitle".into(), cleaned);
+        }
+    }
+
+    let full_text = strip_html_blocks_and_tags(&html);
+    let title_for_addr = if !page_title.is_empty() { &page_title } else { &raw_title };
+    let (structured_addr, structured_loc) =
+        extract_structured_address_and_location(&html, title_for_addr, &full_text, &portal);
+    if !structured_addr.is_empty() {
+        hints.insert("address".into(), strip_file_extension(&structured_addr));
+    }
+    if !structured_loc.is_empty() {
+        hints.insert("location".into(), structured_loc);
+    }
+
+    parse_property_text(&full_text, filename, "HTML", base_url, &og_url, &hints)
 }
 
 pub fn extract_html_property(
@@ -1096,59 +1304,7 @@ pub fn extract_html_property(
     local_images: &[(String, Vec<u8>)],
     base_url: &str,
 ) -> (Value, Vec<(Value, Vec<u8>)>) {
-    let html = String::from_utf8_lossy(html_bytes);
-    let og_url_re = Regex::new(r#"(?i)<meta[^>]+property=["']og:url["'][^>]+content=["']([^"']+)["']"#).unwrap();
-    let og_url = og_url_re
-        .captures(&html)
-        .and_then(|c| c.get(1))
-        .map(|m| m.as_str().trim().to_string())
-        .unwrap_or_default();
-
-    let mut hints: HashMap<String, String> = HashMap::new();
-    let h1_re = Regex::new(r"(?is)<h1\b[^>]*>(.*?)</h1>").unwrap();
-    let og_title_re = Regex::new(r#"(?i)<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']"#).unwrap();
-    let title_re = Regex::new(r"(?is)<title\b[^>]*>(.*?)</title>").unwrap();
-    let tag_re = Regex::new(r"(?s)<[^>]+>").unwrap();
-
-    let raw_title = h1_re
-        .captures(&html)
-        .and_then(|c| c.get(1))
-        .map(|m| decode_html_entities(&tag_re.replace_all(m.as_str(), " ")).trim().to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            og_title_re
-                .captures(&html)
-                .and_then(|c| c.get(1))
-                .map(|m| decode_html_entities(m.as_str()).trim().to_string())
-                .filter(|s| !s.is_empty())
-        })
-        .or_else(|| {
-            title_re
-                .captures(&html)
-                .and_then(|c| c.get(1))
-                .map(|m| decode_html_entities(m.as_str()).trim().to_string())
-                .filter(|s| !s.is_empty())
-        })
-        .unwrap_or_default();
-
-    let portal = detect_portal(&og_url, &raw_title);
-    hints.insert("sourcePortal".into(), portal);
-    if let (Some(la), Some(lo)) = extract_coordinates(&html) {
-        hints.insert("lat".into(), la.to_string());
-        hints.insert("lng".into(), lo.to_string());
-    }
-    if !raw_title.is_empty() {
-        let portal_suffix_re = Regex::new(r"(?i)\s*[|–-]\s*(Propia|Argenprop|Zonaprop|Mercado\s*Libre|MercadoLibre|Adinco).*$").unwrap();
-        let no_portal = portal_suffix_re.replace(&raw_title, "");
-        let prefix_re = Regex::new(r"(?i)^[A-Z]{2,15}-\d{2,8}\s*[-|:]\s*").unwrap();
-        let cleaned = prefix_re.replace(&no_portal, "").trim().to_string();
-        hints.insert("saleTitle".into(), cleaned.clone());
-        hints.insert("address".into(), strip_file_extension(&cleaned));
-    }
-
-    let full_text = strip_html_blocks_and_tags(&html);
-    let prop = parse_property_text(&full_text, filename, "HTML", base_url, &og_url, &hints);
-
+    let prop = extract_html_metadata_only(html_bytes, filename, base_url);
     let mut photos = Vec::new();
     for (idx, (img_name, bytes)) in local_images.iter().enumerate() {
         if !is_potential_image_file(img_name) {
@@ -1495,7 +1651,120 @@ fn upsert_property_in_db(
     (false, String::new())
 }
 
+fn is_auxiliary_asset_path(path: &Path) -> bool {
+    for comp in path.components() {
+        let s = comp.as_os_str().to_string_lossy().to_lowercase();
+        if s.ends_with("_files")
+            || s.ends_with("_archivos")
+            || s.ends_with("_ficheros")
+            || s == "archivo_frio"
+            || s == "backups_manuales"
+            || s == "backups_db"
+            || s == "__macosx"
+            || s == "node_modules"
+            || s == ".git"
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_non_property_content(raw: &str, filename: &str, is_txt: bool) -> bool {
+    let low_name = filename.to_lowercase();
+    if low_name == "f.txt"
+        || low_name == "robots.txt"
+        || low_name == "license.txt"
+        || low_name == "readme.txt"
+        || low_name == "leeme_resumen_cartera.txt"
+        || low_name.starts_with("crm_inmobiliario")
+    {
+        return true;
+    }
+    let sample: String = raw.chars().take(6000).collect();
+    let low = sample.to_lowercase();
+    if low.contains("copyright the closure library authors")
+        || low.contains("goog.provide(")
+        || low.contains("goog.module(")
+        || low.contains("duration-50")
+        || (raw.len() < 800 && (low.contains("recaptcha") || low.contains("googletagmanager")))
+    {
+        return true;
+    }
+    if is_txt {
+        let signals = [
+            "venta",
+            "alquiler",
+            "dormitorio",
+            "ambiente",
+            "m2",
+            "m²",
+            "u$d",
+            "usd",
+            "expensas",
+            "cochera",
+            "balcón",
+            "balcon",
+            "departamento",
+            "casa",
+            "terreno",
+            "local",
+            "ubicación",
+            "ubicacion",
+            "dirección",
+            "direccion",
+            "superficie",
+            "baño",
+            "bano",
+            "propiedad",
+        ];
+        let full_low = raw.to_lowercase();
+        let hits = signals.iter().filter(|k| full_low.contains(**k)).count();
+        if hits < 2 {
+            return true;
+        }
+    }
+    false
+}
+
+fn existing_property_photo_sigs(db: &Value, inc_code: &str, fname: &str) -> (bool, usize, HashSet<(String, usize)>) {
+    let mut sigs = HashSet::new();
+    if inc_code.is_empty() {
+        return (false, 0, sigs);
+    }
+    if let Some(arr) = db.get("properties").and_then(|v| v.as_array()) {
+        if let Some(existing) = arr.iter().find(|p| {
+            normalize_code(p.get("code").and_then(|v| v.as_str()).unwrap_or("")) == inc_code
+        }) {
+            let existing_photos = existing
+                .get("photos")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            for ph in &existing_photos {
+                if let (Some(sn), Some(sz)) = (
+                    ph.get("srcName").and_then(|v| v.as_str()),
+                    ph.get("srcSize").and_then(|v| v.as_u64()),
+                ) {
+                    sigs.insert((sn.to_string(), sz as usize));
+                }
+            }
+            let same_source = existing
+                .get("sourceFile")
+                .and_then(|v| v.as_str())
+                .map(|sf| sf.eq_ignore_ascii_case(fname))
+                .unwrap_or(false);
+            let skip_all_legacy = same_source && existing_photos.len() >= 3 && sigs.is_empty();
+            return (skip_all_legacy, existing_photos.len(), sigs);
+        }
+    }
+    (false, 0, sigs)
+}
+
 fn walk_collect_paths(root: &Path, out: &mut Vec<PathBuf>) {
+    if is_auxiliary_asset_path(root) {
+        return;
+    }
     if root.is_file() {
         out.push(root.to_path_buf());
         return;
@@ -1503,11 +1772,10 @@ fn walk_collect_paths(root: &Path, out: &mut Vec<PathBuf>) {
     if let Ok(rd) = fs::read_dir(root) {
         for entry in rd.flatten() {
             let p = entry.path();
+            if is_auxiliary_asset_path(&p) {
+                continue;
+            }
             if p.is_dir() {
-                let dname = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
-                if dname.ends_with("_files") || dname.ends_with("_archivos") {
-                    continue;
-                }
                 walk_collect_paths(&p, out);
             } else {
                 out.push(p);
@@ -1572,6 +1840,9 @@ pub fn ingest_paths(
 
     let total_files = expanded_files.len();
     for (f_idx, p) in expanded_files.into_iter().enumerate() {
+        if is_auxiliary_asset_path(&p) {
+            continue;
+        }
         let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if f_idx == 0 || f_idx % 2 == 0 || f_idx + 1 == total_files {
             emit_prog("Extrayendo fichas y fotos...", f_idx + 1, total_files, fname, added, merged);
@@ -1582,14 +1853,38 @@ pub fn ingest_paths(
         if is_primary_property_html(&rel, fname) {
             if let Ok(bytes) = fs::read(&p) {
                 let raw_check = String::from_utf8_lossy(&bytes);
-                let low_check = raw_check.to_lowercase();
-                if low_check.contains("copyright the closure library authors")
-                    || (low_check.len() < 800 && (low_check.contains("recaptcha") || low_check.contains("googletagmanager")))
-                {
+                if is_non_property_content(&raw_check, fname, false) {
                     continue;
                 }
-                let imgs = collect_sibling_images_for_html(&p);
-                let (prop, photos) = extract_html_property(&bytes, fname, &imgs, base_url);
+                // Fase rápida: extraer metadatos primero antes de tocar imágenes
+                let prop = extract_html_metadata_only(&bytes, fname, base_url);
+                let inc_code = normalize_code(prop.get("code").and_then(|v| v.as_str()).unwrap_or(""));
+                let (skip_all_legacy, existing_count, known_sigs) =
+                    existing_property_photo_sigs(&db, &inc_code, fname);
+
+                let photos = if skip_all_legacy {
+                    Vec::new()
+                } else {
+                    let imgs = collect_sibling_images_for_html(&p);
+                    let mut parsed_photos = Vec::new();
+                    for (idx, (img_name, img_bytes)) in imgs.iter().enumerate() {
+                        if !is_potential_image_file(img_name) {
+                            continue;
+                        }
+                        if known_sigs.contains(&(img_name.clone(), img_bytes.len())) {
+                            continue;
+                        }
+                        // Si ya tiene galería poblada y la foto ya existe con mismo nombre en disco, saltear decodificación
+                        if existing_count >= 1 && known_sigs.iter().any(|(n, _)| n == img_name) {
+                            continue;
+                        }
+                        if let Some(rec) = analyze_and_encode_image(img_bytes, img_name, false, 220, 140, idx) {
+                            parsed_photos.push(rec);
+                        }
+                    }
+                    deduplicate_photos(parsed_photos, 8)
+                };
+
                 let (is_new, pid) = upsert_property_in_db(st, &mut db, prop, photos);
                 if is_new { added += 1; } else { merged += 1; }
                 if !pid.is_empty() { last_id = pid; }
@@ -1604,6 +1899,9 @@ pub fn ingest_paths(
         } else if low.ends_with(".txt") || low.ends_with(".md") {
             if let Ok(bytes) = fs::read(&p) {
                 let text = String::from_utf8_lossy(&bytes);
+                if is_non_property_content(&text, fname, true) {
+                    continue;
+                }
                 let prop = parse_property_text(&text, fname, "TXT", base_url, "", &HashMap::new());
                 let (is_new, pid) = upsert_property_in_db(st, &mut db, prop, Vec::new());
                 if is_new { added += 1; } else { merged += 1; }
