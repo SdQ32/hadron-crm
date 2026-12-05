@@ -708,6 +708,171 @@ fn extract_pdf_embedded_jpegs(pdf_bytes: &[u8]) -> Vec<(Value, Vec<u8>)> {
     deduplicate_photos(photos, 8)
 }
 
+
+pub fn normalize_m2_breaks(raw: &str) -> String {
+    let s = raw.replace("\r\n", "\n");
+    let s = rx(r"(?i)\bm\s*\n+\s*2\b").replace_all(&s, "m²").to_string();
+    let s = rx(r"(?i)\bm2\b").replace_all(&s, "m²").to_string();
+    s
+}
+
+pub fn clean_services_text(raw: &str) -> String {
+    if raw.trim().is_empty() {
+        return String::new();
+    }
+    let normalized = normalize_m2_breaks(raw);
+    // Separar "Otros:", "Adicionales:", "Ambientes:" incluso cuando vienen pegados (ej. "VideocableOtros:")
+    let split_glued = rx(r"(?i)(?:Otros|Adicionales|Ambientes|Comodidades)\s*:\s*")
+        .replace_all(&normalized, " | ")
+        .to_string();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut items: Vec<String> = Vec::new();
+    for tok in rx(r"\s*(?:\||·|•|\n| - |,|;)\s*").split(&split_glued) {
+        let clean = tok
+            .trim()
+            .trim_matches(|c: char| c == '-' || c == ':' || c == '.' || c == '·' || c == '•')
+            .trim()
+            .to_string();
+        let low = clean.to_lowercase();
+        if clean.len() < 2
+            || low == "otros"
+            || low == "servicios"
+            || low == "adicionales"
+            || low.starts_with("compartir")
+            || low.starts_with("imprimir")
+            || low.contains("whatsapp")
+            || low.contains("adinco")
+        {
+            continue;
+        }
+        if seen.insert(low) {
+            items.push(clean);
+        }
+    }
+    items.join(" · ")
+}
+
+pub fn clean_specs_text(raw: &str, surfaces: &str) -> String {
+    if raw.trim().is_empty() {
+        return String::new();
+    }
+    let norm = normalize_m2_breaks(raw);
+    let surf_low = normalize_m2_breaks(surfaces).to_lowercase();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out_lines: Vec<String> = Vec::new();
+
+    for line in norm.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let low = trimmed.to_lowercase();
+        // Cortar si entró el bloque de Superficies duplicado dentro de Características
+        if low == "superficies" || low == "superﬁcies" {
+            break;
+        }
+        if low.starts_with("compartir")
+            || low.starts_with("imprimir")
+            || low.contains("whatsapp")
+            || low.contains("adinco")
+            || low.contains("openstreetmap")
+        {
+            continue;
+        }
+        // Evitar repetir líneas de superficie que ya están en el campo Superficies
+        if !surf_low.is_empty()
+            && (low.starts_with("sup.") || low.starts_with("superficie") || low.starts_with("fondo libre") || low.starts_with("medida del terreno"))
+            && surf_low.contains(&low)
+        {
+            continue;
+        }
+        if seen.insert(low) {
+            out_lines.push(trimmed.to_string());
+        }
+    }
+    out_lines.join("\n")
+}
+
+pub fn sanitize_property_description(raw: &str) -> String {
+    if raw.trim().is_empty() {
+        return String::new();
+    }
+    let norm = normalize_m2_breaks(raw);
+    let stop_markers = [
+        "los datos de las publicaciones deber",
+        "toda la información y medidas provistas",
+        "toda la informacion y medidas provistas",
+        "fotografías no vinculantes",
+        "fotografias no vinculantes",
+        "te brindamos un servicio distinto",
+        "nota importante:",
+        "adinco ©",
+        "openstreetmap",
+        "estado de la propiedad:",
+        "superficie total:",
+        "código aviso:",
+        "codigo aviso:",
+        "contactar por whatsapp",
+        "software inmobiliario",
+        "al enviar estás aceptando",
+        "al enviar estas aceptando",
+        "cumpliendo sueños",
+        "casa central",
+        "lunes a viernes",
+        "propiedades similares",
+        "propiedades relacionadas",
+        "consultá por esta propiedad",
+        "consulta por esta propiedad",
+    ];
+    let phone_or_email_re = rx(r"(?i)^(?:\+?\d[\d\s\-]{7,}|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})$");
+    let map_ctrl_re = rx(r"^\+\s*[−\-]$");
+
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut kept: Vec<String> = Vec::new();
+    for line in norm.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let low = trimmed.to_lowercase();
+        if low == "ubicación" || low == "ubicacion" || low == "compartir" || low == "imprimir" {
+            // Si ya acumulamos descripción real, cortar acá (comienza el bloque del mapa/pie del portal)
+            if !kept.is_empty() {
+                break;
+            }
+            continue;
+        }
+        if map_ctrl_re.is_match(trimmed) {
+            if !kept.is_empty() {
+                break;
+            }
+            continue;
+        }
+        if stop_markers.iter().any(|m| low.contains(m)) {
+            if !kept.is_empty() {
+                break;
+            }
+            continue;
+        }
+        // Cortar si aparece bloque de firma institucional (ej. matrícula CCI / CUCICBA / CMCPSI)
+        if rx(r"(?i)\b(?:cci|cucicba|cmcpsi)\s*mat\.?\s*\d+").is_match(trimmed)
+            || low.contains("servicios inmobiliarios")
+        {
+            if !kept.is_empty() {
+                break;
+            }
+            continue;
+        }
+        if phone_or_email_re.is_match(trimmed) {
+            continue;
+        }
+        if seen.insert(low) {
+            kept.push(trimmed.to_string());
+        }
+    }
+    kept.join("\n")
+}
+
 pub fn parse_property_text(
     raw_text: &str,
     file_name: &str,
@@ -977,10 +1142,11 @@ pub fn parse_property_text(
     obj.insert("expensesAmount".into(), json!(exp_amount));
     obj.insert("expensesCurrency".into(), json!(exp_currency));
     obj.insert("expensesAsPrimary".into(), json!(expenses_as_primary));
-    obj.insert("surfaces".into(), json!(surfaces));
+    let surfaces_clean = normalize_m2_breaks(&surfaces);
+    obj.insert("surfaces".into(), json!(surfaces_clean));
     obj.insert("features".into(), json!(features));
-    obj.insert("services".into(), json!(services));
-    obj.insert("description".into(), json!(description));
+    obj.insert("services".into(), json!(clean_services_text(&services)));
+    obj.insert("description".into(), json!(sanitize_property_description(&description)));
     obj.insert("agent".into(), json!(agent));
     obj.insert("url".into(), json!(url));
     obj.insert("photos".into(), json!([]));

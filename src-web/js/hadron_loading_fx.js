@@ -190,10 +190,18 @@
     obs.observe(overlay, { attributes: true, attributeFilter: ['class'] });
   }
 
+  function finishLoading() {
+    minimizedToBg = false;
+    const bgEl = document.getElementById('hadronBgProgressToast');
+    if (bgEl) bgEl.remove();
+  }
+
   function updateProgress(payload) {
     if (!payload) return;
     const overlay = document.getElementById('loadingOverlay');
-
+    const total = Number(payload.total || 0);
+    const current = Number(payload.current || 0);
+    const pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 12;
 
     if (minimizedToBg) {
       const bgEl = document.getElementById('hadronBgProgressToast');
@@ -207,11 +215,7 @@
           ? `${current}/${total} · +${payload.added || 0} nuevas, ${payload.merged || 0} act.`
           : (payload.phase || 'Procesando...');
         if (total > 0 && current >= total && String(payload.phase || '').toLowerCase().includes('guardando')) {
-          setTimeout(() => {
-            minimizedToBg = false;
-            bgActive = false;
-            bgEl.remove();
-          }, 1200);
+          setTimeout(finishLoading, 900);
         }
       }
       return;
@@ -225,10 +229,6 @@
     const pctEl = document.getElementById('loadingProgressPct');
     const subEl = document.getElementById('loadingSub');
     const detEl = document.getElementById('loadingProgressDetail');
-
-    const total = Number(payload.total || 0);
-    const current = Number(payload.current || 0);
-    const pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 12;
 
     if (bar) {
       bar.dataset.liveProgress = '1';
@@ -273,5 +273,5 @@
     init();
   }
 
-  window.HadronLoadingFX = { updateProgress };
+  window.HadronLoadingFX = { finish: finishLoading,  updateProgress };
 })();

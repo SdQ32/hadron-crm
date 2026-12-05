@@ -255,7 +255,7 @@
   <meta charset="utf-8" />
   <title>Ficha Compartida — ${escHtml(address)}</title>
   <style>
-    @page { size: A4 portrait; margin: 10mm; }
+    @page { size: A4 portrait; margin: 0; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -276,9 +276,9 @@
     }
     .toolbar button:hover { background: #0071e3; }
     .pdf-page {
-      width: 210mm; height: 297mm; max-height: 297mm;
+      width: 210mm; height: 296mm; max-height: 296mm;
       overflow: hidden;
-      margin: 14px auto; padding: 10mm 12mm 10mm 12mm;
+      margin: 14px auto; padding: 11mm 12mm;
       background: #ffffff;
       box-shadow: 0 8px 28px rgba(0,0,0,0.14);
       display: flex; flex-direction: column;
@@ -339,9 +339,10 @@
       margin-top: 5px; font-size: 9px; font-weight: 700; color: #0a84ff; text-align: right;
     }
     .desc-box-cont {
-      font-size: 10px; line-height: 1.4; color: #2c2c2e;
+      font-size: 9.8px; line-height: 1.38; color: #2c2c2e;
       background: #fafafa; border: 1px solid #ececef; border-radius: 8px;
       padding: 7px 10px; margin-bottom: 8px;
+      max-height: 58mm; overflow: hidden; flex-shrink: 0;
     }
     .p2-header {
       display: flex; justify-content: space-between; align-items: center; gap: 12px;
@@ -380,9 +381,20 @@
     .legal-note { font-size: 8px; color: #636366; margin-top: 3px; line-height: 1.3; max-width: 155mm; }
     .footer-page { font-size: 9px; font-weight: 600; color: #8e8e93; white-space: nowrap; }
     @media print {
-      body { background: #ffffff; }
+      html, body { width: 210mm; background: #ffffff; margin: 0; padding: 0; }
       .toolbar { display: none !important; }
-      .pdf-page { margin: 0; padding: 0; width: auto; min-height: 270mm; box-shadow: none; }
+      .pdf-page {
+        margin: 0 !important;
+        width: 210mm !important;
+        height: 296mm !important;
+        max-height: 296mm !important;
+        padding: 11mm 12mm !important;
+        box-shadow: none !important;
+        overflow: hidden !important;
+        page-break-after: always;
+        break-after: page;
+      }
+      .pdf-page:last-child { page-break-after: auto; break-after: auto; }
     }
   </style>
 </head>

@@ -443,6 +443,27 @@
           this.app.toast(err.message, 'error');
         }
       });
+      document.getElementById('btnCleanupTexts')?.addEventListener('click', async () => {
+        const outEl = document.getElementById('optimizeResultBox');
+        try {
+          if (outEl) { outEl.classList.remove('hidden'); outEl.textContent = 'Limpiando textos duplicados, pies de portal y etiquetas "Otros:"...'; }
+          const r = await fetch('/api/storage/cleanup-texts', { method: 'POST' });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.detail || 'Error al limpiar textos');
+          if (Array.isArray(d.properties) && this.app.state) {
+            this.app.state.properties = d.properties;
+            if (typeof this.app.renderAll === 'function') this.app.renderAll();
+          }
+          const msg = d.cleaned_properties > 0
+            ? `Limpieza completada: ${d.cleaned_properties} propiedad(es) depuradas (descripciones, características y servicios).`
+            : 'Todas las fichas de la cartera ya estaban limpias.';
+          if (outEl) outEl.textContent = msg;
+          this.app.toast(msg, d.cleaned_properties > 0 ? 'success' : 'info');
+        } catch (err) {
+          if (outEl) outEl.textContent = 'Error: ' + err.message;
+          this.app.toast(err.message, 'error');
+        }
+      });
     },
 
     // ---------- VIEW SELECTOR (FICHAS | BASE DE DATOS | CALENDARIO) ----------

@@ -1,5 +1,12 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.2.0-nightly.7] - 2026-12-05
+### Correcciones de estabilidad, limpieza de textos y PDF A4 (Sprint U)
+- **Filtros del Centro de Logs:** Corregida la lectura de parámetros `?level=` en `hadron_api_bridge.js` para filtrar en tiempo real por `ERROR`, `WARNING`, `INFO` o `Todos`.
+- **Notificación de carga en segundo plano:** Corregido el orden de variables en `hadron_loading_fx.js` y conectado el cierre automático al terminar cada tarea para que el cartel nunca quede colgado.
+- **Motor de limpieza de descripciones, características y servicios:** Corta automáticamente pies de portal, mapas, avisos legales y datos de inmobiliaria en la descripción, unifica `m²`, elimina `"Otros:"` en servicios detallados y suma el botón **Limpiar descripciones y servicios duplicados** en Opciones para depurar fichas ya cargadas.
+- **PDF Compartido A4 sin desfasajes:** Ajustado `@page { size: A4 portrait; margin: 0; }` con páginas estrictas de `210mm × 296mm` y padding interno, eliminando el desborde de `20mm` que corría las hojas al imprimir o guardar como PDF.
+
 ## [1.2.0-nightly.6] - 2026-12-05
 ### Correcciones y mejoras UI/UX pre-estable (Sprint T)
 - **Filtros del Centro de Logs:** Conectado el filtrado real por nivel (`ERROR`, `WARNING`, `INFO`, `Todos`) entre la interfaz y Rust.

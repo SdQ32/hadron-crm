@@ -57,6 +57,7 @@
       }
 
       function setLoading(show, title, sub) {
+        if (!show && window.HadronLoadingFX && typeof window.HadronLoadingFX.finish === 'function') window.HadronLoadingFX.finish();
         const el = document.getElementById('loadingOverlay');
         el.classList.toggle('hidden', !show);
         el.classList.toggle('flex', show);

@@ -5,7 +5,7 @@ use crate::backups::{
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::backups::restore_manual_backup_zip;
 use crate::exports::export_excel_by_kind;
-use crate::parser_media::{ingest_named_buffers, ingest_paths};
+use crate::parser_media::{clean_services_text, clean_specs_text, ingest_named_buffers, ingest_paths, normalize_m2_breaks, sanitize_property_description};
 use crate::storage::{
     append_log_line, append_structured_log, WorkspaceStorage, APP_VERSION,
 };
@@ -1216,6 +1216,59 @@ pub fn cmd_revert_optimization(app: tauri::AppHandle) -> Result<Value, String> {
         "restored_photos": restored_photos,
         "restored_properties": touched_folders.len(),
         "archives_processed": archives_processed,
+        "properties": db.get("properties").cloned().unwrap_or_else(|| json!([]))
+    }))
+}
+
+
+#[tauri::command]
+pub fn cmd_cleanup_portfolio_texts(app: tauri::AppHandle) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let mut db = st.load_database()?;
+    let mut cleaned_properties: usize = 0;
+
+    if let Some(props) = db.get_mut("properties").and_then(|v| v.as_array_mut()) {
+        for p in props.iter_mut() {
+            if let Some(obj) = p.as_object_mut() {
+                let raw_surf = obj.get("surfaces").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let raw_char = obj.get("characteristics").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let raw_serv = obj.get("services").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let raw_desc = obj.get("description").and_then(|v| v.as_str()).unwrap_or("").to_string();
+
+                let new_surf = normalize_m2_breaks(&raw_surf);
+                let new_char = clean_specs_text(&raw_char, &new_surf);
+                let new_serv = clean_services_text(&raw_serv);
+                let new_desc = sanitize_property_description(&raw_desc);
+
+                let changed = new_surf != raw_surf
+                    || new_char != raw_char
+                    || new_serv != raw_serv
+                    || new_desc != raw_desc;
+                if changed {
+                    obj.insert("surfaces".into(), json!(new_surf));
+                    obj.insert("characteristics".into(), json!(new_char));
+                    obj.insert("services".into(), json!(new_serv));
+                    obj.insert("description".into(), json!(new_desc));
+                    cleaned_properties += 1;
+                }
+            }
+        }
+    }
+
+    if cleaned_properties > 0 {
+        let _ = st.save_database(&db);
+    }
+    append_structured_log(
+        &st.log_file(),
+        "OK",
+        "CLEANUP_TEXTS",
+        "Depurar descripciones, características y servicios duplicados en la cartera",
+        &format!("Limpiadas {cleaned_properties} propiedades"),
+    );
+
+    Ok(json!({
+        "status": "ok",
+        "cleaned_properties": cleaned_properties,
         "properties": db.get("properties").cloned().unwrap_or_else(|| json!([]))
     }))
 }
