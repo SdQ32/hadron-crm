@@ -135,7 +135,8 @@
     const rawPreferredDesc = String(prop.postText || '').trim() || String(prop.description || '').trim();
     const desc = sanitizeCommercialText(rawPreferredDesc);
     const hasMap = Boolean(opts && opts.staticMapDataUrl);
-    const maxP1Chars = hasMap ? 480 : 880;
+    const PDF_CFG = (window.HADRON_CONSTANTS && window.HADRON_CONSTANTS.PDF_A4) || { MAX_P1_CHARS_WITH_MAP: 480, MAX_P1_CHARS_NO_MAP: 880 };
+    const maxP1Chars = hasMap ? PDF_CFG.MAX_P1_CHARS_WITH_MAP : PDF_CFG.MAX_P1_CHARS_NO_MAP;
     let descPage1 = desc;
     let descOverflow = '';
     if (desc.length > maxP1Chars) {

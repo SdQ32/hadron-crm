@@ -1,3 +1,11 @@
+:root {
+  --z-sticky-bar: 30;
+  --z-tasks-sheet: 42;
+  --z-modal: 10050;
+  --z-tooltip: 10300;
+  --z-loading: 10500;
+}
+
 /* static/css/hadron.css — HADRON v0.9.0 Cupertino Dark Stylesheet */
 :root {
       --bg-base: #000000;
@@ -163,7 +171,7 @@
     }
     #hadronHelpTooltip {
       position: fixed;
-      z-index: 10300 !important;
+      z-index: var(--z-tooltip) !important;
       max-width: 320px;
       padding: 8px 11px;
       border-radius: 10px;

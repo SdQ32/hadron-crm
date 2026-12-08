@@ -4,7 +4,7 @@
 //! y convenciones de carpetas para evitar "números mágicos" dispersos en el código.
 
 /// Versión actual del aplicativo (SemVer + canal nightly cuando aplica).
-pub const APP_VERSION: &str = "1.2.0-nightly.10";
+pub const APP_VERSION: &str = "1.2.0-nightly.12";
 
 /// Versión del esquema SQLite / JSON para migraciones aditivas reversibles.
 pub const SCHEMA_VERSION: i32 = 2;

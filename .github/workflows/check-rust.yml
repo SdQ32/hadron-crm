@@ -5,6 +5,7 @@ on:
     branches: ["main", "nightly"]
     paths:
       - "src-tauri/**"
+      - "src-web/js/**"
   workflow_dispatch:
 
 permissions:
@@ -38,3 +39,10 @@ jobs:
       - name: Ejecutar pruebas unitarias y de integridad de backups
         working-directory: src-tauri
         run: cargo test --lib
+
+      - name: Validar sintaxis JavaScript del frontend (node --check)
+        run: |
+          for f in src-web/js/*.js; do
+            node --check "$f"
+          done
+          echo "Todos los scripts JS pasaron la validación de sintaxis."

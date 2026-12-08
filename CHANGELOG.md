@@ -1,5 +1,16 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.2.0-nightly.12] - 2026-12-07
+### Auditoría Sprint A4 — Especificación Open-Source (`docs/`) y Contratos para Colaboradores
+- **Documentación viva en `docs/`:** Creados `ARCHITECTURE.md`, `DATA_SCHEMA.md`, `IPC_CONTRACTS.md` (mapa de los 29 comandos Tauri) y `BACKUP_POLICY.md` (especificación completa de `hadron_full_state_v4`, escritura atómica, `SHA-256`, `Pre-Upgrade Snapshot` y pruebas CI).
+- **Actualización de `CONTRIBUTING.md`:** Enlazada la documentación técnica y el checklist obligatorio de calidad antes de cada merge `nightly` → `main`.
+
+## [1.2.0-nightly.11] - 2026-12-07
+### Auditoría Sprint A3 — Contratos JSDoc, `hadron_constants.js`, Tokens CSS y Seguridad CI
+- **Constantes y contratos del frontend (`hadron_constants.js`):** Centralizados `Z_INDEX`, geometría `PDF_A4`, parámetros `SIG_MAP`, `LOGS` y `RATIO_THRESHOLDS` junto con tipos JSDoc (`@typedef Property`, `PropertyPhoto`, `SoldRecord`).
+- **Tokens CSS semánticos (`--z-modal`, `--z-tooltip`, `--z-loading`):** Eliminados valores sueltos de capas en `hadron.css`.
+- **Validación JS automática en CI + Permisos mínimos (CodeQL):** `check-rust.yml` ahora ejecuta `node --check` sobre todos los scripts del frontend además de `cargo check` y `cargo test --lib`, y `release-multiplatform.yml` aplica privilegio mínimo (`contents: read` global y `contents: write` exclusivo en el job de publicación).
+
 ## [1.2.0-nightly.10] - 2026-12-07
 ### Auditoría Sprint A2 — Modularización Rust, Cero "Números Mágicos" y Tests de Limpieza
 - **Módulo central `constants.rs`:** Centralizados todos los umbrales de imágenes, límites de logs, rotación de snapshots y versiones de esquema/backup con documentación `rustdoc` explícita.

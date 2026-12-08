@@ -295,8 +295,9 @@
     const el = document.getElementById('hadronLeafletMap');
     if (!ok || !window.L || !el) return;
 
-    const useLat = (typeof lat === 'number' && !isNaN(lat) && lat !== 0) ? lat : -32.94682;
-    const useLng = (typeof lng === 'number' && !isNaN(lng) && lng !== 0) ? lng : -60.63932;
+    const SIG_CFG = (window.HADRON_CONSTANTS && window.HADRON_CONSTANTS.SIG_MAP) || { DEFAULT_LAT: -32.94682, DEFAULT_LNG: -60.63932, ZOOM_PIN: 16, ZOOM_CITY: 13 };
+    const useLat = (typeof lat === 'number' && !isNaN(lat) && lat !== 0) ? lat : SIG_CFG.DEFAULT_LAT;
+    const useLng = (typeof lng === 'number' && !isNaN(lng) && lng !== 0) ? lng : SIG_CFG.DEFAULT_LNG;
     const hasPoint = (typeof lat === 'number' && !isNaN(lat) && lat !== 0);
 
     if (!mapInstance) {

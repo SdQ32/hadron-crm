@@ -950,10 +950,11 @@
       const elR = document.getElementById('kpiAvgSaleRatio'); if (elR) elR.textContent = `${avgRatio}%`;
       const elD = document.getElementById('kpiAvgDom'); if (elD) elD.textContent = `${avgDom} días`;
 
+      const RT = (window.HADRON_CONSTANTS && window.HADRON_CONSTANTS.RATIO_THRESHOLDS) || { AT_OR_ABOVE_LIST: 100, STRONG_NEGOTIATION: 90 };
       const ratioColors = rows.map((_, i) => {
         const rv = ratios[i] || 0;
-        if (rv >= 100) return '#30d158';
-        if (rv >= 90) return '#bf5af2';
+        if (rv >= RT.AT_OR_ABOVE_LIST) return '#30d158';
+        if (rv >= RT.STRONG_NEGOTIATION) return '#bf5af2';
         return '#ff9f0a';
       });
       if (this.charts.ratio) this.charts.ratio.destroy();
