@@ -1,5 +1,13 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.2.0] - 2026-12-07
+### Lanzamiento Estable Multiplataforma (Windows, macOS, Linux y Android)
+- **Respaldos Integrales a Prueba de Fallos (`hadron_full_state_v4`):** El backup `.ZIP` incluye `database.json`, snapshot consistente SQLite (`VACUUM INTO`), `hadron_config.json`, 100% de las fotos de la cartera y los 6 Excel ejecutivos/CRM, con escritura atómica, verificación criptográfica `SHA-256`, `Pre-Upgrade Snapshot` automático y sincronización segura entre Desktop y Android.
+- **Ingesta Multi-Portal 10×–20× Más Rápida y Motor de Metadatos:** Soporte optimizado para ZonaProp, Argenprop, Mercado Libre, Propia, Adinco y fichas clásicas/PDF/ZIP/7z/RAR; separación automática de dirección física y título comercial, bloqueo anti-fantasma (`*_files/f.txt`) y motor de limpieza de descripciones, características y servicios (con botón retroactivo para fichas existentes).
+- **Mapa SIG Interactivo y PDF Compartido A4:** Precarga automática del pin desde coordenadas o dirección (Leaflet + OpenStreetMap), exportación de mapa estático al PDF Compartido en geometría estricta A4 (`210×296 mm`) priorizando la descripción depurada con Gemini.
+- **CRM Rediseñado y Optimizador Reversible:** Agenda Semanal 50/50 fija con etiquetas por dirección, modales flotantes reestructurados, rollback automático a **Pendiente** al borrar ventas, tooltips claros en *Ratio Cierre vs. Publicado*, filtros reales en el Centro de Logs, temas Claro/Oscuro corregidos, Opciones en 3 pestañas y botón **Revertir optimización** para recuperar fotos en frío.
+- **Distribución 4 Plataformas + Auditoría Open-Source (`docs/`):** Builds estables para Windows 11 (`.exe`), macOS Universal (`.dmg`), Linux (`.AppImage` y `.deb`) y Android (`.apk`), con pruebas automatizadas (`cargo test --lib` + `node --check`), permisos mínimos CodeQL y especificación técnica completa en `docs/`.
+
 ## [1.2.0-nightly.12] - 2026-12-07
 ### Auditoría Sprint A4 — Especificación Open-Source (`docs/`) y Contratos para Colaboradores
 - **Documentación viva en `docs/`:** Creados `ARCHITECTURE.md`, `DATA_SCHEMA.md`, `IPC_CONTRACTS.md` (mapa de los 29 comandos Tauri) y `BACKUP_POLICY.md` (especificación completa de `hadron_full_state_v4`, escritura atómica, `SHA-256`, `Pre-Upgrade Snapshot` y pruebas CI).
