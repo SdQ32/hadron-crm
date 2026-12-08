@@ -13,6 +13,108 @@
   let mapInstance = null;
   let markerInstance = null;
   let currentPropId = null;
+  const geocodeCache = new Map();
+  const autoAttemptedIds = new Set();
+
+  function resolvePropCoords(p) {
+    if (!p) return { lat: NaN, lng: NaN, hasCoords: false };
+    const rawLat = p.latitude ?? p.lat ?? (p.geo && p.geo.lat);
+    const rawLng = p.longitude ?? p.lng ?? (p.geo && p.geo.lng);
+    const lat = (typeof rawLat === 'number') ? rawLat : parseFloat(rawLat);
+    const lng = (typeof rawLng === 'number') ? rawLng : parseFloat(rawLng);
+    const hasCoords = Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0);
+    return { lat, lng, hasCoords };
+  }
+
+  function buildGeocodeQueries(p) {
+    const cleanAddr = String(p.address || '')
+      .replace(/\bN[°º]\s*/gi, '')
+      .replace(/\bal\s+(?=\d)/gi, '')
+      .trim();
+    const loc = String(p.location || '').trim();
+    const queries = [];
+    if (cleanAddr) {
+      const baseLoc = loc || 'Rosario, Santa Fe, Argentina';
+      const q1 = baseLoc.toLowerCase().includes('argentina')
+        ? `${cleanAddr}, ${baseLoc}`
+        : `${cleanAddr}, ${baseLoc}, Argentina`;
+      queries.push(q1);
+      if (loc && !loc.toLowerCase().includes('rosario')) {
+        queries.push(`${cleanAddr}, Rosario, Santa Fe, Argentina`);
+      }
+    }
+    return queries;
+  }
+
+  async function geocodePropertyByAddress(p, isAuto) {
+    if (!p) return false;
+    const reqPropId = p.id;
+    const queries = buildGeocodeQueries(p);
+    const st = document.getElementById('sigStatusText');
+    const latInp = document.getElementById('fLat');
+    const lngInp = document.getElementById('fLng');
+
+    if (!queries.length) {
+      if (!isAuto && st) st.textContent = 'Ingresá una dirección o hacé clic en el mapa para ubicar la propiedad.';
+      return false;
+    }
+
+    const applyResult = (lat, lng, fromCache) => {
+      p.latitude = Number(lat.toFixed(6));
+      p.longitude = Number(lng.toFixed(6));
+      p.geoPrecision = isAuto ? 'geocoded_auto' : 'geocoded';
+      if (currentPropId === reqPropId) {
+        if (latInp) latInp.value = p.latitude.toFixed(6);
+        if (lngInp) lngInp.value = p.longitude.toFixed(6);
+        if (st) {
+          st.textContent = isAuto
+            ? `Precargado desde dirección: ${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)} (arrastrá el pin para ajustar)`
+            : `Ubicado: ${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)} (arrastrá el pin para ajustar)`;
+        }
+        updateLeafletPosition(p.latitude, p.longitude, true);
+      }
+      if (!fromCache || !isAuto) markDirtyAndSave(false);
+      else markDirtyAndSave(false);
+      return true;
+    };
+
+    for (const q of queries) {
+      const key = q.toLowerCase();
+      if (geocodeCache.has(key)) {
+        const cached = geocodeCache.get(key);
+        if (cached) return applyResult(cached.lat, cached.lng, true);
+        continue;
+      }
+      if (currentPropId === reqPropId && st) {
+        st.textContent = isAuto
+          ? 'Precargando ubicación en el mapa desde la dirección...'
+          : 'Buscando coordenadas en OpenStreetMap...';
+      }
+      try {
+        const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
+        const arr = await r.json();
+        if (Array.isArray(arr) && arr.length > 0) {
+          const lat = parseFloat(arr[0].lat);
+          const lng = parseFloat(arr[0].lon);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            geocodeCache.set(key, { lat, lng });
+            return applyResult(lat, lng, false);
+          }
+        }
+        geocodeCache.set(key, null);
+      } catch (_) {
+        if (currentPropId === reqPropId && st) {
+          st.textContent = 'Sin conexión para geocodificar. Podés ubicar el pin manualmente o ingresar Lat/Lng.';
+        }
+        return false;
+      }
+    }
+
+    if (currentPropId === reqPropId && st) {
+      st.textContent = 'No se encontró la dirección exacta. Hacé clic en el mapa para ubicarla manualmente.';
+    }
+    return false;
+  }
 
   function ensureLeaflet() {
     if (leafletLoaded && window.L) return Promise.resolve(true);
@@ -181,29 +283,9 @@
       document.getElementById('btnSigGeocode').addEventListener('click', async () => {
         const p = getSelectedProp();
         if (!p) return;
-        const q = [p.address || '', p.location || 'Rosario, Santa Fe, Argentina'].filter(Boolean).join(', ');
-        const st = document.getElementById('sigStatusText');
-        if (st) st.textContent = 'Buscando coordenadas en OpenStreetMap...';
-        try {
-          const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
-          const arr = await r.json();
-          if (Array.isArray(arr) && arr.length > 0) {
-            const lat = parseFloat(arr[0].lat);
-            const lng = parseFloat(arr[0].lon);
-            p.latitude = lat;
-            p.longitude = lng;
-            p.geoPrecision = 'geocoded';
-            latInp.value = lat.toFixed(6);
-            lngInp.value = lng.toFixed(6);
-            if (st) st.textContent = `Ubicado: ${lat.toFixed(6)}, ${lng.toFixed(6)} (arrastrá el pin para ajustar)`;
-            markDirtyAndSave(false);
-            updateLeafletPosition(lat, lng, true);
-          } else {
-            if (st) st.textContent = 'No se encontró la dirección exacta. Hacé clic en el mapa para ubicarla.';
-          }
-        } catch (_) {
-          if (st) st.textContent = 'Sin conexión para geocodificar. Podés ingresar Lat/Lng manualmente.';
-        }
+        // Forzar consulta fresca al pulsar manualmente
+        buildGeocodeQueries(p).forEach((q) => geocodeCache.delete(q.toLowerCase()));
+        await geocodePropertyByAddress(p, false);
       });
     }
   }
@@ -273,9 +355,11 @@
     const portalBadge = document.getElementById('fSourcePortalBadge');
     if (portalBadge) portalBadge.textContent = p.sourcePortal ? `Portal: ${p.sourcePortal}` : (p.sourceType || '');
 
-    const lat = (typeof p.latitude === 'number') ? p.latitude : parseFloat(p.latitude);
-    const lng = (typeof p.longitude === 'number') ? p.longitude : parseFloat(p.longitude);
-    const hasCoords = !isNaN(lat) && !isNaN(lng) && (lat !== 0 || lng !== 0);
+    const { lat, lng, hasCoords } = resolvePropCoords(p);
+    if (hasCoords && (p.latitude === undefined || p.longitude === undefined)) {
+      p.latitude = lat;
+      p.longitude = lng;
+    }
 
     const latInp = document.getElementById('fLat');
     const lngInp = document.getElementById('fLng');
@@ -286,13 +370,21 @@
     if (st) {
       st.textContent = hasCoords
         ? `Georreferenciada: ${lat.toFixed(6)}, ${lng.toFixed(6)}`
-        : 'Sin coordenadas. Usá "Ubicar por dirección" o hacé clic en el mapa.';
+        : 'Precargando ubicación desde la dirección...';
     }
 
-    if (currentPropId !== p.id) {
+    const propChanged = currentPropId !== p.id;
+    if (propChanged) {
       currentPropId = p.id;
       updateLeafletPosition(hasCoords ? lat : null, hasCoords ? lng : null, true);
+      if (!hasCoords && p.address && !autoAttemptedIds.has(p.id)) {
+        autoAttemptedIds.add(p.id);
+        geocodePropertyByAddress(p, true);
+      }
     } else if (mapInstance) {
+      if (hasCoords) {
+        updateLeafletPosition(lat, lng, false);
+      }
       setTimeout(() => { try { mapInstance.invalidateSize(); } catch (_) {} }, 100);
     }
   }

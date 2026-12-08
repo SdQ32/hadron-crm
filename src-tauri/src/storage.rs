@@ -2,11 +2,13 @@ use chrono::Local;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 
-pub const APP_VERSION: &str = "1.2.0-nightly.7";
+pub const APP_VERSION: &str = "1.2.0-nightly.9";
 pub const SCHEMA_VERSION: i32 = 2;
 pub const DEFAULT_BASE_URL: &str = "";
 
@@ -167,6 +169,7 @@ impl WorkspaceStorage {
         let sqlite_file = root.join("cartera.db");
         let st = Self { root, sqlite_file };
         st.init_sqlite()?;
+        let _ = st.ensure_pre_upgrade_snapshot();
         Ok(st)
     }
 
@@ -204,6 +207,10 @@ impl WorkspaceStorage {
                 target_id TEXT NOT NULL,
                 relation TEXT NOT NULL,
                 created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS app_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
             );
             PRAGMA user_version = {SCHEMA_VERSION};"
         ))
@@ -345,6 +352,141 @@ impl WorkspaceStorage {
 
     pub fn log_file(&self) -> PathBuf {
         self.root.join("logs").join("crm_inmobiliario.log")
+    }
+
+    pub fn check_sqlite_integrity(&self) -> Result<bool, String> {
+        let conn = self.connect()?;
+        let res: String = conn
+            .query_row("PRAGMA quick_check", [], |row| row.get(0))
+            .map_err(|e| format!("Error ejecutando PRAGMA quick_check: {e}"))?;
+        Ok(res.eq_ignore_ascii_case("ok"))
+    }
+
+    pub fn create_sqlite_snapshot(&self, dest_path: &Path) -> Result<(), String> {
+        if let Some(parent) = dest_path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if dest_path.exists() {
+            let _ = fs::remove_file(dest_path);
+        }
+        let conn = self.connect()?;
+        let dest_str = dest_path.to_string_lossy().to_string();
+        conn.execute("VACUUM INTO ?1", params![dest_str])
+            .map_err(|e| format!("Error creando snapshot SQLite (VACUUM INTO): {e}"))?;
+        Ok(())
+    }
+
+    pub fn ensure_pre_upgrade_snapshot(&self) -> Result<Option<PathBuf>, String> {
+        let conn = self.connect()?;
+        let prev_ver: Option<String> = conn
+            .query_row(
+                "SELECT value FROM app_meta WHERE key = 'last_app_version'",
+                [],
+                |row| row.get(0),
+            )
+            .ok();
+
+        let mut created_snap: Option<PathBuf> = None;
+        if let Some(ref old_v) = prev_ver {
+            if old_v != APP_VERSION {
+                let has_data: i64 = conn
+                    .query_row("SELECT COUNT(*) FROM properties", [], |row| row.get(0))
+                    .unwrap_or(0);
+                if has_data > 0 {
+                    let safe_old: String = old_v
+                        .chars()
+                        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+                        .collect();
+                    let stamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+                    let snap_dir = self.root.join("backups_manuales");
+                    let _ = fs::create_dir_all(&snap_dir);
+                    let db_snap = snap_dir.join(format!("_pre_upgrade_from_{safe_old}_{stamp}.db"));
+                    if self.create_sqlite_snapshot(&db_snap).is_ok() {
+                        created_snap = Some(db_snap.clone());
+                    }
+                    if let Ok(all_db) = self.load_database() {
+                        if let Ok(raw_json) = serde_json::to_string_pretty(&all_db) {
+                            let json_snap = snap_dir.join(format!("_pre_upgrade_from_{safe_old}_{stamp}.json"));
+                            let _ = atomic_write_bytes(&json_snap, raw_json.as_bytes());
+                        }
+                    }
+                    append_structured_log(
+                        &self.log_file(),
+                        "OK",
+                        "PRE_UPGRADE_SNAPSHOT",
+                        "Guardar snapshot inmutable automático antes de cambiar de versión",
+                        &format!("Respaldo automático creado al migrar {old_v} -> {APP_VERSION}"),
+                    );
+                    rotate_auto_snapshots(&snap_dir, 10);
+                }
+            }
+        }
+
+        let _ = conn.execute(
+            "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('last_app_version', ?1)",
+            params![APP_VERSION],
+        );
+        Ok(created_snap)
+    }
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+pub fn atomic_write_bytes(target: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("No se pudo crear carpeta destino: {e}"))?;
+    }
+    let tmp_name = format!(
+        ".{}.tmp.{}",
+        target
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("hadron"),
+        std::process::id()
+    );
+    let tmp_path = target.with_file_name(tmp_name);
+    {
+        let mut f = fs::File::create(&tmp_path)
+            .map_err(|e| format!("Error creando archivo temporal: {e}"))?;
+        f.write_all(bytes)
+            .map_err(|e| format!("Error escribiendo archivo temporal: {e}"))?;
+        let _ = f.sync_all();
+    }
+    fs::rename(&tmp_path, target).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
+        format!("Error al confirmar escritura atómica: {e}")
+    })
+}
+
+fn rotate_auto_snapshots(snap_dir: &Path, keep_latest: usize) {
+    let Ok(rd) = fs::read_dir(snap_dir) else {
+        return;
+    };
+    let mut autos: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.starts_with("_pre_upgrade_") || n.starts_with("_pre_restore_"))
+                    .unwrap_or(false)
+        })
+        .collect();
+    autos.sort();
+    if autos.len() > keep_latest {
+        for old in &autos[..autos.len() - keep_latest] {
+            let _ = fs::remove_file(old);
+        }
     }
 }
 

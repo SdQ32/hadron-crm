@@ -34,3 +34,7 @@ jobs:
       - name: Ejecutar cargo check
         working-directory: src-tauri
         run: cargo check
+
+      - name: Ejecutar pruebas unitarias y de integridad de backups
+        working-directory: src-tauri
+        run: cargo test --lib

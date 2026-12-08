@@ -1,7 +1,7 @@
 use crate::exports::export_excel_bytes_by_kind;
 use crate::storage::{
-    migrate_backup_payload, HadronConfig, WorkspaceStorage, APP_VERSION, DEFAULT_CRM_KEYS,
-    SCHEMA_VERSION,
+    atomic_write_bytes, migrate_backup_payload, sha256_hex, HadronConfig, WorkspaceStorage,
+    APP_VERSION, DEFAULT_CRM_KEYS, SCHEMA_VERSION,
 };
 use chrono::Local;
 use serde_json::{json, Value};
@@ -92,18 +92,40 @@ pub fn create_manual_backup_zip_with_bytes(
         let opts_stored =
             SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
 
-        // 1. Base de datos completa (SQLite -> JSON portable multiplataforma)
+        // 1. Base de datos completa (SQLite -> JSON portable multiplataforma) + checksum SHA-256
+        let db_json_bytes = serde_json::to_string_pretty(&db)
+            .unwrap_or_default()
+            .into_bytes();
+        let db_sha256 = sha256_hex(&db_json_bytes);
         zf.start_file(
             format!("{root_folder}/datos_sistema/database.json"),
             opts_deflated,
         )
         .map_err(|e| e.to_string())?;
-        zf.write_all(
-            serde_json::to_string_pretty(&db)
-                .unwrap_or_default()
-                .as_bytes(),
-        )
-        .map_err(|e| e.to_string())?;
+        zf.write_all(&db_json_bytes).map_err(|e| e.to_string())?;
+
+        // 1b. Snapshot binario consistente SQLite (VACUUM INTO)
+        let tmp_sql_snap = std::env::temp_dir().join(format!(
+            "hadron_snap_{}_{}.db",
+            stamp,
+            std::process::id()
+        ));
+        let mut sqlite_sha256 = String::new();
+        if st.create_sqlite_snapshot(&tmp_sql_snap).is_ok() {
+            if let Ok(sql_bytes) = fs::read(&tmp_sql_snap) {
+                sqlite_sha256 = sha256_hex(&sql_bytes);
+                if zf
+                    .start_file(
+                        format!("{root_folder}/datos_sistema/cartera_snapshot.db"),
+                        opts_deflated,
+                    )
+                    .is_ok()
+                {
+                    let _ = zf.write_all(&sql_bytes);
+                }
+            }
+            let _ = fs::remove_file(&tmp_sql_snap);
+        }
 
         // 2. Configuración del programa (Gemini, tema/perfil, matrícula, preferencias)
         let mut includes_config = false;
@@ -156,8 +178,10 @@ pub fn create_manual_backup_zip_with_bytes(
         let manifest = json!({
             "app_version": APP_VERSION,
             "schema_version": SCHEMA_VERSION,
-            "backup_format": "hadron_full_state_v3",
+            "backup_format": "hadron_full_state_v4",
             "created_at": Local::now().to_rfc3339(),
+            "database_sha256": db_sha256,
+            "sqlite_snapshot_sha256": sqlite_sha256,
             "total_properties": props.len(),
             "total_photos": photos_packed,
             "total_excel_exports": excel_buffers.len(),
@@ -204,7 +228,7 @@ incluso si se borra la carpeta de datos, y permite sincronizar Windows, macOS, L
         zf.finish().map_err(|e| e.to_string())?;
     }
 
-    fs::write(&zip_path, &buffer).map_err(|e| format!("No se pudo guardar ZIP local: {e}"))?;
+    atomic_write_bytes(&zip_path, &buffer).map_err(|e| format!("No se pudo guardar ZIP local: {e}"))?;
     Ok((zip_path, props.len(), buffer))
 }
 
@@ -238,6 +262,7 @@ pub fn restore_manual_backup_bytes(
 
     let mut manifest_val: Option<Value> = None;
     let mut raw_db_val: Option<Value> = None;
+    let mut raw_db_bytes: Vec<u8> = Vec::new();
     let mut raw_cfg_val: Option<HadronConfig> = None;
     let mut pending_media: Vec<(String, Vec<u8>)> = Vec::new();
 
@@ -256,10 +281,13 @@ pub fn restore_manual_backup_bytes(
             || name.ends_with("/database.json")
             || name == "database.json"
         {
-            let mut s = String::new();
+            let mut raw_bytes = Vec::new();
             entry
-                .read_to_string(&mut s)
+                .read_to_end(&mut raw_bytes)
                 .map_err(|e| format!("Error leyendo database.json: {e}"))?;
+            let s = String::from_utf8(raw_bytes.clone())
+                .map_err(|e| format!("Codificación UTF-8 inválida en database.json: {e}"))?;
+            raw_db_bytes = raw_bytes;
             raw_db_val = Some(
                 serde_json::from_str(&s)
                     .map_err(|e| format!("JSON inválido en backup: {e}"))?,
@@ -283,6 +311,24 @@ pub fn restore_manual_backup_bytes(
     let raw_db = raw_db_val
         .ok_or_else(|| "No se encontró database.json dentro del archivo .ZIP.".to_string())?;
 
+    // Verificación criptográfica SHA-256 (si el manifiesto v4+ incluye hash)
+    let actual_db_sha = sha256_hex(&raw_db_bytes);
+    let mut integrity_verified = false;
+    if let Some(expected_sha) = manifest_val
+        .as_ref()
+        .and_then(|m| m.get("database_sha256"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        if !expected_sha.eq_ignore_ascii_case(&actual_db_sha) {
+            return Err(format!(
+                "Backup dañado o alterado (checksum SHA-256 inválido). Esperado: {}, Actual: {}. Se abortó la restauración para proteger tus datos.",
+                expected_sha, actual_db_sha
+            ));
+        }
+        integrity_verified = true;
+    }
+
     // Automatic pre-restore safety snapshot
     let mut safety_path_str = String::new();
     if let Ok(current_all) = st.load_database() {
@@ -293,7 +339,7 @@ pub fn restore_manual_backup_bytes(
             Local::now().format("%Y%m%d_%H%M%S")
         ));
         if let Ok(txt) = serde_json::to_string_pretty(&current_all) {
-            if fs::write(&snap_file, txt).is_ok() {
+            if atomic_write_bytes(&snap_file, txt.as_bytes()).is_ok() {
                 safety_path_str = snap_file.to_string_lossy().to_string();
             }
         }
@@ -307,7 +353,7 @@ pub fn restore_manual_backup_bytes(
         if let Some(parent) = target.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        if fs::write(&target, &bytes).is_ok() {
+        if atomic_write_bytes(&target, &bytes).is_ok() {
             photos_restored += 1;
         }
     }
@@ -353,6 +399,9 @@ pub fn restore_manual_backup_bytes(
         "count": props_count,
         "photos_restored": photos_restored,
         "config_restored": config_restored,
+        "integrity_verified": integrity_verified,
+        "sqlite_healthy": st.check_sqlite_integrity().unwrap_or(false),
+        "database_sha256": actual_db_sha,
         "source_file": source_name,
         "migrated_from_schema": from_schema,
         "current_schema": to_schema,
@@ -444,4 +493,115 @@ pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
         }
     }
     Ok(out)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_ws(tag: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir().join(format!("hadron_test_{tag}_{nanos}"))
+    }
+
+    #[test]
+    fn test_full_backup_restore_roundtrip_after_total_wipe() {
+        let dir1 = temp_ws("roundtrip_src");
+        let st1 = WorkspaceStorage::new(dir1.clone()).expect("workspace 1");
+
+        // Cargar propiedad + cliente + foto real
+        let photo_dir = dir1.join("propiedades").join("RAIZ-0001").join("fotos");
+        fs::create_dir_all(&photo_dir).unwrap();
+        let fake_jpeg = vec![0xFFu8, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F'];
+        atomic_write_bytes(&photo_dir.join("foto_01.jpg"), &fake_jpeg).unwrap();
+
+        let payload = json!({
+            "properties": [{
+                "id": "p_1",
+                "code": "RAIZ-0001",
+                "folderName": "RAIZ-0001",
+                "address": "Bv. Oroño 850",
+                "location": "Rosario, Santa Fe",
+                "propertyType": "Departamento",
+                "operationType": "Venta",
+                "priceUsd": 125000,
+                "photos": [{ "file": "foto_01.jpg", "included": true }]
+            }],
+            "clients": [{ "id": "c_1", "name": "Comprador Prueba" }],
+            "inquiries": [],
+            "weekly_activity": [],
+            "sold_records": [],
+            "speech_templates": [],
+            "tasks": [],
+            "business_goals": []
+        });
+        st1.save_database(&payload).expect("save db");
+
+        let cfg = HadronConfig {
+            broker_agency: Some("Inmobiliaria Demo".into()),
+            broker_credential: Some("MAT-0000".into()),
+            ..Default::default()
+        };
+        let (_zip_path, count, zip_bytes) =
+            create_manual_backup_zip_with_bytes(&st1, Some(&cfg)).expect("create backup");
+        assert_eq!(count, 1);
+
+        // Simular borrado TOTAL de la carpeta de datos
+        fs::remove_dir_all(&dir1).unwrap();
+        assert!(!dir1.exists());
+
+        // Restaurar en carpeta limpia nueva
+        let dir2 = temp_ws("roundtrip_dst");
+        let st2 = WorkspaceStorage::new(dir2.clone()).expect("workspace 2");
+        let res = restore_manual_backup_bytes(&zip_bytes, "backup_test.zip", &st2, None)
+            .expect("restore backup");
+
+        assert_eq!(res["count"], 1);
+        assert_eq!(res["photos_restored"], 1);
+        assert_eq!(res["integrity_verified"], true);
+        assert_eq!(res["sqlite_healthy"], true);
+
+        let restored_photo = fs::read(dir2.join("propiedades/RAIZ-0001/fotos/foto_01.jpg"))
+            .expect("restored photo exists");
+        assert_eq!(restored_photo, fake_jpeg);
+
+        let reloaded = st2.load_database().expect("reload db");
+        assert_eq!(reloaded["properties"][0]["address"], "Bv. Oroño 850");
+        assert_eq!(reloaded["clients"][0]["name"], "Comprador Prueba");
+
+        let _ = fs::remove_dir_all(&dir2);
+    }
+
+    #[test]
+    fn test_restore_rejects_corrupted_sha256() {
+        let dir = temp_ws("corrupt_sha");
+        let st = WorkspaceStorage::new(dir.clone()).expect("workspace");
+        let payload = json!({
+            "properties": [{ "id": "p_1", "code": "RAIZ-0001", "address": "Calle Real 100" }],
+            "clients": [], "inquiries": [], "weekly_activity": [], "sold_records": [],
+            "speech_templates": [], "tasks": [], "business_goals": []
+        });
+        st.save_database(&payload).unwrap();
+
+        // Construir ZIP con database.json alterado respecto al hash del manifest
+        let mut buf = Vec::new();
+        {
+            let mut zf = ZipWriter::new(Cursor::new(&mut buf));
+            let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+            zf.start_file("datos_sistema/manifest.json", opts).unwrap();
+            zf.write_all(br#"{"database_sha256":"0000000000000000000000000000000000000000000000000000000000000000"}"#).unwrap();
+            zf.start_file("datos_sistema/database.json", opts).unwrap();
+            zf.write_all(br#"{"properties":[]}"#).unwrap();
+            zf.finish().unwrap();
+        }
+
+        let err = restore_manual_backup_bytes(&buf, "corrupt.zip", &st, None);
+        assert!(err.is_err(), "Debe rechazar un backup con SHA-256 inválido");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

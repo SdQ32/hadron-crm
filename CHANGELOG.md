@@ -1,5 +1,16 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.2.0-nightly.9] - 2026-12-07
+### Auditoría Sprint A1 — Blindaje de Datos, Integridad SHA-256 y Recuperación Ante Fallos
+- **Escritura atómica (`atomic_write_bytes`):** Todos los backups, fotos restauradas y snapshots se escriben primero en archivo temporal con `sync_all()` y renombrado atómico para evitar corrupción ante cortes de energía o cierres abruptos.
+- **Verificación criptográfica `SHA-256` (`hadron_full_state_v4`):** Cada backup `.ZIP` calcula e incluye el hash `SHA-256` de `database.json` y un snapshot consistente SQLite (`VACUUM INTO`); al restaurar, HADRON verifica el hash antes de tocar la base activa y ejecuta `PRAGMA quick_check` al finalizar.
+- **Pre-Upgrade Snapshot automático:** Al detectar una actualización de versión (`app_meta.last_app_version`), HADRON genera automáticamente un respaldo inmutable previo (`.db` + `.json`) con rotación de los últimos 10 snapshots.
+- **Pruebas automatizadas en CI (`cargo test --lib`):** GitHub Actions ahora ejecuta pruebas automáticas de backup completo → borrado total → restauración y rechazo de backups alterados en cada push.
+
+## [1.2.0-nightly.8] - 2026-12-07
+### Mejora de Georreferenciación SIG (Sprint V — Pre-lanzamiento v1.2.0)
+- **Precarga automática del Mapa SIG:** Al abrir una ficha, el mapa centra y coloca automáticamente el pin usando las coordenadas guardadas (`latitude`/`longitude` o campos legacy `lat`/`lng`). Si la propiedad aún no tiene coordenadas, geocodifica automáticamente la dirección + localidad (con caché en memoria y protección contra cambios rápidos de ficha) para precargar el pin sin intervención manual.
+
 ## [1.2.0-nightly.7] - 2026-12-05
 ### Correcciones de estabilidad, limpieza de textos y PDF A4 (Sprint U)
 - **Filtros del Centro de Logs:** Corregida la lectura de parámetros `?level=` en `hadron_api_bridge.js` para filtrar en tiempo real por `ERROR`, `WARNING`, `INFO` o `Todos`.
