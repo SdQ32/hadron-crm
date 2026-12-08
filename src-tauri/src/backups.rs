@@ -1,7 +1,7 @@
 use crate::exports::export_excel_bytes_by_kind;
 use crate::storage::{
     atomic_write_bytes, migrate_backup_payload, sha256_hex, HadronConfig, WorkspaceStorage,
-    APP_VERSION, DEFAULT_CRM_KEYS, SCHEMA_VERSION,
+    APP_VERSION, BACKUP_FORMAT_VERSION, DEFAULT_CRM_KEYS, SCHEMA_VERSION,
 };
 use chrono::Local;
 use serde_json::{json, Value};
@@ -178,7 +178,7 @@ pub fn create_manual_backup_zip_with_bytes(
         let manifest = json!({
             "app_version": APP_VERSION,
             "schema_version": SCHEMA_VERSION,
-            "backup_format": "hadron_full_state_v4",
+            "backup_format": BACKUP_FORMAT_VERSION,
             "created_at": Local::now().to_rfc3339(),
             "database_sha256": db_sha256,
             "sqlite_snapshot_sha256": sqlite_sha256,

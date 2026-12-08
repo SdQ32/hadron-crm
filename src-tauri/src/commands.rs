@@ -6,6 +6,9 @@ use crate::backups::{
 use crate::backups::restore_manual_backup_zip;
 use crate::exports::export_excel_by_kind;
 use crate::parser_media::{clean_services_text, clean_specs_text, ingest_named_buffers, ingest_paths, normalize_m2_breaks, sanitize_property_description};
+use crate::constants::{
+    COLD_ARCHIVE_DIR, DEFAULT_LOG_LIMIT, MAX_DB_JSON_BACKUPS_KEPT, MAX_LOG_LIMIT, MIN_LOG_LIMIT,
+};
 use crate::storage::{
     append_log_line, append_structured_log, WorkspaceStorage, APP_VERSION,
 };
@@ -605,7 +608,7 @@ pub fn cmd_get_logs(
         .unwrap_or_default()
         .trim()
         .to_uppercase();
-    let max_items = limit.unwrap_or(200).clamp(10, 1000);
+    let max_items = limit.unwrap_or(DEFAULT_LOG_LIMIT).clamp(MIN_LOG_LIMIT, MAX_LOG_LIMIT);
 
     let logs: Vec<Value> = content
         .lines()
@@ -800,7 +803,7 @@ pub fn cmd_optimize_storage(app: tauri::AppHandle) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
     let before_bytes = dir_size_bytes(&st.root);
     let stamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
-    let cold_dir = st.root.join("archivo_frio");
+    let cold_dir = st.root.join(COLD_ARCHIVE_DIR);
     let _ = fs::create_dir_all(&cold_dir);
 
     let mut db = st.load_database()?;
@@ -996,8 +999,8 @@ pub fn cmd_optimize_storage(app: tauri::AppHandle) -> Result<Value, String> {
                 .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()).map(|s| s.eq_ignore_ascii_case("json")).unwrap_or(false))
                 .collect();
             jsons.sort();
-            if jsons.len() > 5 {
-                let old_ones = &jsons[..jsons.len() - 5];
+            if jsons.len() > MAX_DB_JSON_BACKUPS_KEPT {
+                let old_ones = &jsons[..jsons.len() - MAX_DB_JSON_BACKUPS_KEPT];
                 let bzip_path = cold_dir.join(format!("backups_db_{stamp}.zip"));
                 if let Ok(f) = fs::File::create(&bzip_path) {
                     let mut zf = ZipWriter::new(f);
@@ -1048,7 +1051,7 @@ pub fn cmd_optimize_storage(app: tauri::AppHandle) -> Result<Value, String> {
 #[tauri::command]
 pub fn cmd_revert_optimization(app: tauri::AppHandle) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
-    let cold_dir = st.root.join("archivo_frio");
+    let cold_dir = st.root.join(COLD_ARCHIVE_DIR);
     if !cold_dir.is_dir() {
         return Ok(json!({
             "status": "ok",

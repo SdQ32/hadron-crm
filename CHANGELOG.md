@@ -1,5 +1,11 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.2.0-nightly.10] - 2026-12-07
+### Auditoría Sprint A2 — Modularización Rust, Cero "Números Mágicos" y Tests de Limpieza
+- **Módulo central `constants.rs`:** Centralizados todos los umbrales de imágenes, límites de logs, rotación de snapshots y versiones de esquema/backup con documentación `rustdoc` explícita.
+- **Extracción de `text_cleaners.rs`:** Separado el motor de depuración de descripciones, servicios (`Otros:`), especificaciones (`m²`) y filtro anti-fantasma (`*_files/f.txt`) desde `parser_media.rs`, acompañado de **5 pruebas unitarias automáticas** ejecutadas en CI (`cargo test --lib`, ahora 7 tests totales).
+- **Documentación de arquitectura en `lib.rs`:** Añadida documentación de crate (`//!`) describiendo responsabilidades y límites de cada módulo Rust.
+
 ## [1.2.0-nightly.9] - 2026-12-07
 ### Auditoría Sprint A1 — Blindaje de Datos, Integridad SHA-256 y Recuperación Ante Fallos
 - **Escritura atómica (`atomic_write_bytes`):** Todos los backups, fotos restauradas y snapshots se escriben primero en archivo temporal con `sync_all()` y renombrado atómico para evitar corrupción ante cortes de energía o cierres abruptos.

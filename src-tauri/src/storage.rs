@@ -8,19 +8,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 
-pub const APP_VERSION: &str = "1.2.0-nightly.9";
-pub const SCHEMA_VERSION: i32 = 2;
-pub const DEFAULT_BASE_URL: &str = "";
-
-pub const DEFAULT_CRM_KEYS: [&str; 7] = [
-    "clients",
-    "inquiries",
-    "weekly_activity",
-    "sold_records",
-    "speech_templates",
-    "tasks",
-    "business_goals",
-];
+pub use crate::constants::{
+    APP_VERSION, BACKUP_FORMAT_VERSION, DEFAULT_BASE_URL, DEFAULT_CRM_KEYS,
+    MAX_AUTO_SNAPSHOTS_KEPT, SCHEMA_VERSION, WORKSPACE_SUBDIRS,
+};
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct HadronConfig {
@@ -163,7 +154,7 @@ impl WorkspaceStorage {
 
     pub fn new(root: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(&root).map_err(|e| format!("No se pudo crear workspace: {e}"))?;
-        for sub in ["propiedades", "exportaciones", "backups_manuales", "logs"] {
+        for sub in WORKSPACE_SUBDIRS {
             let _ = fs::create_dir_all(root.join(sub));
         }
         let sqlite_file = root.join("cartera.db");
@@ -417,7 +408,7 @@ impl WorkspaceStorage {
                         "Guardar snapshot inmutable automático antes de cambiar de versión",
                         &format!("Respaldo automático creado al migrar {old_v} -> {APP_VERSION}"),
                     );
-                    rotate_auto_snapshots(&snap_dir, 10);
+                    rotate_auto_snapshots(&snap_dir, MAX_AUTO_SNAPSHOTS_KEPT);
                 }
             }
         }

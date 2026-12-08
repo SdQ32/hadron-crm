@@ -1,23 +1,15 @@
 use crate::storage::{append_structured_log, WorkspaceStorage};
 use chrono::Local;
 use image::{DynamicImage, GenericImageView, ImageFormat};
-use regex::Regex;
-use std::sync::{OnceLock, RwLock};
-
-fn rx(pattern: &'static str) -> Regex {
-    static CACHE: OnceLock<RwLock<HashMap<&'static str, Regex>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| RwLock::new(HashMap::new()));
-    if let Ok(guard) = cache.read() {
-        if let Some(r) = guard.get(pattern) {
-            return r.clone();
-        }
-    }
-    let compiled = Regex::new(pattern).expect("Invalid static regex pattern");
-    if let Ok(mut guard) = cache.write() {
-        guard.insert(pattern, compiled.clone());
-    }
-    compiled
-}
+use crate::constants::{
+    IMG_LOGO_MIN_AREA_PX, IMG_LOGO_MIN_HEIGHT_PX, IMG_LOGO_MIN_WIDTH_PX, IMG_MAX_ASPECT_RATIO,
+    IMG_MIN_HEIGHT_PX, IMG_MIN_PHOTOS_TARGET, IMG_MIN_WIDTH_PX, IMG_STATS_THUMB_SIZE,
+    LEGACY_SKIP_MIN_PHOTOS,
+};
+pub use crate::text_cleaners::{
+    cached_regex as rx, clean_services_text, clean_specs_text, is_auxiliary_asset_path,
+    is_non_property_content, normalize_m2_breaks, sanitize_property_description,
+};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -156,7 +148,7 @@ fn analyze_and_encode_image(
     let ar = (w.max(h) as f64) / (w.min(h).max(1) as f64);
 
     let small_rgb = im
-        .resize_exact(32, 32, image::imageops::FilterType::Nearest)
+        .resize_exact(IMG_STATS_THUMB_SIZE, IMG_STATS_THUMB_SIZE, image::imageops::FilterType::Nearest)
         .to_rgb8();
     let mut sum_r = 0.0;
     let mut sum_g = 0.0;
@@ -211,10 +203,10 @@ fn analyze_and_encode_image(
 
     let inst_re = rx(r"(?i)(institucional|inmobiliaria|brochure|membrete|flyer|banner|portada[-_]?emp|encabezado|pie[-_]?pagina|datos[-_]?oficina|cocir|matricula|quienes[-_]?somos|nuestros[-_]?servicios|presentacion[-_]?emp|contacto[-_]?emp)");
 
-    let is_logo_or_qr = w < 90
-        || h < 75
-        || area < 8500.0
-        || ar > 4.2
+    let is_logo_or_qr = w < IMG_LOGO_MIN_WIDTH_PX
+        || h < IMG_LOGO_MIN_HEIGHT_PX
+        || area < IMG_LOGO_MIN_AREA_PX
+        || ar > IMG_MAX_ASPECT_RATIO
         || (color_std < 11.0 && unique_ratio < 0.06);
 
     let is_institutional = inst_re.is_match(filename)
@@ -705,173 +697,9 @@ fn extract_pdf_embedded_jpegs(pdf_bytes: &[u8]) -> Vec<(Value, Vec<u8>)> {
         }
         pos += 1;
     }
-    deduplicate_photos(photos, 8)
+    deduplicate_photos(photos, IMG_MIN_PHOTOS_TARGET)
 }
 
-
-pub fn normalize_m2_breaks(raw: &str) -> String {
-    let s = raw.replace("\r\n", "\n");
-    let s = rx(r"(?i)\bm\s*\n+\s*2\b").replace_all(&s, "m²").to_string();
-    let s = rx(r"(?i)\bm2\b").replace_all(&s, "m²").to_string();
-    s
-}
-
-pub fn clean_services_text(raw: &str) -> String {
-    if raw.trim().is_empty() {
-        return String::new();
-    }
-    let normalized = normalize_m2_breaks(raw);
-    // Separar "Otros:", "Adicionales:", "Ambientes:" incluso cuando vienen pegados (ej. "VideocableOtros:")
-    let split_glued = rx(r"(?i)(?:Otros|Adicionales|Ambientes|Comodidades)\s*:\s*")
-        .replace_all(&normalized, " | ")
-        .to_string();
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut items: Vec<String> = Vec::new();
-    for tok in rx(r"\s*(?:\||·|•|\n| - |,|;)\s*").split(&split_glued) {
-        let clean = tok
-            .trim()
-            .trim_matches(|c: char| c == '-' || c == ':' || c == '.' || c == '·' || c == '•')
-            .trim()
-            .to_string();
-        let low = clean.to_lowercase();
-        if clean.len() < 2
-            || low == "otros"
-            || low == "servicios"
-            || low == "adicionales"
-            || low.starts_with("compartir")
-            || low.starts_with("imprimir")
-            || low.contains("whatsapp")
-            || low.contains("adinco")
-        {
-            continue;
-        }
-        if seen.insert(low) {
-            items.push(clean);
-        }
-    }
-    items.join(" · ")
-}
-
-pub fn clean_specs_text(raw: &str, surfaces: &str) -> String {
-    if raw.trim().is_empty() {
-        return String::new();
-    }
-    let norm = normalize_m2_breaks(raw);
-    let surf_low = normalize_m2_breaks(surfaces).to_lowercase();
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut out_lines: Vec<String> = Vec::new();
-
-    for line in norm.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let low = trimmed.to_lowercase();
-        // Cortar si entró el bloque de Superficies duplicado dentro de Características
-        if low == "superficies" || low == "superﬁcies" {
-            break;
-        }
-        if low.starts_with("compartir")
-            || low.starts_with("imprimir")
-            || low.contains("whatsapp")
-            || low.contains("adinco")
-            || low.contains("openstreetmap")
-        {
-            continue;
-        }
-        // Evitar repetir líneas de superficie que ya están en el campo Superficies
-        if !surf_low.is_empty()
-            && (low.starts_with("sup.") || low.starts_with("superficie") || low.starts_with("fondo libre") || low.starts_with("medida del terreno"))
-            && surf_low.contains(&low)
-        {
-            continue;
-        }
-        if seen.insert(low) {
-            out_lines.push(trimmed.to_string());
-        }
-    }
-    out_lines.join("\n")
-}
-
-pub fn sanitize_property_description(raw: &str) -> String {
-    if raw.trim().is_empty() {
-        return String::new();
-    }
-    let norm = normalize_m2_breaks(raw);
-    let stop_markers = [
-        "los datos de las publicaciones deber",
-        "toda la información y medidas provistas",
-        "toda la informacion y medidas provistas",
-        "fotografías no vinculantes",
-        "fotografias no vinculantes",
-        "te brindamos un servicio distinto",
-        "nota importante:",
-        "adinco ©",
-        "openstreetmap",
-        "estado de la propiedad:",
-        "superficie total:",
-        "código aviso:",
-        "codigo aviso:",
-        "contactar por whatsapp",
-        "software inmobiliario",
-        "al enviar estás aceptando",
-        "al enviar estas aceptando",
-        "cumpliendo sueños",
-        "casa central",
-        "lunes a viernes",
-        "propiedades similares",
-        "propiedades relacionadas",
-        "consultá por esta propiedad",
-        "consulta por esta propiedad",
-    ];
-    let phone_or_email_re = rx(r"(?i)^(?:\+?\d[\d\s\-]{7,}|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})$");
-    let map_ctrl_re = rx(r"^\+\s*[−\-]$");
-
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut kept: Vec<String> = Vec::new();
-    for line in norm.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let low = trimmed.to_lowercase();
-        if low == "ubicación" || low == "ubicacion" || low == "compartir" || low == "imprimir" {
-            // Si ya acumulamos descripción real, cortar acá (comienza el bloque del mapa/pie del portal)
-            if !kept.is_empty() {
-                break;
-            }
-            continue;
-        }
-        if map_ctrl_re.is_match(trimmed) {
-            if !kept.is_empty() {
-                break;
-            }
-            continue;
-        }
-        if stop_markers.iter().any(|m| low.contains(m)) {
-            if !kept.is_empty() {
-                break;
-            }
-            continue;
-        }
-        // Cortar si aparece bloque de firma institucional (ej. matrícula CCI / CUCICBA / CMCPSI)
-        if rx(r"(?i)\b(?:cci|cucicba|cmcpsi)\s*mat\.?\s*\d+").is_match(trimmed)
-            || low.contains("servicios inmobiliarios")
-        {
-            if !kept.is_empty() {
-                break;
-            }
-            continue;
-        }
-        if phone_or_email_re.is_match(trimmed) {
-            continue;
-        }
-        if seen.insert(low) {
-            kept.push(trimmed.to_string());
-        }
-    }
-    kept.join("\n")
-}
 
 pub fn parse_property_text(
     raw_text: &str,
@@ -1476,11 +1304,11 @@ pub fn extract_html_property(
         if !is_potential_image_file(img_name) {
             continue;
         }
-        if let Some(rec) = analyze_and_encode_image(bytes, img_name, false, 220, 140, idx) {
+        if let Some(rec) = analyze_and_encode_image(bytes, img_name, false, IMG_MIN_WIDTH_PX, IMG_MIN_HEIGHT_PX, idx) {
             photos.push(rec);
         }
     }
-    let photos = deduplicate_photos(photos, 8);
+    let photos = deduplicate_photos(photos, IMG_MIN_PHOTOS_TARGET);
     (prop, photos)
 }
 
@@ -1817,82 +1645,6 @@ fn upsert_property_in_db(
     (false, String::new())
 }
 
-fn is_auxiliary_asset_path(path: &Path) -> bool {
-    for comp in path.components() {
-        let s = comp.as_os_str().to_string_lossy().to_lowercase();
-        if s.ends_with("_files")
-            || s.ends_with("_archivos")
-            || s.ends_with("_ficheros")
-            || s == "archivo_frio"
-            || s == "backups_manuales"
-            || s == "backups_db"
-            || s == "__macosx"
-            || s == "node_modules"
-            || s == ".git"
-        {
-            return true;
-        }
-    }
-    false
-}
-
-fn is_non_property_content(raw: &str, filename: &str, is_txt: bool) -> bool {
-    let low_name = filename.to_lowercase();
-    if low_name == "f.txt"
-        || low_name == "robots.txt"
-        || low_name == "license.txt"
-        || low_name == "readme.txt"
-        || low_name == "leeme_resumen_cartera.txt"
-        || low_name.starts_with("crm_inmobiliario")
-    {
-        return true;
-    }
-    let sample: String = raw.chars().take(6000).collect();
-    let low = sample.to_lowercase();
-    if low.contains("copyright the closure library authors")
-        || low.contains("goog.provide(")
-        || low.contains("goog.module(")
-        || low.contains("duration-50")
-        || (raw.len() < 800 && (low.contains("recaptcha") || low.contains("googletagmanager")))
-    {
-        return true;
-    }
-    if is_txt {
-        let signals = [
-            "venta",
-            "alquiler",
-            "dormitorio",
-            "ambiente",
-            "m2",
-            "m²",
-            "u$d",
-            "usd",
-            "expensas",
-            "cochera",
-            "balcón",
-            "balcon",
-            "departamento",
-            "casa",
-            "terreno",
-            "local",
-            "ubicación",
-            "ubicacion",
-            "dirección",
-            "direccion",
-            "superficie",
-            "baño",
-            "bano",
-            "propiedad",
-        ];
-        let full_low = raw.to_lowercase();
-        let hits = signals.iter().filter(|k| full_low.contains(**k)).count();
-        if hits < 2 {
-            return true;
-        }
-    }
-    false
-}
-
 fn existing_property_photo_sigs(db: &Value, inc_code: &str, fname: &str) -> (bool, usize, HashSet<(String, usize)>) {
     let mut sigs = HashSet::new();
     if inc_code.is_empty() {
@@ -1920,7 +1672,7 @@ fn existing_property_photo_sigs(db: &Value, inc_code: &str, fname: &str) -> (boo
                 .and_then(|v| v.as_str())
                 .map(|sf| sf.eq_ignore_ascii_case(fname))
                 .unwrap_or(false);
-            let skip_all_legacy = same_source && existing_photos.len() >= 3 && sigs.is_empty();
+            let skip_all_legacy = same_source && existing_photos.len() >= LEGACY_SKIP_MIN_PHOTOS && sigs.is_empty();
             return (skip_all_legacy, existing_photos.len(), sigs);
         }
     }
@@ -2044,11 +1796,11 @@ pub fn ingest_paths(
                         if existing_count >= 1 && known_sigs.iter().any(|(n, _)| n == img_name) {
                             continue;
                         }
-                        if let Some(rec) = analyze_and_encode_image(img_bytes, img_name, false, 220, 140, idx) {
+                        if let Some(rec) = analyze_and_encode_image(img_bytes, img_name, false, IMG_MIN_WIDTH_PX, IMG_MIN_HEIGHT_PX, idx) {
                             parsed_photos.push(rec);
                         }
                     }
-                    deduplicate_photos(parsed_photos, 8)
+                    deduplicate_photos(parsed_photos, IMG_MIN_PHOTOS_TARGET)
                 };
 
                 let (is_new, pid) = upsert_property_in_db(st, &mut db, prop, photos);
