@@ -1,10 +1,11 @@
-/* src-web/css/hadron_v116_crm.css — HADRON v1.1.6 (Sprint O)
- * - Ventanas flotantes para formularios CRM
- * - Botonera sectorizada + tira semanal de calendario en Agenda Semanal
+/* src-web/css/hadron_v116_crm.css — HADRON v1.2.0-nightly.2 (Sprint Q)
+ * - Ventanas flotantes estructuradas (2 columnas con etiquetas claras) para Clientes, Consultas y Vendido
+ * - Agenda Semanal inline 50/50 de ancho fijo (sin saltos al cambiar de semana)
+ * - Calendario + Cronología ampliados y juntos
  * - Barras de progreso dopamínicas estilo casino en Proyecto de Negocios
  */
 
-/* ==================== MODALES FLOTANTES CRM ==================== */
+/* ==================== MODALES FLOTANTES CRM REESTRUCTURADOS ==================== */
 .hadron-crm-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -22,14 +23,14 @@
 }
 .hadron-crm-modal-card {
   width: 100%;
-  max-width: 760px;
-  max-height: 90dvh;
+  max-width: 720px;
+  max-height: 88dvh;
   overflow-y: auto;
   border-radius: 18px;
   background: var(--bg-surface, #1c1c1e);
   border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.14));
   box-shadow: 0 28px 70px rgba(0, 0, 0, 0.6);
-  padding: 18px;
+  padding: 18px 20px;
 }
 body.hadron-mobile .hadron-crm-modal-backdrop {
   padding-top: max(env(safe-area-inset-top, 0px), 34px) !important;
@@ -41,15 +42,74 @@ body.hadron-mobile .hadron-crm-modal-backdrop {
   justify-content: space-between;
   gap: 10px;
   padding-bottom: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
   border-bottom: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.1));
 }
+.hadron-crm-modal-slot form {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+  padding: 2px !important;
+}
+@media (max-width: 640px) {
+  .hadron-crm-modal-slot form {
+    grid-template-columns: 1fr !important;
+  }
+}
+.hadron-crm-field-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.hadron-crm-field-wrap.span-2 {
+  grid-column: 1 / -1;
+}
+.hadron-crm-field-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary, #98989d);
+}
+.hadron-crm-modal-slot form input,
+.hadron-crm-modal-slot form select {
+  width: 100% !important;
+  min-height: 36px;
+}
+.hadron-crm-modal-slot form button[type="submit"] {
+  grid-column: 1 / -1;
+  min-height: 40px;
+  font-size: 13px !important;
+  margin-top: 4px;
+}
 
-/* ==================== AGENDA SEMANAL: TIRA CALENDARIO + BOTONERA SECTORIZADA ==================== */
+/* ==================== AGENDA SEMANAL 50/50 INLINE (ANCHO FIJO SIN SALTOS) ==================== */
+.hadron-agenda-split-50 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  width: 100%;
+}
+@media (max-width: 960px) {
+  .hadron-agenda-split-50 {
+    grid-template-columns: 1fr;
+  }
+}
+.hadron-agenda-left,
+.hadron-agenda-right {
+  min-width: 0;
+  width: 100%;
+}
+#wkComputedLabel {
+  min-width: 205px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .hadron-wk-strip {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
+  gap: 5px;
   width: 100%;
 }
 .hadron-wk-strip-day {
@@ -57,14 +117,15 @@ body.hadron-mobile .hadron-crm-modal-backdrop {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  padding: 8px 4px;
-  border-radius: 12px;
+  gap: 1px;
+  padding: 6px 2px;
+  border-radius: 10px;
   border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.1));
   background: var(--bg-elevated, rgba(255, 255, 255, 0.04));
   color: var(--text-primary, #f5f5f7);
   cursor: pointer;
-  transition: all 0.16s ease;
+  transition: all 0.15s ease;
+  min-width: 0;
 }
 .hadron-wk-strip-day:hover {
   border-color: rgba(10, 132, 255, 0.6);
@@ -72,7 +133,7 @@ body.hadron-mobile .hadron-crm-modal-backdrop {
 .hadron-wk-strip-day.active {
   background: rgba(10, 132, 255, 0.22);
   border-color: #0a84ff;
-  box-shadow: 0 0 14px rgba(10, 132, 255, 0.28);
+  box-shadow: 0 0 12px rgba(10, 132, 255, 0.25);
 }
 .hadron-wk-strip-day.is-today {
   border-color: #30d158;
@@ -81,33 +142,35 @@ body.hadron-mobile .hadron-crm-modal-backdrop {
 .hadron-sector-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
+  width: 100%;
 }
-@media (max-width: 720px) {
+@media (max-width: 680px) {
   .hadron-sector-grid {
     grid-template-columns: 1fr;
   }
 }
 .hadron-sector-col {
-  border-radius: 14px;
-  padding: 10px;
+  border-radius: 12px;
+  padding: 8px;
   border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.1));
   background: rgba(255, 255, 255, 0.02);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
 }
 .hadron-sector-btn {
   text-align: left;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
-  padding: 7px 10px;
-  border-radius: 9px;
+  padding: 6px 8px;
+  border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-primary, #e5e5ea);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: all 0.14s ease;
 }
 .hadron-sector-btn:hover {
   background: rgba(255, 255, 255, 0.1);
@@ -116,19 +179,33 @@ body.hadron-mobile .hadron-crm-modal-backdrop {
   background: linear-gradient(135deg, #0a84ff, #38bdf8);
   color: #fff;
   border-color: #64d2ff;
-  box-shadow: 0 4px 14px rgba(10, 132, 255, 0.4);
+  box-shadow: 0 4px 12px rgba(10, 132, 255, 0.35);
 }
 .hadron-sector-btn.active-s {
   background: linear-gradient(135deg, #bf5af2, #ec4899);
   color: #fff;
   border-color: #f472b6;
-  box-shadow: 0 4px 14px rgba(191, 90, 242, 0.4);
+  box-shadow: 0 4px 12px rgba(191, 90, 242, 0.35);
 }
 .hadron-sector-btn.active-m {
   background: linear-gradient(135deg, #22c55e, #10b981);
   color: #fff;
   border-color: #4ade80;
-  box-shadow: 0 4px 14px rgba(48, 209, 88, 0.4);
+  box-shadow: 0 4px 12px rgba(48, 209, 88, 0.35);
+}
+
+/* ==================== CALENDARIO AMPLIADO + CRONOLOGÍA JUNTA ==================== */
+#workspaceCalendar {
+  gap: 8px !important;
+}
+@media (min-width: 1024px) {
+  #workspaceCalendar > div:first-child {
+    grid-column: span 9 / span 9 !important;
+  }
+  #workspaceCalendar > aside {
+    grid-column: span 3 / span 3 !important;
+    max-height: 78vh !important;
+  }
 }
 
 /* ==================== BARRAS DOPAMÍNICAS ESTILO CASINO (PROYECTO DE NEGOCIOS) ==================== */

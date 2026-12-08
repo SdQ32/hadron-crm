@@ -1222,7 +1222,7 @@
         overlay.classList.remove('hidden');
         overlay.classList.add('flex');
         if (window.HadronAlerts && typeof window.HadronAlerts.notifyReminder === 'function') {
-          window.HadronAlerts.notifyReminder(key, isOverdue ? 'Alta' : (cur.priority || 'Media'));
+          window.HadronAlerts.notifyReminder(key, isOverdue ? 'Alta' : (cur.priority || 'Media'), occ.isEvent ? ('Evento: ' + (cur.title || '')) : ('Recordatorio: ' + (cur.title || '')), cur.details || (occ.occDate || ''));
         }
         overlay.innerHTML = `
           <div class="cu-notif-pulse ${isOverdue ? 'is-urgent' : ''} w-full rounded-xl p-3 bg-[#1c1c1e]/95 border ${isOverdue ? 'border-[#ff453a]/60' : 'border-[#0a84ff]/60'} shadow-2xl space-y-2 text-center">

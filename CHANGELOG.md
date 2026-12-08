@@ -1,5 +1,94 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.2.0] - 2026-12-07
+### Lanzamiento Estable Multiplataforma (Windows, macOS, Linux y Android)
+- **Respaldos Integrales a Prueba de Fallos (`hadron_full_state_v4`):** El backup `.ZIP` incluye `database.json`, snapshot consistente SQLite (`VACUUM INTO`), `hadron_config.json`, 100% de las fotos de la cartera y los 6 Excel ejecutivos/CRM, con escritura atómica, verificación criptográfica `SHA-256`, `Pre-Upgrade Snapshot` automático y sincronización segura entre Desktop y Android.
+- **Ingesta Multi-Portal 10×–20× Más Rápida y Motor de Metadatos:** Soporte optimizado para ZonaProp, Argenprop, Mercado Libre, Propia, Adinco y fichas clásicas/PDF/ZIP/7z/RAR; separación automática de dirección física y título comercial, bloqueo anti-fantasma (`*_files/f.txt`) y motor de limpieza de descripciones, características y servicios (con botón retroactivo para fichas existentes).
+- **Mapa SIG Interactivo y PDF Compartido A4:** Precarga automática del pin desde coordenadas o dirección (Leaflet + OpenStreetMap), exportación de mapa estático al PDF Compartido en geometría estricta A4 (`210×296 mm`) priorizando la descripción depurada con Gemini.
+- **CRM Rediseñado y Optimizador Reversible:** Agenda Semanal 50/50 fija con etiquetas por dirección, modales flotantes reestructurados, rollback automático a **Pendiente** al borrar ventas, tooltips claros en *Ratio Cierre vs. Publicado*, filtros reales en el Centro de Logs, temas Claro/Oscuro corregidos, Opciones en 3 pestañas y botón **Revertir optimización** para recuperar fotos en frío.
+- **Distribución 4 Plataformas + Auditoría Open-Source (`docs/`):** Builds estables para Windows 11 (`.exe`), macOS Universal (`.dmg`), Linux (`.AppImage` y `.deb`) y Android (`.apk`), con pruebas automatizadas (`cargo test --lib` + `node --check`), permisos mínimos CodeQL y especificación técnica completa en `docs/`.
+
+## [1.2.0-nightly.12] - 2026-12-07
+### Auditoría Sprint A4 — Especificación Open-Source (`docs/`) y Contratos para Colaboradores
+- **Documentación viva en `docs/`:** Creados `ARCHITECTURE.md`, `DATA_SCHEMA.md`, `IPC_CONTRACTS.md` (mapa de los 29 comandos Tauri) y `BACKUP_POLICY.md` (especificación completa de `hadron_full_state_v4`, escritura atómica, `SHA-256`, `Pre-Upgrade Snapshot` y pruebas CI).
+- **Actualización de `CONTRIBUTING.md`:** Enlazada la documentación técnica y el checklist obligatorio de calidad antes de cada merge `nightly` → `main`.
+
+## [1.2.0-nightly.11] - 2026-12-07
+### Auditoría Sprint A3 — Contratos JSDoc, `hadron_constants.js`, Tokens CSS y Seguridad CI
+- **Constantes y contratos del frontend (`hadron_constants.js`):** Centralizados `Z_INDEX`, geometría `PDF_A4`, parámetros `SIG_MAP`, `LOGS` y `RATIO_THRESHOLDS` junto con tipos JSDoc (`@typedef Property`, `PropertyPhoto`, `SoldRecord`).
+- **Tokens CSS semánticos (`--z-modal`, `--z-tooltip`, `--z-loading`):** Eliminados valores sueltos de capas en `hadron.css`.
+- **Validación JS automática en CI + Permisos mínimos (CodeQL):** `check-rust.yml` ahora ejecuta `node --check` sobre todos los scripts del frontend además de `cargo check` y `cargo test --lib`, y `release-multiplatform.yml` aplica privilegio mínimo (`contents: read` global y `contents: write` exclusivo en el job de publicación).
+
+## [1.2.0-nightly.10] - 2026-12-07
+### Auditoría Sprint A2 — Modularización Rust, Cero "Números Mágicos" y Tests de Limpieza
+- **Módulo central `constants.rs`:** Centralizados todos los umbrales de imágenes, límites de logs, rotación de snapshots y versiones de esquema/backup con documentación `rustdoc` explícita.
+- **Extracción de `text_cleaners.rs`:** Separado el motor de depuración de descripciones, servicios (`Otros:`), especificaciones (`m²`) y filtro anti-fantasma (`*_files/f.txt`) desde `parser_media.rs`, acompañado de **5 pruebas unitarias automáticas** ejecutadas en CI (`cargo test --lib`, ahora 7 tests totales).
+- **Documentación de arquitectura en `lib.rs`:** Añadida documentación de crate (`//!`) describiendo responsabilidades y límites de cada módulo Rust.
+
+## [1.2.0-nightly.9] - 2026-12-07
+### Auditoría Sprint A1 — Blindaje de Datos, Integridad SHA-256 y Recuperación Ante Fallos
+- **Escritura atómica (`atomic_write_bytes`):** Todos los backups, fotos restauradas y snapshots se escriben primero en archivo temporal con `sync_all()` y renombrado atómico para evitar corrupción ante cortes de energía o cierres abruptos.
+- **Verificación criptográfica `SHA-256` (`hadron_full_state_v4`):** Cada backup `.ZIP` calcula e incluye el hash `SHA-256` de `database.json` y un snapshot consistente SQLite (`VACUUM INTO`); al restaurar, HADRON verifica el hash antes de tocar la base activa y ejecuta `PRAGMA quick_check` al finalizar.
+- **Pre-Upgrade Snapshot automático:** Al detectar una actualización de versión (`app_meta.last_app_version`), HADRON genera automáticamente un respaldo inmutable previo (`.db` + `.json`) con rotación de los últimos 10 snapshots.
+- **Pruebas automatizadas en CI (`cargo test --lib`):** GitHub Actions ahora ejecuta pruebas automáticas de backup completo → borrado total → restauración y rechazo de backups alterados en cada push.
+
+## [1.2.0-nightly.8] - 2026-12-07
+### Mejora de Georreferenciación SIG (Sprint V — Pre-lanzamiento v1.2.0)
+- **Precarga automática del Mapa SIG:** Al abrir una ficha, el mapa centra y coloca automáticamente el pin usando las coordenadas guardadas (`latitude`/`longitude` o campos legacy `lat`/`lng`). Si la propiedad aún no tiene coordenadas, geocodifica automáticamente la dirección + localidad (con caché en memoria y protección contra cambios rápidos de ficha) para precargar el pin sin intervención manual.
+
+## [1.2.0-nightly.7] - 2026-12-05
+### Correcciones de estabilidad, limpieza de textos y PDF A4 (Sprint U)
+- **Filtros del Centro de Logs:** Corregida la lectura de parámetros `?level=` en `hadron_api_bridge.js` para filtrar en tiempo real por `ERROR`, `WARNING`, `INFO` o `Todos`.
+- **Notificación de carga en segundo plano:** Corregido el orden de variables en `hadron_loading_fx.js` y conectado el cierre automático al terminar cada tarea para que el cartel nunca quede colgado.
+- **Motor de limpieza de descripciones, características y servicios:** Corta automáticamente pies de portal, mapas, avisos legales y datos de inmobiliaria en la descripción, unifica `m²`, elimina `"Otros:"` en servicios detallados y suma el botón **Limpiar descripciones y servicios duplicados** en Opciones para depurar fichas ya cargadas.
+- **PDF Compartido A4 sin desfasajes:** Ajustado `@page { size: A4 portrait; margin: 0; }` con páginas estrictas de `210mm × 296mm` y padding interno, eliminando el desborde de `20mm` que corría las hojas al imprimir o guardar como PDF.
+
+## [1.2.0-nightly.6] - 2026-12-05
+### Correcciones y mejoras UI/UX pre-estable (Sprint T)
+- **Filtros del Centro de Logs:** Conectado el filtrado real por nivel (`ERROR`, `WARNING`, `INFO`, `Todos`) entre la interfaz y Rust.
+- **Tooltip de ayuda `?` en Opciones:** Corregido el orden de capas (`z-index`) para que el cartel explicativo de *Compresión y ahorro de espacio* se muestre correctamente sobre la ventana de Opciones, tanto al pasar el cursor como al hacer clic.
+- **Rollback automático en Vendido Acumulado:** Al eliminar una operación en *Vendido Acumulado*, la propiedad vinculada vuelve retroactivamente a estado **Pendiente**.
+- **Claridad en Ratio de Cierre vs. Precio Publicado:** Agregada leyenda explicativa de la fórmula y tooltips detallados con **Precio Publicado**, **Precio de Cierre**, **Ratio (%)** y **Brecha porcentual** diferenciada por color.
+- **PDF Compartido A4 + Descripción Gemini:** Fijada la geometría estricta A4 (`210×297 mm`) con ajuste inteligente de texto y continuación limpia en Página 2 para que la descripción nunca se desborde, priorizando automáticamente la descripción depurada con Gemini cuando exista.
+
+## [1.2.0-nightly.5] - 2026-12-05
+### Nuevas funciones y mejoras (Sprint S)
+- **Backup integral de estado y sincronización (Desktop ↔ Android):** El respaldo `.ZIP` ahora incluye `database.json`, `hadron_config.json` (preferencias, Gemini, perfil de corredor), todas las fotos de la cartera (`propiedades/*/fotos/*`) y los 6 Excel ejecutivos y de seguimiento CRM. La restauración recupera el 100% del estado incluso si se borró la carpeta principal de datos, conservando la ruta local del dispositivo al sincronizar entre Windows y Android.
+- **Ingesta 10×–20× más rápida:** Caché global de expresiones regulares (`OnceLock`), passthrough directo de JPEG sin recodificar, miniaturas rápidas y salto inteligente de fotos ya existentes al actualizar propiedades.
+- **Motor de reconocimiento de metadatos multi-portal y filtro anti-fantasma:** Separa correctamente la dirección real (`streetAddress` / `item_address` / patrones de calle y altura) del título comercial en ZonaProp, Argenprop, Mercado Libre, Propia y Adinco, y bloquea carpetas auxiliares `*_files/` y archivos `f.txt` / *Closure Library*.
+- **Optimizador de espacio 100% reversible:** Archiva únicamente fotos descartadas y secundarias de propiedades Vendidas con manifiesto (`manifest_frio.json`) y agrega el botón **Revertir optimización** para recuperarlas en un clic.
+
+## [1.2.0-nightly.4] - 2026-12-04
+### Corregido y Pulido (QA Pre-Stable v1.2.0)
+- **Opciones → Apariencia y Temas:** movido `#hadronThemeConfigBox` (temas y tipografía empresarial) fuera de *Preferencias e integración Gemini* hacia la pestaña exclusiva **Apariencia y Temas**.
+- **Carga en segundo plano real:** al tocar **"Enviar a segundo plano"** en la pantalla de carga, el modal se oculta definitivamente y el progreso en vivo continúa visible en una mini-tarjeta en la zona de notificaciones (`#toastBox`) con botón *Ver*.
+- **Mapa SIG en Ficha de Publicación + Switches en Datos:** movido el mapa interactivo (Leaflet/OSM con pin arrastrable y guardado de coordenadas) a la pestaña **Ficha de Publicación**, manteniendo **Apto Crédito** y **Acepta Permuta** en **Datos, Servicios y Papeles**.
+- **Filtro anti-propiedades fantasma (ZonaProp/Closure):** bloqueados archivos auxiliares con *"Copyright The Closure Library Authors"* y códigos falsos como `DURATION-50`.
+- **Control humano de fotos descartadas:** las imágenes descartadas (QR/logos/baja resolución, excluyendo tiles de mapas) ahora se guardan con `included: false` para poder revisarlas y reactivarlas desde *"Mostrar descartadas"*, y luego comprimirlas con **Optimizar y Comprimir Base de Datos**.
+
+## [1.2.0-nightly.3] - 2026-12-03
+### Nuevo y Mejorado (Sprint R — Multi-Portal, Fotos de PDF, Campos Nuevos y SIG Mapa)
+- **Extractor Multi-Portal en Rust (`parser_media.rs`):** soporte para fichas HTML de **Propia (`propia.com.ar`)**, **Adinco (`propiedades.adinco.net`)**, **Argenprop (`argenprop.com`)**, **ZonaProp (`zonaprop.com.ar`)**, **Mercado Libre (`mercadolibre.com.ar`)** y la ficha clásica, relevando portal de origen, *Título de venta*, `Apto Crédito`, `Acepta Permuta` y coordenadas exactas (`latitude`/`longitude`).
+- **Extracción de fotos incrustadas en PDF:** escaneo nativo en Rust de imágenes JPEG embebidas dentro de archivos `.pdf` con filtrado automático de logos/QR/duplicados y guardado directo en la galería de la propiedad.
+- **Nuevos campos en UI y Excel:** agregado **🏷️ Título de venta** en la pestaña *Publicación*, switches dedicados **🏦 Apto Crédito** y **🔄 Acepta Permuta** en *Datos*, y las 5 nuevas columnas en la exportación Excel ejecutiva.
+- **SIG / Mapa Interactivo (`hadron_v120_sig_map.js`):** mapa Leaflet + OpenStreetMap en la ficha de propiedad con zoom, geocodificación por dirección (*Ubicar por dirección*) y **marcador arrastrable** que guarda la posición exacta corregida en SQLite.
+- **Imagen estática del mapa en PDF Compartido:** genera automáticamente una imagen PNG estática del mapa centrado en las coordenadas de la propiedad (con pin marcado) para incrustarla en la ficha compartida con colegas.
+
+## [1.2.0-nightly.2] - 2026-12-03
+### Corregido y Mejorado (Sprint Q — CRM, Agenda Semanal 50/50, Calendario e Íconos)
+- **Opciones en pestañas corregidas (`hadron_options_tabs.js`):** *Preferencias e integración Gemini* y *Matrícula en PDF Compartido* permanecen estrictamente en **Sistema y Preferencias**; **Apariencia y Temas** muestra exclusivamente el selector de temas y la tipografía empresarial.
+- **Agenda Semanal inline 50/50 de ancho fijo:** retirada de la ventana flotante y reestructurada con título superior, 50% izquierdo (Mes, Año, detalle de semana de ancho fijo y selector de semanas) y 50% derecho (tira de días, botonera sectorizada y campos de etiquetado/notas mostrando **dirección/nombre de propiedades** en vez de códigos).
+- **Modales flotantes CRM reestructurados:** distribución limpia en 2 columnas con etiquetas claras en *Nuevo Cliente*, *Seguimiento de Consultas y Matching* (título actualizado y botón arriba a la derecha) y *Vendido Acumulado* (bloque compacto de Dólar Oficial Promedio).
+- **Calendario ampliado + Íconos:** bloques de Calendario y Cronología unidos con mayor espacio visual (`9/3`), más íconos en las 5 pestañas del CRM y en las características de las propiedades.
+
+## [1.2.0-nightly.1] - 2026-12-03
+### Nuevo y Corregido (Sprint P — Nightly Windows + Linux Stable + Android + Modos Claros + Opciones)
+- **Alerta CodeQL #1 cerrada:** agregado bloque explícito `permissions: { contents: read }` en `.github/workflows/check-rust.yml` con soporte para rama `nightly`.
+- **Canal Nightly (solo Windows) y Stable multiplataforma con Linux (`.AppImage` y `.deb`):** los tags `*-nightly*` compilan únicamente Windows para iterar rápido; los tags estables compilan **Windows + macOS Universal + Linux (`.AppImage` y `.deb` en `ubuntu-22.04`) + Android**.
+- **Ícono oficial y Notificaciones Nativas en Android:** agregado `cargo tauri icon icons/icon.png` en el build Android (mismo ícono que Windows) y comando Rust `cmd_send_native_notification` conectado a `tauri-plugin-notification` para disparar notificaciones nativas al vencer recordatorios.
+- **Arreglo definitivo de Modos Claros:** eliminados los fondos oscuros residuales en Cartera Local y encabezado de Ficha de Propiedad, y corregidos los textos blancos invisibles en Tareas.
+- **Ventana de Opciones compacta en 3 pestañas temáticas:** *Sistema y Preferencias*, *Apariencia y Temas* y *Compresión y Respaldos* sin scrollear toda la app.
+
 ## [1.1.6] - 2026-12-03
 ### Nuevo y Mejorado (Sprint O — CRM Flotante, Agenda Sectorizada, Metas Dopamínicas y Speechs/Mails)
 - **Agenda Semanal con tira calendario Lun–Dom y botonera sectorizada:** reemplazados los selectores desplegables por una botonera visual dividida en 3 sectores (**Contactación**, **Seguimientos** y **Comercialización**) con etiqueta/vínculo combinado a Cliente o Propiedad y detalle opcional.

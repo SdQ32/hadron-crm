@@ -107,10 +107,21 @@
     document.head.appendChild(style);
   }
 
-  function notifyReminder(key, priority) {
+  function notifyReminder(key, priority, title, body) {
     if (!key || soundedKeys.has(key)) return;
     soundedKeys.add(key);
     playReminderChime(priority || 'Media');
+    // Enviar notificación nativa del sistema (Android, Windows, macOS y Linux)
+    try {
+      fetch('/api/notifications/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: title || 'HADRON · Recordatorio',
+          body: body || 'Tenés un recordatorio o evento pendiente.'
+        })
+      }).catch(() => {});
+    } catch (_) {}
   }
 
   function injectOptionsSoundControl() {

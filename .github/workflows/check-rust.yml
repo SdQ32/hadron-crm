@@ -2,10 +2,14 @@ name: Verificación rápida Rust (cargo check)
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "nightly"]
     paths:
       - "src-tauri/**"
+      - "src-web/js/**"
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   cargo-check:
@@ -31,3 +35,14 @@ jobs:
       - name: Ejecutar cargo check
         working-directory: src-tauri
         run: cargo check
+
+      - name: Ejecutar pruebas unitarias y de integridad de backups
+        working-directory: src-tauri
+        run: cargo test --lib
+
+      - name: Validar sintaxis JavaScript del frontend (node --check)
+        run: |
+          for f in src-web/js/*.js; do
+            node --check "$f"
+          done
+          echo "Todos los scripts JS pasaron la validación de sintaxis."

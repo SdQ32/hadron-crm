@@ -399,13 +399,22 @@
     if (url === '/api/property/create' && m === 'POST') return { cmd: 'cmd_create_property', args: { payload: bodyObj || {} } };
     if (url === '/api/next-code' && m === 'GET') return { cmd: 'cmd_next_code', args: {} };
     if (url === '/api/config' && m === 'POST') return { cmd: 'cmd_save_config', args: { payload: bodyObj || {} } };
-    if (url === '/api/logs' && m === 'GET') return { cmd: 'cmd_get_logs', args: {} };
+    if (url === '/api/logs' && m === 'GET') {
+      const rawStr = String(rawUrl || '');
+      const qs = rawStr.includes('?') ? new URLSearchParams(rawStr.split('?')[1]) : null;
+      const lvl = qs ? (qs.get('level') || '') : '';
+      const lim = qs && qs.get('limit') ? Number(qs.get('limit')) : 200;
+      return { cmd: 'cmd_get_logs', args: { level: lvl, limit: Number.isFinite(lim) && lim > 0 ? lim : 200 } };
+    }
     if (url === '/api/logs/client' && m === 'POST') return { cmd: 'cmd_log_client', args: { payload: bodyObj || {} } };
     if (url === '/api/logs/export' && m === 'POST') return { cmd: 'cmd_export_logs', args: {} };
     if (url === '/api/notifications/due' && m === 'GET') return { cmd: 'cmd_notifications_due', args: {} };
+    if (url === '/api/notifications/send' && m === 'POST') return { cmd: 'cmd_send_native_notification', args: { title: (bodyObj && bodyObj.title) || '', body: (bodyObj && bodyObj.body) || '' } };
     if (url === '/api/backup/export' && m === 'POST') return { cmd: 'cmd_backup_export', args: {} };
     if (url === '/api/backup/restore' && m === 'POST') return { cmd: 'cmd_backup_restore', args: {} };
     if (url === '/api/storage/optimize' && m === 'POST') return { cmd: 'cmd_optimize_storage', args: {} };
+    if (url === '/api/storage/revert' && m === 'POST') return { cmd: 'cmd_revert_optimization', args: {} };
+    if (url === '/api/storage/cleanup-texts' && m === 'POST') return { cmd: 'cmd_cleanup_portfolio_texts', args: {} };
     if (url === '/api/open-path' && m === 'POST') return {
       cmd: 'cmd_open_path',
       args: { path: (bodyObj && bodyObj.path) || '', reveal: Boolean(bodyObj && bodyObj.reveal) }

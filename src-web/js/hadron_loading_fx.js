@@ -9,6 +9,8 @@
   let rafId = null;
   let safetyTimer = null;
   let particles = [];
+  let minimizedToBg = false;
+  let bgActive = false;
 
   function initParticles(w, h) {
     const colors = ['#0a84ff', '#64d2ff', '#bf5af2', '#30d158', '#ff9f0a'];
@@ -46,16 +48,51 @@
           <div id="loadingProgressBar" class="h-full rounded-full transition-all duration-200 animate-indeterminate" style="width:35%;background:linear-gradient(90deg,#0a84ff,#64d2ff,#bf5af2);"></div>
         </div>
         <div id="loadingProgressDetail" class="text-[11px] font-mono-code text-[#8e8e93] truncate w-full min-h-[16px]"></div>
-        <button id="btnLoadingEmergencyClose" type="button" class="hidden cu-btn-secondary px-3 py-1 text-[11px] font-semibold">Ocultar pantalla de espera</button>
+        <button id="btnLoadingEmergencyClose" type="button" class="cu-btn-secondary px-3 py-1 text-[11px] font-semibold">Enviar a segundo plano</button>
       </div>
     `;
+
+    const ensureBgToast = () => {
+      const box = document.getElementById('toastBox');
+      if (!box) return null;
+      let el = document.getElementById('hadronBgProgressToast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'hadronBgProgressToast';
+        el.className = 'cu-card border border-[#0a84ff]/50 px-3.5 py-2.5 rounded-xl shadow-2xl space-y-1.5 text-xs';
+        el.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-white">⚡ Cargando en segundo plano</span>
+            <div class="flex items-center gap-1.5">
+              <span id="bgToastPct" class="font-mono-code text-[11px] text-[#64d2ff] font-bold">...</span>
+              <button id="btnRestoreBgLoading" type="button" class="cu-btn-secondary px-2 py-0.5 text-[10px]">Ver</button>
+            </div>
+          </div>
+          <div class="w-full h-1.5 bg-[#2c2c2e] rounded-full overflow-hidden">
+            <div id="bgToastBar" class="h-full rounded-full transition-all duration-200" style="width:20%;background:linear-gradient(90deg,#0a84ff,#64d2ff,#bf5af2);"></div>
+          </div>
+          <div id="bgToastDetail" class="text-[10.5px] font-mono-code text-[#98989d] truncate">Procesando archivos...</div>
+        `;
+        box.appendChild(el);
+        document.getElementById('btnRestoreBgLoading').addEventListener('click', () => {
+          minimizedToBg = false;
+          el.remove();
+          overlay.classList.remove('hidden');
+          overlay.classList.add('flex');
+        });
+      }
+      return el;
+    };
 
     const emergencyBtn = document.getElementById('btnLoadingEmergencyClose');
     if (emergencyBtn) {
       emergencyBtn.addEventListener('click', () => {
+        minimizedToBg = true;
+        bgActive = true;
         overlay.classList.add('hidden');
         overlay.classList.remove('flex');
         stopAnim();
+        ensureBgToast();
       });
     }
 
@@ -71,7 +108,6 @@
       initParticles(w, h);
 
       if (safetyTimer) clearTimeout(safetyTimer);
-      if (emergencyBtn) emergencyBtn.classList.add('hidden');
       safetyTimer = setTimeout(() => {
         if (!overlay.classList.contains('hidden') && emergencyBtn) {
           emergencyBtn.classList.remove('hidden');
@@ -148,14 +184,43 @@
         if (pct) delete pct.dataset.liveProgress;
         if (det) delete det.dataset.liveProgress;
         stopAnim();
+        if (!minimizedToBg) { const bg = document.getElementById('hadronBgProgressToast'); if (bg) bg.remove(); }
       }
     });
     obs.observe(overlay, { attributes: true, attributeFilter: ['class'] });
   }
 
+  function finishLoading() {
+    minimizedToBg = false;
+    const bgEl = document.getElementById('hadronBgProgressToast');
+    if (bgEl) bgEl.remove();
+  }
+
   function updateProgress(payload) {
     if (!payload) return;
     const overlay = document.getElementById('loadingOverlay');
+    const total = Number(payload.total || 0);
+    const current = Number(payload.current || 0);
+    const pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 12;
+
+    if (minimizedToBg) {
+      const bgEl = document.getElementById('hadronBgProgressToast');
+      if (bgEl) {
+        const b = document.getElementById('bgToastBar');
+        const p = document.getElementById('bgToastPct');
+        const d = document.getElementById('bgToastDetail');
+        if (b) b.style.width = `${Math.max(6, pct)}%`;
+        if (p) p.textContent = total > 0 ? `${pct}%` : '...';
+        if (d) d.textContent = total > 0
+          ? `${current}/${total} · +${payload.added || 0} nuevas, ${payload.merged || 0} act.`
+          : (payload.phase || 'Procesando...');
+        if (total > 0 && current >= total && String(payload.phase || '').toLowerCase().includes('guardando')) {
+          setTimeout(finishLoading, 900);
+        }
+      }
+      return;
+    }
+
     if (overlay && overlay.classList.contains('hidden')) {
       overlay.classList.remove('hidden');
       overlay.classList.add('flex');
@@ -164,10 +229,6 @@
     const pctEl = document.getElementById('loadingProgressPct');
     const subEl = document.getElementById('loadingSub');
     const detEl = document.getElementById('loadingProgressDetail');
-
-    const total = Number(payload.total || 0);
-    const current = Number(payload.current || 0);
-    const pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 12;
 
     if (bar) {
       bar.dataset.liveProgress = '1';
@@ -212,5 +273,5 @@
     init();
   }
 
-  window.HadronLoadingFX = { updateProgress };
+  window.HadronLoadingFX = { finish: finishLoading,  updateProgress };
 })();

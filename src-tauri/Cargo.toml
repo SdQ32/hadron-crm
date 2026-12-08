@@ -1,6 +1,6 @@
 [package]
 name = "hadron"
-version = "1.1.6"
+version = "1.2.0"
 description = "HADRON — CRM Inmobiliario Local-First Multiplataforma (Windows, macOS y Android)"
 authors = ["HADRON CRM Contributors"]
 license = "GPL-3.0-only"
@@ -29,3 +29,4 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 rust_xlsxwriter = "0.79"
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "5"
+sha2 = "0.10"

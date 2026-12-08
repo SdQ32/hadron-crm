@@ -1,8 +1,21 @@
+//! Núcleo Rust de HADRON CRM (Tauri 2.0).
+//!
+//! Arquitectura modular:
+//! - [`constants`]: versiones, umbrales y rutas estándar (cero números mágicos).
+//! - [`storage`]: persistencia SQLite WAL, escritura atómica, SHA-256 y snapshots Pre-Upgrade.
+//! - [`backups`]: exportación/restauración integral verificada criptográficamente (PC ↔ Android).
+//! - [`text_cleaners`]: depuración de descripciones/servicios y filtro anti-fantasma.
+//! - [`parser_media`]: ingesta multi-portal (HTML/PDF/ZIP/7z/RAR) y análisis de fotografías.
+//! - [`exports`]: generación de planillas Excel ejecutivas con estilo Cupertino.
+//! - [`commands`]: comandos Tauri IPC expuestos al frontend.
+
 pub mod backups;
 pub mod commands;
+pub mod constants;
 pub mod exports;
 pub mod parser_media;
 pub mod storage;
+pub mod text_cleaners;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -28,10 +41,13 @@ pub fn run() {
             commands::cmd_log_client,
             commands::cmd_export_logs,
             commands::cmd_notifications_due,
+            commands::cmd_send_native_notification,
             commands::cmd_backup_export,
             commands::cmd_backup_restore,
             commands::cmd_backup_restore_bytes,
             commands::cmd_optimize_storage,
+            commands::cmd_revert_optimization,
+            commands::cmd_cleanup_portfolio_texts,
             commands::cmd_open_path,
             commands::cmd_open_url,
             commands::cmd_pick_folder,

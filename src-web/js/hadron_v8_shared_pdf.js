@@ -47,6 +47,8 @@
     add('Tipología', prop.propertyType || prop.type || '');
     add('Operación', prop.operationType || '');
     add('Ubicación / Zona', prop.location || '');
+    if (prop.aptCredit) add('Apto Crédito', 'Sí — Apto crédito hipotecario');
+    if (prop.acceptsSwap) add('Acepta Permuta', 'Sí — Evalúa permuta');
     if (prop.expenses && String(prop.expenses).trim()) add('Expensas', prop.expenses);
 
     // Parse key:value pairs or bullet lines from features & services
@@ -129,7 +131,23 @@
     const typePill = opType ? `${propType} · ${opType}` : propType;
 
     const specs = extractSpecs(prop);
-    const desc = sanitizeCommercialText(prop.description || prop.postText || '');
+    // Priorizar descripción comercial depurada con Gemini (postText) cuando exista
+    const rawPreferredDesc = String(prop.postText || '').trim() || String(prop.description || '').trim();
+    const desc = sanitizeCommercialText(rawPreferredDesc);
+    const hasMap = Boolean(opts && opts.staticMapDataUrl);
+    const PDF_CFG = (window.HADRON_CONSTANTS && window.HADRON_CONSTANTS.PDF_A4) || { MAX_P1_CHARS_WITH_MAP: 480, MAX_P1_CHARS_NO_MAP: 880 };
+    const maxP1Chars = hasMap ? PDF_CFG.MAX_P1_CHARS_WITH_MAP : PDF_CFG.MAX_P1_CHARS_NO_MAP;
+    let descPage1 = desc;
+    let descOverflow = '';
+    if (desc.length > maxP1Chars) {
+      let cut = desc.lastIndexOf('\n', maxP1Chars);
+      if (cut < maxP1Chars * 0.55) cut = desc.lastIndexOf('. ', maxP1Chars);
+      if (cut < maxP1Chars * 0.55) cut = desc.lastIndexOf(' ', maxP1Chars);
+      if (cut < 120) cut = maxP1Chars;
+      descPage1 = desc.slice(0, cut + 1).trim();
+      descOverflow = desc.slice(cut + 1).trim();
+    }
+    const descFontPx = descPage1.length > 620 ? '9.6px' : (descPage1.length > 420 ? '10.2px' : '10.8px');
     const photos = getCleanPhotos(prop);
     const folder = prop.folderName || '';
     const photoUrl = (ph) => folder
@@ -189,9 +207,10 @@
             </div>`).join('')}
         </div>
 
-        ${desc ? `
+        ${hasMap ? `<div class="section-title">Ubicación en Mapa</div><div class="map-wrap"><img src="${opts.staticMapDataUrl}" alt="Mapa de ubicación" class="map-img" /></div>` : ''}
+        ${descPage1 ? `
           <div class="section-title">Descripción de la Propiedad</div>
-          <div class="desc-box">${escHtml(desc).replace(/\n/g, '<br/>')}</div>` : ''}
+          <div class="desc-box" style="font-size:${descFontPx};">${escHtml(descPage1).replace(/\n/g, '<br/>')}${descOverflow ? '<div class="desc-cont-note">Continúa en la página siguiente →</div>' : ''}</div>` : ''}
 
         ${footerHtml(1)}
       </section>`;
@@ -209,6 +228,9 @@
             <div class="p2-price">${escHtml(priceTxt)}</div>
           </header>
 
+          ${(idx === 0 && descOverflow) ? `
+            <div class="section-title" style="margin-top:0;">Descripción (continuación)</div>
+            <div class="desc-box-cont">${escHtml(descOverflow).replace(/\n/g, '<br/>')}</div>` : ''}
           <div class="compact-strip">
             ${compactSpecs.map(s => `
               <div class="compact-pill">
@@ -234,7 +256,7 @@
   <meta charset="utf-8" />
   <title>Ficha Compartida — ${escHtml(address)}</title>
   <style>
-    @page { size: A4 portrait; margin: 12mm; }
+    @page { size: A4 portrait; margin: 0; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -255,12 +277,14 @@
     }
     .toolbar button:hover { background: #0071e3; }
     .pdf-page {
-      width: 210mm; min-height: 273mm;
-      margin: 14px auto; padding: 12mm 13mm 11mm 13mm;
+      width: 210mm; height: 296mm; max-height: 296mm;
+      overflow: hidden;
+      margin: 14px auto; padding: 11mm 12mm;
       background: #ffffff;
       box-shadow: 0 8px 28px rgba(0,0,0,0.14);
       display: flex; flex-direction: column;
       page-break-after: always;
+      break-after: page;
     }
     .pdf-page:last-child { page-break-after: auto; }
     .p1-header {
@@ -281,9 +305,14 @@
     .price-label { font-size: 9px; text-transform: uppercase; letter-spacing: 0.08em; color: #aeaeb2; }
     .price-value { font-size: 17px; font-weight: 800; color: #30d158; margin-top: 1px; white-space: nowrap; }
     .hero-wrap {
-      width: 100%; height: 92mm; border-radius: 10px; overflow: hidden;
-      background: #f2f2f7; border: 1px solid #e5e5ea; margin-bottom: 12px;
+      width: 100%; height: ${hasMap ? '64mm' : '80mm'}; flex-shrink: 0; border-radius: 10px; overflow: hidden;
+      background: #f2f2f7; border: 1px solid #e5e5ea; margin-bottom: 9px;
     }
+    .map-wrap {
+      width: 100%; height: 34mm; flex-shrink: 0; border-radius: 9px; overflow: hidden;
+      border: 1px solid #d1d1d6; margin-bottom: 8px;
+    }
+    .map-img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .hero-img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .hero-empty {
       width: 100%; height: 55mm; border-radius: 10px; background: #f2f2f7;
@@ -303,9 +332,18 @@
     .spec-label { font-size: 9px; font-weight: 600; text-transform: uppercase; color: #8e8e93; }
     .spec-value { font-size: 11px; font-weight: 600; color: #1c1c1e; margin-top: 2px; line-height: 1.25; }
     .desc-box {
-      font-size: 11px; line-height: 1.5; color: #2c2c2e;
+      font-size: 10.5px; line-height: 1.42; color: #2c2c2e;
       background: #fafafa; border: 1px solid #ececef; border-radius: 8px;
-      padding: 9px 11px; flex: 1;
+      padding: 8px 10px; flex: 1; min-height: 0; overflow: hidden;
+    }
+    .desc-cont-note {
+      margin-top: 5px; font-size: 9px; font-weight: 700; color: #0a84ff; text-align: right;
+    }
+    .desc-box-cont {
+      font-size: 9.8px; line-height: 1.38; color: #2c2c2e;
+      background: #fafafa; border: 1px solid #ececef; border-radius: 8px;
+      padding: 7px 10px; margin-bottom: 8px;
+      max-height: 58mm; overflow: hidden; flex-shrink: 0;
     }
     .p2-header {
       display: flex; justify-content: space-between; align-items: center; gap: 12px;
@@ -344,9 +382,20 @@
     .legal-note { font-size: 8px; color: #636366; margin-top: 3px; line-height: 1.3; max-width: 155mm; }
     .footer-page { font-size: 9px; font-weight: 600; color: #8e8e93; white-space: nowrap; }
     @media print {
-      body { background: #ffffff; }
+      html, body { width: 210mm; background: #ffffff; margin: 0; padding: 0; }
       .toolbar { display: none !important; }
-      .pdf-page { margin: 0; padding: 0; width: auto; min-height: 270mm; box-shadow: none; }
+      .pdf-page {
+        margin: 0 !important;
+        width: 210mm !important;
+        height: 296mm !important;
+        max-height: 296mm !important;
+        padding: 11mm 12mm !important;
+        box-shadow: none !important;
+        overflow: hidden !important;
+        page-break-after: always;
+        break-after: page;
+      }
+      .pdf-page:last-child { page-break-after: auto; break-after: auto; }
     }
   </style>
 </head>
@@ -374,7 +423,13 @@
   }
 
   async function openSharedPdfPreview(prop) {
-    const rawHtml = buildSharedPdfHtml(prop);
+    let staticMapDataUrl = '';
+    if (window.HadronSIG && typeof window.HadronSIG.renderStaticMapDataUrl === 'function' && prop && prop.latitude && prop.longitude) {
+      try {
+        staticMapDataUrl = await window.HadronSIG.renderStaticMapDataUrl(prop.latitude, prop.longitude, prop.address || prop.location || '');
+      } catch (_) {}
+    }
+    const rawHtml = buildSharedPdfHtml(prop, { staticMapDataUrl });
     const html = await hydrateHtmlPhotosForPdf(rawHtml);
 
     if (document.body.classList.contains('hadron-mobile')) {

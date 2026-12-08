@@ -1,4 +1,4 @@
-name: Release Multiplataforma HADRON (Windows, macOS y Android)
+name: Release Multiplataforma HADRON (Windows, macOS, Linux y Android)
 
 on:
   push:
@@ -13,14 +13,18 @@ on:
       build_macos:
         description: "Compilar macOS Universal (.dmg Intel + Apple Silicon)"
         type: boolean
-        default: true
+        default: false
+      build_linux:
+        description: "Compilar Linux (.AppImage y .deb)"
+        type: boolean
+        default: false
       build_android:
         description: "Compilar Android (.apk firmado)"
         type: boolean
-        default: true
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-windows:
@@ -65,7 +69,9 @@ jobs:
 
   build-macos:
     name: Build macOS (Universal Intel + Apple Silicon)
-    if: github.event_name != 'workflow_dispatch' || inputs.build_macos == true
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.build_macos == true) ||
+      (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, 'nightly') && !contains(github.ref_name, 'beta') && !contains(github.ref_name, 'alpha') && !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'dev'))
     runs-on: macos-latest
     steps:
       - name: Checkout repositorio
@@ -103,9 +109,61 @@ jobs:
           path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: warn
 
+  build-linux:
+    name: Build Linux (.AppImage y .deb)
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.build_linux == true) ||
+      (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, 'nightly') && !contains(github.ref_name, 'beta') && !contains(github.ref_name, 'alpha') && !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'dev'))
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v6
+
+      - name: Dependencias de sistema Tauri (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf fuse libfuse2
+
+      - name: Instalar Rust estable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Caché de dependencias Rust (Linux)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: linux-release-rust
+
+      - name: Caché de Tauri CLI v2
+        id: cache-tauri-cli
+        uses: actions/cache@v5
+        with:
+          path: ~/.cargo/bin/cargo-tauri
+          key: tauri-cli-v2-linux-22
+
+      - name: Instalar Tauri CLI v2
+        if: steps.cache-tauri-cli.outputs.cache-hit != 'true'
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Compilar HADRON (Linux AppImage + DEB)
+        working-directory: src-tauri
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: cargo tauri build --bundles deb,appimage
+
+      - name: Subir paquetes Linux
+        uses: actions/upload-artifact@v7
+        with:
+          name: HADRON-linux-x64
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: warn
+
   build-android:
     name: Build Android (.APK)
-    if: github.event_name != 'workflow_dispatch' || inputs.build_android == true
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.build_android == true) ||
+      (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, 'nightly') && !contains(github.ref_name, 'beta') && !contains(github.ref_name, 'alpha') && !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'dev'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repositorio
@@ -145,7 +203,7 @@ jobs:
             cargo install tauri-cli --version "^2" --locked
           fi
 
-      - name: Inicializar, compilar y firmar Android APK
+      - name: Inicializar, aplicar ícono oficial, compilar y firmar Android APK
         working-directory: src-tauri
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -154,6 +212,7 @@ jobs:
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           cargo tauri android init --ci
+          cargo tauri icon icons/icon.png
           cargo tauri android build --apk
           UNSIGNED_APK=$(find gen/android/app/build/outputs/apk -name "*universal*unsigned.apk" | head -n 1)
           if [ -z "$UNSIGNED_APK" ]; then
@@ -198,9 +257,17 @@ jobs:
           path: src-tauri/gen/android/signed/HADRON-Android-signed.apk
 
   publish-release:
+    permissions:
+      contents: write
     name: Publicar GitHub Release (Tags v*)
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-windows, build-macos, build-android]
+    if: >-
+      always() &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      needs.build-windows.result == 'success' &&
+      (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped') &&
+      (needs.build-linux.result == 'success' || needs.build-linux.result == 'skipped') &&
+      (needs.build-android.result == 'success' || needs.build-android.result == 'skipped')
+    needs: [build-windows, build-macos, build-linux, build-android]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repositorio (para leer CHANGELOG.md)
@@ -214,7 +281,7 @@ jobs:
       - name: Preparar archivos de Release
         run: |
           mkdir -p release-files
-          find release-artifacts -type f \( -name "*.exe" -o -name "*.dmg" -o -name "*.apk" \) -exec cp {} release-files/ \;
+          find release-artifacts -type f \( -name "*.exe" -o -name "*.dmg" -o -name "*.apk" -o -name "*.AppImage" -o -name "*.deb" \) -exec cp {} release-files/ \;
           ls -lh release-files/
 
       - name: Extraer notas desde CHANGELOG.md
@@ -227,7 +294,7 @@ jobs:
           ver = tag.lstrip("vV")
           base_ver = re.sub(r"[a-zA-Z]+.*$", "", ver).rstrip(".-")
           cl_path = Path("CHANGELOG.md")
-          notes = f"Release multiplataforma de HADRON CRM ({tag}) para Windows 11, macOS Universal y Android."
+          notes = f"Release de HADRON CRM ({tag})."
 
           if cl_path.exists():
               text = cl_path.read_text(encoding="utf-8", errors="replace")
@@ -246,7 +313,7 @@ jobs:
               if not matched and len(sections) > 1:
                   matched = "## " + sections[1].strip()
               if matched:
-                  notes = matched + "\n\n---\n**Archivos incluidos:** instalador Windows 11 (`setup.exe`), portable (`hadron.exe`), macOS Universal (`.dmg`) y Android firmado (`.apk`)."
+                  notes = matched
 
           Path("release_notes.md").write_text(notes, encoding="utf-8")
           print(notes)
