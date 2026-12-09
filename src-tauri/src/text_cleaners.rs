@@ -53,13 +53,14 @@ pub fn deconcatenate_real_estate_text(raw: &str) -> String {
     }
     let norm = normalize_m2_breaks(raw);
     let re = cached_regex(
-        r"(?i)([^\n\s])((?:Superficies\s+y\s+medidas|Superficie\s+y\s+medidas|Superficies|Superficie\s+total|Superficie\s+cubierta|Superficie\s+semicubierta|Superficie\s+descubierta|Superficie\s+terreno|Superficie\s+del\s+terreno|Superficie\s+del\s+lote|Superficie\s+exclusiva|Superficie\s+com[uú]n|Sup\.\s*total|Sup\.\s*cubierta|Sup\.\s*semicubierta|Sup\.\s*descubierta|Sup\.\s*terreno|Sup\.\s*lote|Medidas\s+del\s+terreno|Medida\s+del\s+terreno|Medidas\s+del\s+lote|Fondo\s+libre|Frente\s+y\s+fondo|Dormitorio/s|Dormitorios|Ba[nñ]o/s|Ba[nñ]os|Toilette/s|Toilettes|Ambiente/s|Ambientes|Cochera/s|Cocheras|Antig[uü]edad|Orientaci[oó]n|Disposici[oó]n|Luminosidad|Apto\s+cr[eé]dito|Apto\s+profesional)\s*:?)",
+        r"(?i)([^\n\s])((?:Superficies\s+y\s+medidas|Superficie\s+y\s+medidas|Superficies|Superficie\s+total|Superficie\s+cubierta|Superficie\s+semicubierta|Superficie\s+descubierta|Superficie\s+terreno|Superficie\s+del\s+terreno|Superficie\s+del\s+lote|Superficie\s+exclusiva|Superficie\s+com[uú]n|Sup\.\s*total|Sup\.\s*cubierta|Sup\.\s*semicubierta|Sup\.\s*descubierta|Sup\.\s*terreno|Sup\.\s*lote|Medidas\s+del\s+terreno|Medida\s+del\s+terreno|Medidas\s+del\s+lote|Fondo\s+libre|Frente\s+y\s+fondo|Dormitorio/s|Dormitorios|Ba[nñ]o/s|Ba[nñ]os|Toilette/s|Toilettes|Ambiente/s|Ambientes|Cochera/s|Cocheras|Antig[uü]edad|Orientaci[oó]n|Disposici[oó]n|Luminosidad|Apto\s+cr[eé]dito|Apto\s+profesional))",
     );
     let step1 = re.replace_all(&norm, "$1\n$2").to_string();
     let re2 = cached_regex(
-        r"(?i)(m²|\bm\b|a[nñ]os)\s+((?:Superficies\s+y\s+medidas|Superficie\s+total|Superficie\s+cubierta|Superficie\s+semicubierta|Superficie\s+descubierta|Superficie\s+terreno|Superficie\s+del\s+terreno|Superficie\s+del\s+lote|Superficie\s+exclusiva|Superficie\s+com[uú]n|Sup\.\s*total|Sup\.\s*cubierta|Sup\.\s*semicubierta|Sup\.\s*descubierta|Sup\.\s*terreno|Sup\.\s*lote|Medidas\s+del\s+terreno|Medida\s+del\s+terreno|Fondo\s+libre|Frente\s*:|Fondo\s*:))",
+        r"(?i)(m²|m2|\bm\b|a[nñ]os)\s+((?:Superficies\s+y\s+medidas|Superficie\s+total|Superficie\s+cubierta|Superficie\s+semicubierta|Superficie\s+descubierta|Superficie\s+terreno|Superficie\s+del\s+terreno|Superficie\s+del\s+lote|Superficie\s+exclusiva|Superficie\s+com[uú]n|Sup\.\s*total|Sup\.\s*cubierta|Sup\.\s*semicubierta|Sup\.\s*descubierta|Sup\.\s*terreno|Sup\.\s*lote|Medidas\s+del\s+terreno|Medida\s+del\s+terreno|Fondo\s+libre|Frente\s*:|Fondo\s*:))",
     );
-    re2.replace_all(&step1, "$1\n$2").to_string()
+    let step2 = re2.replace_all(&step1, "$1\n$2").to_string();
+    normalize_m2_breaks(&step2)
 }
 
 fn is_surface_header(low: &str) -> bool {

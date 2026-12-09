@@ -1331,6 +1331,7 @@ pub fn extract_html_metadata_only(
     parse_property_text(&full_text, filename, "HTML", base_url, &og_url, &hints)
 }
 
+#[allow(dead_code)]
 pub fn extract_html_property(
     html_bytes: &[u8],
     filename: &str,
