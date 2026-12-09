@@ -595,14 +595,14 @@ pub fn restore_selective_backup_bytes(
     }
 
     // Snapshot preventivo automático antes de modificar la base activa
-    let safety_path = create_manual_backup_zip(st, None)
+    let safety_path = create_manual_backup_zip_with_bytes(st, None)
         .ok()
-        .map(|p| p.to_string_lossy().to_string())
+        .map(|(p, _, _)| p.to_string_lossy().to_string())
         .unwrap_or_default();
 
     let mut live_db = st.load_database()?;
     let replace_mode = mode.trim().eq_ignore_ascii_case("replace");
-    let mut restored_counts = Map::new();
+    let mut restored_counts = serde_json::Map::new();
 
     if target_keys.contains(&"notes") {
         let notes_dir = st.notes_dir();
@@ -890,7 +890,7 @@ mod tests {
         db["inquiries"] = json!([{ "id": "i_1", "name": "Lead Backup", "channel": "WhatsApp" }]);
         st.save_database(&db).expect("save initial db");
 
-        let zip_path = create_manual_backup_zip(&st, None).expect("create backup zip");
+        let (zip_path, _, _) = create_manual_backup_zip_with_bytes(&st, None).expect("create backup zip");
 
         // Modificar la DB activa (simular pérdida de clientes/vendidos pero agregando una propiedad nueva y un cliente nuevo)
         let mut live = st.load_database().expect("load live");
@@ -950,7 +950,7 @@ mod tests {
         .expect("save md note");
         assert!(st.notes_dir().join("Estrategia Q4.md").exists());
 
-        let zip_path = create_manual_backup_zip(&st, None).expect("create backup zip");
+        let (zip_path, _, _) = create_manual_backup_zip_with_bytes(&st, None).expect("create backup zip");
 
         let _ = fs::remove_dir_all(st.notes_dir());
         assert!(!st.notes_dir().join("Estrategia Q4.md").exists());

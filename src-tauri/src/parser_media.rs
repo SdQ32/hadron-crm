@@ -7,8 +7,8 @@ use crate::constants::{
     LEGACY_SKIP_MIN_PHOTOS,
 };
 pub use crate::text_cleaners::{
-    cached_regex as rx, clean_services_text, clean_services_with_context, clean_specs_text, infer_contextual_property_type,
-    is_auxiliary_asset_path, is_non_property_content, normalize_m2_breaks,
+    cached_regex as rx, clean_services_with_context, infer_contextual_property_type,
+    is_auxiliary_asset_path, is_non_property_content,
     sanitize_property_description, split_and_clean_features_and_surfaces,
 };
 use serde_json::{json, Map, Value};
