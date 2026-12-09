@@ -61,7 +61,7 @@
         <div class="flex items-center gap-2">
           <span class="text-[14px] font-semibold tracking-tight text-white">hadron</span>
           <span class="text-[10px] font-semibold tracking-widest uppercase px-1.5 py-0.5 rounded-md bg-white/10 text-[#d1d1d6]">RAÍZ</span>
-          <span id="appVersionBadge" class="text-[10px] font-mono-code text-[#8e8e93]">v1.3.0-nightly.7</span>
+          <span id="appVersionBadge" class="text-[10px] font-mono-code text-[#8e8e93]">v1.3.0-nightly.8</span>
           <span id="saveDot" class="w-2 h-2 rounded-full bg-[#30d158] ml-0.5" title="Todo guardado"></span>
           <span id="saveText" class="hidden sm:inline text-[11px] text-[#8e8e93]">Guardado</span>
         </div>
@@ -899,9 +899,15 @@
               <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Motor de tareas asíncronas en segundo plano: procesa carpetas de 3.900+ archivos, archivos comprimidos (.ZIP, .7z, .RAR), PDFs multipágina y páginas web guardadas (HTML + _files) filtrando duplicados, logos, QR y teselas del mapa.">?</button>
             </div>
           </div>
-          <button id="btnGoManualFromUpload" type="button" class="cu-btn-secondary px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnImportMdFromFiles" type="button" class="cu-btn-secondary px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5" title="Importar notas Markdown (.md) desde Obsidian, Logseq o Notion a la categoría General">
+              <i data-lucide="file-text" class="w-3.5 h-3.5 text-[#64d2ff]"></i><span>Importar Notas (.md)</span>
+            </button>
+            <input id="inputImportMdFromFiles" type="file" accept=".md,.markdown,text/markdown,text/plain" multiple class="hidden" />
+            <button id="btnGoManualFromUpload" type="button" class="cu-btn-secondary px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
             <i data-lucide="plus" class="w-3.5 h-3.5 text-[#0a84ff]"></i><span>O crear propiedad manualmente</span>
           </button>
+          </div>
         </div>
 
         <div id="dropZone" class="border-2 border-dashed border-white/15 hover:border-[#0a84ff] bg-[#141416] rounded-2xl p-10 text-center transition-colors space-y-4">
@@ -1020,110 +1026,152 @@
     </section>
 
     <!-- ===================================================================== -->
-    <!-- MAIN TAB 5: NOTAS INTERCONECTADAS (.md) — SPRINT Z                    -->
+    <!-- MAIN TAB 5: NOTAS INTERCONECTADAS (.md) — SPRINT AB (MINIMALISTA)     -->
     <!-- ===================================================================== -->
     <section id="sectionNotas" class="hidden">
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <!-- COLUMNA IZQUIERDA: CATEGORÍAS + BUSCADOR + LISTA DE NOTAS -->
-        <div class="lg:col-span-4 xl:col-span-3 space-y-3">
-          <!-- Categorías (metadatos con ícono) -->
-          <div class="cu-card p-3.5 space-y-2.5">
+      <div class="cu-card overflow-hidden flex flex-col lg:flex-row min-h-[680px]">
+        <!-- PANEL LATERAL UNIFICADO (CATEGORÍAS + NOTAS) PEGADO A LA NOTA -->
+        <aside class="w-full lg:w-[270px] shrink-0 border-b lg:border-b-0 lg:border-r border-white/10 bg-black/20 flex flex-col">
+          <!-- Bloque Categorías -->
+          <div class="p-3 space-y-2">
             <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5">
-                <i data-lucide="folder-tree" class="w-3.5 h-3.5 text-[#64d2ff]"></i>
-                <h3 class="text-xs font-semibold uppercase tracking-wider text-[#d1d1d6]">Categorías</h3>
-              </div>
-              <button id="btnToggleNewCat" type="button" class="cu-btn-secondary px-2 py-1 text-[11px] font-medium">+ Categoría</button>
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Categorías</span>
+              <button id="btnToggleNewCat" type="button" class="w-6 h-6 rounded-md bg-white/5 hover:bg-white/15 text-xs text-white font-bold flex items-center justify-center transition" title="Nueva categoría">+</button>
             </div>
-            <form id="formNewNoteCategory" class="hidden cu-elevated p-2.5 space-y-2">
-              <input id="newNoteCatName" type="text" placeholder="Ej. Tasaciones, Legal, Obras..." class="cu-input w-full px-2.5 py-1.5 text-xs" required />
-              <div id="noteCatIconPicker" class="flex flex-wrap gap-1"></div>
-              <div class="flex justify-end gap-1.5 pt-1">
-                <button id="btnCancelNewCat" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px]">Cancelar</button>
-                <button type="submit" class="cu-btn-primary px-3 py-1 text-[11px] font-semibold">Crear</button>
+            <form id="formNewNoteCategory" class="hidden cu-elevated p-2 space-y-2">
+              <input id="newNoteCatName" type="text" placeholder="Nombre de categoría..." class="cu-input w-full px-2 py-1 text-xs" required />
+              <div id="noteCatIconPicker" class="grid grid-cols-8 gap-1"></div>
+              <div class="flex justify-end gap-1.5 pt-0.5">
+                <button id="btnCancelNewCat" type="button" class="cu-btn-secondary px-2 py-1 text-[10.5px]">Cancelar</button>
+                <button type="submit" class="cu-btn-primary px-2.5 py-1 text-[10.5px] font-semibold">Crear</button>
               </div>
             </form>
-            <div id="notesCategoriesList" class="space-y-1 max-h-48 overflow-y-auto pr-0.5"></div>
+            <div id="notesCategoriesList" class="space-y-0.5 max-h-44 overflow-y-auto pr-0.5"></div>
           </div>
 
-          <!-- Buscador contextual + Lista de notas -->
-          <div class="cu-card p-3.5 space-y-2.5">
+          <!-- Separador sutil entre Categorías y Notas -->
+          <div class="border-t border-white/10"></div>
+
+          <!-- Bloque Notas: Buscador + botón "+" + Lista minimalista -->
+          <div class="p-3 flex-1 flex flex-col space-y-2 min-h-0">
             <div class="flex items-center gap-1.5">
-              <button id="btnNewNote" type="button" class="cu-btn-primary flex-1 px-3 py-1.5 text-xs font-semibold">+ Nueva Nota</button>
-              <button id="btnImportMdNote" type="button" class="cu-btn-secondary px-2.5 py-1.5 text-xs" title="Importar archivos .md desde Obsidian, Logseq o Notion">Importar .md</button>
-              <input id="inputImportMdFile" type="file" accept=".md,.markdown,text/markdown,text/plain" multiple class="hidden" />
+              <input id="notesSearchInput" type="search" placeholder="Buscar notas..." class="cu-input flex-1 min-w-0 px-2.5 py-1.5 text-xs" />
+              <button id="btnNewNote" type="button" class="cu-btn-primary w-8 h-8 shrink-0 rounded-lg text-base font-bold flex items-center justify-center" title="Nueva nota">+</button>
             </div>
-            <div class="relative">
-              <input id="notesSearchInput" type="search" placeholder="Buscar notas por contexto, título o contenido..." class="cu-input w-full px-3 py-1.5 text-xs" />
-            </div>
-            <div id="notesListSidebar" class="space-y-1.5 max-h-[460px] overflow-y-auto pr-0.5"></div>
+            <div id="notesListSidebar" class="flex-1 overflow-y-auto pr-0.5"></div>
           </div>
-        </div>
+        </aside>
 
-        <!-- COLUMNA DERECHA: EDITOR MARKDOWN + AUTOCOMPLETADO [[...]] + VISTA PREVIA -->
-        <div class="lg:col-span-8 xl:col-span-9">
-          <div id="notesEmptyState" class="cu-card p-10 text-center space-y-3">
+        <!-- VENTANA CENTRAL DE NOTA (COLUMNA ÚNICA, CRECE HACIA ABAJO) -->
+        <div class="flex-1 min-w-0 flex flex-col">
+          <div id="notesEmptyState" class="p-12 text-center space-y-3 my-auto">
             <div class="text-3xl">📝</div>
             <h3 class="text-base font-semibold text-white">Tus Notas Interconectadas (.md)</h3>
             <p class="text-xs text-[#98989d] max-w-md mx-auto leading-relaxed">
-              Creá una nota o importá archivos Markdown existentes. Usá <code class="font-mono-code text-[#64d2ff]">[[</code> dentro del texto para enlazar propiedades, clientes, búsquedas, tareas o actividades del CRM. Todas las notas se guardan en formato <code class="font-mono-code text-[#30d158]">.md</code> y se incluyen en tus backups.
+              Creá una nota con <strong>+</strong> o importá archivos <code class="font-mono-code text-[#30d158]">.md</code> desde <strong>Archivos y Exportaciones</strong>. Usá <code class="font-mono-code text-[#64d2ff]">[[</code> dentro del texto para enlazar propiedades, clientes, búsquedas, tareas o actividades.
             </p>
           </div>
 
-          <div id="notesEditorWrap" class="hidden cu-card p-4 sm:p-5 space-y-3">
-            <!-- Encabezado: Título grande en negrita (= nombre del archivo .md) -->
-            <div class="space-y-2 border-b border-white/10 pb-3">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <input id="noteTitleInput" type="text" placeholder="Título de la nota..." class="flex-1 min-w-[220px] bg-transparent border-0 outline-none text-2xl font-bold text-white placeholder-[#636366] focus:ring-0 p-0" />
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <span id="noteSaveStatus" class="text-[11px] font-mono-code text-[#30d158]">Guardado ✓</span>
-                  <button id="btnSaveNoteNow" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-medium">Guardar</button>
-                  <button id="btnDeleteNote" type="button" class="px-2.5 py-1 rounded-lg bg-[#ff453a]/15 hover:bg-[#ff453a]/30 text-[#ff453a] text-[11px] font-medium transition">Eliminar</button>
+          <div id="notesEditorWrap" class="hidden flex-1 flex flex-col">
+            <!-- Barra superior minimalista a la izquierda: ⋮ Submenú | ? Ayuda | Switch animado Live Preview / Vista Previa -->
+            <div class="relative flex items-center justify-between px-4 sm:px-6 pt-3 pb-2 border-b border-white/5">
+              <div class="flex items-center gap-2">
+                <!-- Submenú 3 puntos verticales -->
+                <div class="relative">
+                  <button id="btnNoteMenu" type="button" class="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 text-[#d1d1d6] hover:text-white flex items-center justify-center text-base font-bold transition" title="Opciones de la nota">⋮</button>
+                  <div id="noteContextMenu" class="hidden absolute left-0 top-9 w-64 rounded-xl bg-[#1c1c1e] border border-white/15 shadow-2xl z-40 p-3 space-y-2.5 text-xs">
+                    <div class="space-y-1">
+                      <div class="text-[10px] uppercase tracking-wider text-[#8e8e93]">Archivo Markdown</div>
+                      <div id="noteFilenameBadge" class="px-2 py-1 rounded-md bg-black/50 font-mono-code text-[10.5px] text-[#64d2ff] truncate"></div>
+                    </div>
+                    <div class="space-y-1">
+                      <label for="noteCategorySelect" class="block text-[10px] uppercase tracking-wider text-[#8e8e93]">Categoría</label>
+                      <select id="noteCategorySelect" class="cu-input w-full px-2 py-1 text-xs"></select>
+                    </div>
+                    <div class="flex items-center gap-1.5 pt-1">
+                      <button id="btnSaveNoteNow" type="button" class="cu-btn-primary flex-1 py-1.5 text-xs font-semibold">Guardar</button>
+                      <button id="btnDeleteNote" type="button" class="px-3 py-1.5 rounded-lg bg-[#ff453a]/15 hover:bg-[#ff453a]/30 text-[#ff453a] text-xs font-semibold transition">Eliminar</button>
+                    </div>
+                    <div class="pt-2 border-t border-white/10 space-y-1 text-[11px] text-[#98989d]">
+                      <div class="flex items-center justify-between">
+                        <span>Estado:</span>
+                        <span id="noteSaveStatus" class="font-mono-code text-[#30d158]">Guardado ✓</span>
+                      </div>
+                      <div class="flex items-center justify-between">
+                        <span>Creada:</span>
+                        <span id="noteCreatedAtMeta" class="font-mono-code text-[#d1d1d6]">—</span>
+                      </div>
+                      <div class="flex items-center justify-between">
+                        <span>Palabras:</span>
+                        <span id="noteWordCountMeta" class="font-mono-code text-[#d1d1d6]">0 palabras</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Signo de pregunta ? con guía de sintaxis Markdown + [[Vincular CRM]] -->
+                <div class="relative">
+                  <button id="btnNoteHelp" type="button" class="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 text-[#98989d] hover:text-white flex items-center justify-center text-xs font-bold transition" title="Guía rápida de Markdown y vínculos CRM">?</button>
+                  <div id="noteHelpPopover" class="hidden absolute left-0 top-9 w-72 rounded-xl bg-[#1c1c1e] border border-white/15 shadow-2xl z-40 p-3.5 space-y-2 text-[11px] text-[#e5e5ea]">
+                    <div class="font-bold text-white text-xs border-b border-white/10 pb-1.5">Sintaxis Markdown y Vínculos</div>
+                    <div class="grid grid-cols-2 gap-y-1 gap-x-2 font-mono-code text-[10.5px]">
+                      <span class="text-[#64d2ff]"># Título</span><span class="text-[#98989d] font-sans">Encabezado H1</span>
+                      <span class="text-[#64d2ff]">## Subtítulo</span><span class="text-[#98989d] font-sans">Encabezado H2</span>
+                      <span class="text-[#64d2ff]">**texto**</span><span class="text-[#98989d] font-sans">Negrita (B)</span>
+                      <span class="text-[#64d2ff]">*texto*</span><span class="text-[#98989d] font-sans">Cursiva (I)</span>
+                      <span class="text-[#64d2ff]">- ítem</span><span class="text-[#98989d] font-sans">Lista</span>
+                      <span class="text-[#64d2ff]">- [ ] tarea</span><span class="text-[#98989d] font-sans">Casilla de tarea</span>
+                      <span class="text-[#64d2ff]">&gt; cita</span><span class="text-[#98989d] font-sans">Cita / Callout</span>
+                      <span class="text-[#30d158]">[[...]]</span><span class="text-[#98989d] font-sans">Vincular CRM</span>
+                    </div>
+                    <div class="text-[10.5px] text-[#98989d] pt-1 border-t border-white/10 leading-relaxed">
+                      Escribí <code class="font-mono-code text-[#30d158]">[[</code> para buscar, abrir, editar o crear Propiedades, Clientes, Búsquedas, Tareas, Actividades u otras Notas.
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Switch animado estilo interruptor de luz (Live Preview / Vista Previa no editable) -->
+                <div class="flex items-center gap-2 ml-1">
+                  <button id="btnNoteModeSwitch" type="button" aria-pressed="false" class="relative w-11 h-6 rounded-full border border-white/20 bg-white/15 transition-colors duration-300 flex items-center px-0.5 cursor-pointer" title="Alternar entre Live Preview editable y Vista Previa de solo lectura">
+                    <span id="noteSwitchKnob" class="w-5 h-5 rounded-full bg-white text-[10px] shadow-md flex items-center justify-center transition-transform duration-300 ease-out" style="transform:translateX(0px);">✏️</span>
+                  </button>
+                  <span id="noteSwitchLabel" class="text-[11px] font-medium text-[#98989d]">Live Preview</span>
                 </div>
               </div>
-              <div class="flex flex-wrap items-center gap-2 text-xs">
-                <span id="noteFilenameBadge" class="px-2 py-0.5 rounded-md bg-black/40 border border-white/10 font-mono-code text-[10.5px] text-[#64d2ff]"></span>
-                <select id="noteCategorySelect" class="cu-input px-2 py-1 text-[11px]" title="Categoría de la nota"></select>
-                <input id="noteTagsInput" type="text" placeholder="Etiquetas separadas por coma (ej. tasación, centro)" class="cu-input flex-1 min-w-[160px] px-2.5 py-1 text-[11px]" />
-                <div class="cu-segmented flex items-center gap-0.5 text-[11px] ml-auto">
-                  <button type="button" data-note-mode="edit" class="cu-seg-btn px-2.5 py-1">Editar</button>
-                  <button type="button" data-note-mode="split" class="cu-seg-btn active px-2.5 py-1">Dividida</button>
-                  <button type="button" data-note-mode="preview" class="cu-seg-btn px-2.5 py-1">Vista previa</button>
-                </div>
-              </div>
             </div>
 
-            <!-- Barra rápida de formato Markdown + [[vínculo]] -->
-            <div class="flex flex-wrap items-center gap-1 text-[11px]">
-              <button type="button" data-md-fmt="h1" class="cu-btn-secondary px-2 py-1 font-bold" title="Encabezado H1">H1</button>
-              <button type="button" data-md-fmt="h2" class="cu-btn-secondary px-2 py-1 font-bold" title="Encabezado H2">H2</button>
-              <button type="button" data-md-fmt="bold" class="cu-btn-secondary px-2 py-1 font-bold" title="Negrita">B</button>
-              <button type="button" data-md-fmt="italic" class="cu-btn-secondary px-2 py-1 italic" title="Cursiva">I</button>
-              <button type="button" data-md-fmt="list" class="cu-btn-secondary px-2 py-1" title="Lista">• Lista</button>
-              <button type="button" data-md-fmt="check" class="cu-btn-secondary px-2 py-1" title="Checkbox">☑ Tarea</button>
-              <button type="button" data-md-fmt="quote" class="cu-btn-secondary px-2 py-1" title="Cita / Callout">&gt; Cita</button>
-              <button type="button" data-md-fmt="link" class="px-2.5 py-1 rounded-lg bg-[#0a84ff]/20 hover:bg-[#0a84ff]/35 border border-[#0a84ff]/40 text-[#64d2ff] font-mono-code font-semibold transition" title="Insertar vínculo [[...]] a Propiedad, Cliente, Búsqueda o Tarea">[[ Vincular CRM ]]</button>
+            <!-- Cuerpo principal de la nota (crece verticalmente hacia abajo) -->
+            <div class="flex-1 px-6 sm:px-10 py-5 space-y-4">
+              <input id="noteTitleInput" type="text" placeholder="Título de la nota..." class="w-full bg-transparent border-0 outline-none text-2xl sm:text-3xl font-bold text-white placeholder-[#636366] focus:ring-0 p-0" />
+
+              <!-- Editor Markdown auto-creciente (visible al editar) -->
+              <div id="noteEditPane" class="hidden relative">
+                <textarea id="noteBodyInput" rows="12" placeholder="Escribí tu nota en Markdown... Usá [[ para vincular propiedades, clientes, búsquedas, tareas, eventos o actividades." class="w-full bg-transparent border-0 outline-none focus:ring-0 text-[13px] font-mono-code text-[#e5e5ea] leading-relaxed resize-none overflow-hidden min-h-[320px] p-0"></textarea>
+                <div id="noteLinkAutocomplete" class="hidden absolute left-0 right-0 top-full mt-1 max-h-60 overflow-y-auto rounded-xl bg-[#1c1c1e] border border-[#0a84ff]/50 shadow-2xl z-30 py-1 divide-y divide-white/5"></div>
+              </div>
+
+              <!-- Vista renderizada (Live Preview al salir de edición o Vista Previa no editable) -->
+              <div id="noteRenderedCanvas" class="min-h-[320px] cursor-text"></div>
             </div>
 
-            <!-- Área de Edición + Vista Previa -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div id="noteEditPane" class="relative flex flex-col">
-                <textarea id="noteBodyInput" rows="18" placeholder="Escribí tu nota en Markdown... Usá [[ para vincular propiedades, clientes, búsquedas, tareas, eventos o actividades." class="cu-input w-full flex-1 min-h-[380px] p-3 text-xs font-mono-code leading-relaxed resize-y"></textarea>
-                <!-- Popover de Autocompletado [[...]] -->
-                <div id="noteLinkAutocomplete" class="hidden absolute left-2 right-2 bottom-2 max-h-60 overflow-y-auto rounded-xl bg-[#1c1c1e] border border-[#0a84ff]/50 shadow-2xl z-30 py-1 divide-y divide-white/5"></div>
+            <!-- Pie de Vínculos y Menciones no vinculadas (Entrantes y Salientes) -->
+            <div class="px-6 sm:px-10 py-4 border-t border-white/10 bg-black/15 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div class="space-y-1">
+                <div class="text-[10px] font-semibold uppercase tracking-wider text-[#64d2ff]">Vínculos salientes</div>
+                <div id="noteOutgoingLinks" class="flex flex-wrap items-center gap-1.5"></div>
               </div>
-              <div id="notePreviewPane" class="cu-elevated p-4 min-h-[380px] max-h-[540px] overflow-y-auto">
-                <div id="notePreviewContent"></div>
+              <div class="space-y-1">
+                <div class="text-[10px] font-semibold uppercase tracking-wider text-[#30d158]">Vínculos entrantes</div>
+                <div id="noteIncomingLinks" class="flex flex-wrap items-center gap-1.5"></div>
               </div>
-            </div>
-
-            <!-- Barra de vínculos detectados + Backlinks -->
-            <div class="space-y-2 pt-2 border-t border-white/10">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="text-[10px] uppercase tracking-wider text-[#98989d] mr-1">Vínculos:</span>
-                <div id="noteDetectedLinks" class="flex flex-wrap items-center gap-1.5"></div>
+              <div class="space-y-1">
+                <div class="text-[10px] font-semibold uppercase tracking-wider text-[#ff9f0a]">Menciones no vinculadas (salientes)</div>
+                <div id="noteUnlinkedOut" class="flex flex-wrap items-center gap-1.5"></div>
               </div>
-              <div id="noteBacklinks" class="flex flex-wrap items-center gap-1.5"></div>
+              <div class="space-y-1">
+                <div class="text-[10px] font-semibold uppercase tracking-wider text-[#bf5af2]">Menciones no vinculadas (entrantes)</div>
+                <div id="noteUnlinkedIn" class="flex flex-wrap items-center gap-1.5"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -1458,6 +1506,26 @@
     </form>
   </div>
 
+  <!-- MODAL ELIMINAR CATEGORÍA DE NOTAS (MOVER O ELIMINAR NOTAS) -->
+  <div id="deleteNoteCatModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="cu-card shadow-2xl max-w-md w-full p-6 space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <h3 id="delCatModalTitle" class="text-sm font-bold text-white">Eliminar categoría</h3>
+        <button id="btnCloseDelCatModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+      </div>
+      <p id="delCatModalDesc" class="text-xs text-[#aeaeb2] leading-relaxed"></p>
+      <div class="space-y-1.5 cu-elevated p-3">
+        <label for="delCatTargetSelect" class="block text-[11px] text-[#98989d]">Mover las notas existentes a otra categoría:</label>
+        <select id="delCatTargetSelect" class="cu-input w-full px-2.5 py-1.5 text-xs"></select>
+      </div>
+      <div class="flex flex-col gap-2 pt-2 border-t border-white/10">
+        <button id="btnDelCatMoveNotes" type="button" class="cu-btn-primary w-full py-2 text-xs font-semibold">Eliminar categoría y mover sus notas</button>
+        <button id="btnDelCatDeleteAll" type="button" class="w-full py-2 rounded-xl bg-[#ff453a]/20 hover:bg-[#ff453a]/35 border border-[#ff453a]/40 text-[#ff453a] text-xs font-semibold transition">Eliminar categoría y TODAS sus notas (.md)</button>
+        <button id="btnCancelDelCatModal" type="button" class="cu-btn-secondary w-full py-1.5 text-xs">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL ADVERTENCIA RESTAURACIÓN DE BACKUP COMPLETO -->
   <div id="fullRestoreWarnModal" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
     <div class="cu-card shadow-2xl max-w-lg w-full p-6 space-y-4 my-auto border border-[#ff453a]/40">
@@ -1634,6 +1702,12 @@
           <div>
             <label class="block text-[11px] text-[#98989d] mb-1">Autoguardado (seg)</label>
             <input id="cfgAutosave" type="number" min="10" max="300" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
+          </div>
+          <div class="sm:col-span-2 pt-1">
+            <label class="inline-flex items-center gap-2 text-xs text-white cursor-pointer">
+              <input id="optNotesLivePreview" type="checkbox" class="accent-[#0a84ff] w-4 h-4" checked />
+              <span><strong>Live Preview en Notas:</strong> renderizar Markdown y botones clicables automáticamente al salir de la edición</span>
+            </label>
           </div>
           <div>
             <label class="block text-[11px] text-[#98989d] mb-1">Gemini API Key</label>

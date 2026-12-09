@@ -456,6 +456,14 @@
       cmd: 'cmd_notes_save_categories',
       args: { categories: (bodyObj && bodyObj.categories) || [] }
     };
+    if (url === '/api/notes/categories/delete' && m === 'POST') return {
+      cmd: 'cmd_notes_delete_category',
+      args: {
+        name: (bodyObj && bodyObj.name) || '',
+        mode: (bodyObj && bodyObj.mode) || 'move',
+        targetCategory: (bodyObj && (bodyObj.targetCategory || bodyObj.target_category)) || 'General'
+      }
+    };
 
     // Ingesta / Carga de archivos y carpetas
     if (url === '/api/jobs/start-folder' && m === 'POST') return { cmd: 'cmd_ingest_pick_folder', args: {} };

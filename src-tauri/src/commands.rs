@@ -1599,3 +1599,14 @@ pub fn cmd_notes_save_categories(app: tauri::AppHandle, categories: Value) -> Re
     let st = WorkspaceStorage::for_app(&app)?;
     crate::notes::save_categories(&st, &categories)
 }
+
+#[tauri::command]
+pub fn cmd_notes_delete_category(
+    app: tauri::AppHandle,
+    name: String,
+    mode: String,
+    target_category: String,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    crate::notes::delete_category(&st, &name, &mode, &target_category)
+}

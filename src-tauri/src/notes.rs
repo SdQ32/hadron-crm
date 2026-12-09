@@ -346,6 +346,115 @@ pub fn delete_note(st: &WorkspaceStorage, filename: &str) -> Result<Value, Strin
     Ok(json!({ "status": "ok", "deleted": clean }))
 }
 
+
+/// Elimina una categoría de `_categories.json` y, según `mode`:
+/// - `"delete_notes"`: borra físicamente todos los archivos `.md` pertenecientes a esa categoría.
+/// - `"move"` (por defecto): reasigna esas notas a `target_category` (ej. `"General"`).
+pub fn delete_category(
+    st: &WorkspaceStorage,
+    name: &str,
+    mode: &str,
+    target_category: &str,
+) -> Result<Value, String> {
+    let cat_name = name.trim();
+    if cat_name.is_empty() || cat_name.eq_ignore_ascii_case("General") {
+        return Err("No se puede eliminar la categoría base General.".to_string());
+    }
+    let dir = st.notes_dir();
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
+    let mut cats = load_categories(&dir).as_array().cloned().unwrap_or_default();
+    cats.retain(|c| {
+        let cname = c.get("name").and_then(|v| v.as_str()).unwrap_or("").trim();
+        !cname.eq_ignore_ascii_case(cat_name)
+    });
+    if cats.is_empty() {
+        cats = default_categories().as_array().cloned().unwrap_or_default();
+    }
+    let cats_val = Value::Array(cats.clone());
+    save_categories(st, &cats_val)?;
+
+    let target_name = if target_category.trim().is_empty() {
+        "General"
+    } else {
+        target_category.trim()
+    };
+    let target_icon = cats
+        .iter()
+        .find(|c| {
+            c.get("name")
+                .and_then(|v| v.as_str())
+                .map(|s| s.eq_ignore_ascii_case(target_name))
+                .unwrap_or(false)
+        })
+        .and_then(|c| c.get("icon").and_then(|v| v.as_str()))
+        .unwrap_or("📝")
+        .to_string();
+
+    let delete_all = mode.trim().eq_ignore_ascii_case("delete_notes");
+    let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let mut affected: usize = 0;
+
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let ext_ok = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("md"))
+                .unwrap_or(false);
+            if !ext_ok {
+                continue;
+            }
+            let Ok(raw) = fs::read_to_string(&path) else { continue };
+            let (meta, body) = parse_frontmatter(&raw);
+            let note_cat = meta.get("category").map(|s| s.as_str()).unwrap_or("General");
+            if !note_cat.eq_ignore_ascii_case(cat_name) {
+                continue;
+            }
+            if delete_all {
+                if fs::remove_file(&path).is_ok() {
+                    affected += 1;
+                }
+            } else {
+                let stem = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Nota")
+                    .to_string();
+                let id = meta.get("id").cloned().unwrap_or_else(|| format!("note_{stem}"));
+                let title = meta.get("title").cloned().unwrap_or(stem);
+                let tags = meta.get("tags").cloned().unwrap_or_default();
+                let created_at = meta.get("created_at").cloned().unwrap_or_else(|| now.clone());
+                let updated_md = build_markdown_with_frontmatter(
+                    &id,
+                    &title,
+                    target_name,
+                    &target_icon,
+                    &tags,
+                    &created_at,
+                    &now,
+                    &body,
+                );
+                if atomic_write_bytes(&path, updated_md.as_bytes()).is_ok() {
+                    affected += 1;
+                }
+            }
+        }
+    }
+
+    Ok(json!({
+        "status": "ok",
+        "deleted_category": cat_name,
+        "mode": if delete_all { "delete_notes" } else { "move" },
+        "target_category": target_name,
+        "affected_notes": affected
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,6 +509,45 @@ mod tests {
 
         delete_note(&st, "Tasación Final Ricardone.md").expect("delete note");
         assert!(!st.notes_dir().join("Tasación Final Ricardone.md").exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_delete_category_move_and_delete_notes() {
+        let dir = std::env::temp_dir().join(format!(
+            "hadron_notes_delcat_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let st = WorkspaceStorage::new(dir.clone()).expect("init workspace");
+        save_categories(
+            &st,
+            &json!([
+                {"id": "general", "name": "General", "icon": "📝"},
+                {"id": "tas", "name": "Tasaciones", "icon": "📊"},
+                {"id": "tmp", "name": "Borradores", "icon": "📌"}
+            ]),
+        )
+        .expect("save cats");
+
+        save_note(&st, &json!({ "id": "n1", "title": "Nota Tasacion", "category": "Tasaciones", "categoryIcon": "📊", "body": "Datos" })).unwrap();
+        save_note(&st, &json!({ "id": "n2", "title": "Nota Borrador", "category": "Borradores", "categoryIcon": "📌", "body": "Descartable" })).unwrap();
+
+        // 1. Mover notas de Tasaciones -> General
+        let res_move = delete_category(&st, "Tasaciones", "move", "General").expect("move cat");
+        assert_eq!(res_move["affected_notes"], 1);
+        assert!(st.notes_dir().join("Nota Tasacion.md").exists());
+        let listed1 = list_notes_and_categories(&st).unwrap();
+        let moved_note = listed1["notes"].as_array().unwrap().iter().find(|n| n["title"] == "Nota Tasacion").unwrap();
+        assert_eq!(moved_note["category"], "General");
+
+        // 2. Eliminar categoría Borradores junto con sus notas
+        let res_del = delete_category(&st, "Borradores", "delete_notes", "General").expect("del cat");
+        assert_eq!(res_del["affected_notes"], 1);
+        assert!(!st.notes_dir().join("Nota Borrador.md").exists());
 
         let _ = fs::remove_dir_all(&dir);
     }

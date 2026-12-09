@@ -1,5 +1,13 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.0-nightly.8] — Sprint AB: Reinterpretación Minimalista de Notas (Estilo Obsidian)
+
+### Agregado y Rediseñado
+- **Categorías ampliadas con eliminación flexible:** catálogo ampliado a 32 íconos y nuevo modal/comando Rust (`cmd_notes_delete_category` + test unitario, **17 tests en CI**) para elegir entre **eliminar la categoría moviendo sus notas a otra categoría** o **eliminar la categoría junto con todas sus notas `.md`**.
+- **Sidebar unificado y lista minimalista:** Categorías y Notas unidas en una sola columna pegada sin separación al editor; botón **Importar `.md`** trasladado a *Archivos y Exportaciones → Importación y Carga* (asignando automáticamente la categoría `"General"`); botón de nueva nota reducido a **`+`** junto al buscador; lista limpia sin bloques (solo ícono de categoría + título, separadores invisibles al hover y **doble clic** sobre el nombre para renombrar).
+- **Editor de nota en columna única con Live Preview y switch animado:** eliminadas las etiquetas y la barra de botones de formato; arriba a la izquierda se concentran el submenú **`⋮`** (archivo `.md`, selector de categoría, Guardar, Eliminar, fecha de creación y contador de palabras), la guía rápida **`?`** y un **switch animado estilo interruptor de luz** para alternar entre **Live Preview** (editable por teclado y renderizado con botones clicables al salir, configurable en Opciones) y **Vista Previa** de solo lectura, creciendo verticalmente hacia abajo sin pantalla dividida.
+- **Vínculos y menciones no vinculadas:** pie de nota dividido en **Vínculos salientes**, **Vínculos entrantes**, **Menciones no vinculadas salientes** (con botón `+ Vincular` en un clic) y **Menciones no vinculadas entrantes**.
+
 ## [1.3.0-nightly.7] — Sprint AA: Mapa SIG Corregido, Backup Selectivo, Factores Inmobiliarios y Tareas
 
 ### Corregido
