@@ -7,8 +7,8 @@ use crate::constants::{
     LEGACY_SKIP_MIN_PHOTOS,
 };
 pub use crate::text_cleaners::{
-    cached_regex as rx, clean_services_with_context, infer_contextual_property_type,
-    is_auxiliary_asset_path, is_non_property_content,
+    cached_regex as rx, clean_services_with_context, extract_property_factors,
+    infer_contextual_property_type, is_auxiliary_asset_path, is_non_property_content,
     sanitize_property_description, split_and_clean_features_and_surfaces,
 };
 use serde_json::{json, Map, Value};
@@ -1027,8 +1027,17 @@ pub fn parse_property_text(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| source_type.to_string());
 
+    let factors = extract_property_factors(&features_clean, &desc_clean, &clean_addr, &loc_final);
+    let final_apt_credit = apt_credit || factors.apt_credit;
+    if !factors.locality.is_empty() {
+        obj.insert("location".into(), json!(factors.locality));
+    }
+    obj.insert("neighborhood".into(), json!(factors.neighborhood));
+    obj.insert("condition".into(), json!(factors.condition));
+    obj.insert("antiquity".into(), json!(factors.antiquity));
+    obj.insert("orientation".into(), json!(factors.orientation));
     obj.insert("saleTitle".into(), json!(sale_title));
-    obj.insert("aptCredit".into(), json!(apt_credit));
+    obj.insert("aptCredit".into(), json!(final_apt_credit));
     obj.insert("acceptsSwap".into(), json!(accepts_swap));
     obj.insert("sourcePortal".into(), json!(portal));
     if let (Some(la), Some(lo)) = (lat_opt, lng_opt) {

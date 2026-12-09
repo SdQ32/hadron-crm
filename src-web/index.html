@@ -61,7 +61,7 @@
         <div class="flex items-center gap-2">
           <span class="text-[14px] font-semibold tracking-tight text-white">hadron</span>
           <span class="text-[10px] font-semibold tracking-widest uppercase px-1.5 py-0.5 rounded-md bg-white/10 text-[#d1d1d6]">RAÍZ</span>
-          <span id="appVersionBadge" class="text-[10px] font-mono-code text-[#8e8e93]">v1.3.0-nightly.4</span>
+          <span id="appVersionBadge" class="text-[10px] font-mono-code text-[#8e8e93]">v1.3.0-nightly.7</span>
           <span id="saveDot" class="w-2 h-2 rounded-full bg-[#30d158] ml-0.5" title="Todo guardado"></span>
           <span id="saveText" class="hidden sm:inline text-[11px] text-[#8e8e93]">Guardado</span>
         </div>
@@ -462,7 +462,7 @@
                 </div>
                 <div>
                   <label class="block text-[11px] text-[#98989d] mb-1">Localidad / Barrio</label>
-                  <input id="fLocation" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                  <input id="fLocation" type="text" list="dlLocalitiesSantaFe" class="cu-input w-full px-2.5 py-1.5 text-xs" />
                 </div>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1173,6 +1173,32 @@
 
   <!-- Relational Datalists for Cross-Database Auto-Fill -->
   <datalist id="dlClients"></datalist>
+  <datalist id="dlLocalitiesSantaFe">
+    <option value="Rosario, Santa Fe"></option>
+    <option value="San Lorenzo, Santa Fe"></option>
+    <option value="Granadero Baigorria, Santa Fe"></option>
+    <option value="Carcarañá, Santa Fe"></option>
+    <option value="Funes, Santa Fe"></option>
+    <option value="Roldán, Santa Fe"></option>
+    <option value="Villa Gobernador Gálvez, Santa Fe"></option>
+    <option value="Pérez, Santa Fe"></option>
+    <option value="Capitán Bermúdez, Santa Fe"></option>
+    <option value="Fray Luis Beltrán, Santa Fe"></option>
+    <option value="Puerto General San Martín, Santa Fe"></option>
+    <option value="Alvear, Santa Fe"></option>
+    <option value="Pueblo Esther, Santa Fe"></option>
+    <option value="Ibarlucea, Santa Fe"></option>
+    <option value="Arroyo Seco, Santa Fe"></option>
+    <option value="Soldini, Santa Fe"></option>
+    <option value="Zavalla, Santa Fe"></option>
+    <option value="Casilda, Santa Fe"></option>
+    <option value="Cañada de Gómez, Santa Fe"></option>
+    <option value="Villa Constitución, Santa Fe"></option>
+    <option value="Santa Fe Capital, Santa Fe"></option>
+    <option value="Venado Tuerto, Santa Fe"></option>
+    <option value="Rafaela, Santa Fe"></option>
+    <option value="Reconquista, Santa Fe"></option>
+  </datalist>
   <datalist id="dlProperties"></datalist>
 
   <datalist id="dlAvailableForSale"></datalist>
@@ -1432,13 +1458,39 @@
     </form>
   </div>
 
-  <!-- MODAL RECUPERACIÓN SELECTIVA DE EMERGENCIA DESDE BACKUP (.ZIP) -->
+  <!-- MODAL ADVERTENCIA RESTAURACIÓN DE BACKUP COMPLETO -->
+  <div id="fullRestoreWarnModal" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="cu-card shadow-2xl max-w-lg w-full p-6 space-y-4 my-auto border border-[#ff453a]/40">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <div class="flex items-center gap-2">
+          <span class="text-[#ff453a] text-lg">⚠️</span>
+          <h3 class="text-sm font-bold text-white">Advertencia: Restauración de Backup Completo</h3>
+        </div>
+        <button id="btnCloseFullWarnModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+      </div>
+      <div class="space-y-2.5 text-xs text-[#e5e5ea] leading-relaxed">
+        <p class="p-3 rounded-xl bg-[#ff453a]/15 border border-[#ff453a]/30 text-[#ffb3ae]">
+          <strong>Atención:</strong> Restaurar el backup completo <strong>borrará toda la información que se encuentra actualmente en HADRON</strong> (propiedades, clientes, consultas, ventas, calendario y notas) y la reemplazará por la del archivo <code class="font-mono-code">.ZIP</code>.
+        </p>
+        <p class="text-[#aeaeb2]">
+          Si querés conservar tus datos actuales y solo <strong>seleccionar, sumar y actualizar</strong> módulos guardados desde el backup, usá la <strong>Recuperación de Backup selectivo</strong>.
+        </p>
+      </div>
+      <div class="flex flex-col sm:flex-row justify-end gap-2 pt-2 border-t border-white/10">
+        <button id="btnCancelFullWarnModal" type="button" class="cu-btn-secondary px-3.5 py-2 text-xs font-medium">Cancelar</button>
+        <button id="btnSwitchToSelectiveRestore" type="button" class="cu-btn-primary px-4 py-2 text-xs font-semibold">Usar Recuperación de Backup selectivo</button>
+        <button id="btnConfirmFullRestore" type="button" class="px-4 py-2 rounded-xl bg-[#ff453a] hover:bg-[#ff6961] text-white text-xs font-semibold transition">Borrar todo y restaurar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL RECUPERACIÓN DE BACKUP SELECTIVO (.ZIP) -->
   <div id="selectiveRestoreModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
     <div class="cu-card shadow-2xl max-w-lg w-full p-6 space-y-4 my-auto">
       <div class="flex items-center justify-between border-b border-white/10 pb-3">
         <div class="flex items-center gap-2">
           <span class="text-[#ff9f0a] text-base">🛡️</span>
-          <h3 class="text-sm font-semibold text-white">Recuperación Selectiva de Emergencia</h3>
+          <h3 class="text-sm font-semibold text-white">Recuperación de Backup selectivo</h3>
         </div>
         <button id="btnCloseSelRestoreModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
       </div>
@@ -1457,7 +1509,7 @@
       <div class="space-y-1.5">
         <label for="selRestoreMode" class="block text-[11px] text-[#98989d]">Modo de recuperación</label>
         <select id="selRestoreMode" class="cu-input w-full px-3 py-1.5 text-xs">
-          <option value="merge">Combinar con datos actuales (agrega faltantes sin borrar lo nuevo)</option>
+          <option value="merge">Sumar y actualizar (agrega datos del backup y actualiza los ya existentes sin borrar lo actual)</option>
           <option value="replace">Reemplazar completamente solo los módulos marcados</option>
         </select>
       </div>
@@ -1567,7 +1619,7 @@
           </button>
         </div>
         <button id="btnOptBackupSelective" type="button" class="cu-btn-secondary w-full py-2 text-xs font-semibold text-[#ff9f0a] inline-flex items-center justify-center gap-1.5">
-          <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i><span>Recuperación Selectiva de Emergencia (.ZIP)</span>
+          <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i><span>Recuperación de Backup selectivo (.ZIP)</span>
         </button>
       </div>
 
@@ -1659,7 +1711,7 @@
         </div>
         <div>
           <label class="block text-[11px] text-[#98989d] mb-1">Localidad / Barrio</label>
-          <input id="npLocation" type="text" value="Rosario, Santa Fe" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+          <input id="npLocation" type="text" list="dlLocalitiesSantaFe" value="Rosario, Santa Fe" class="cu-input w-full px-2.5 py-1.5 text-xs" />
         </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">

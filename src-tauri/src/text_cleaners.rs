@@ -142,7 +142,8 @@ pub fn split_and_clean_features_and_surfaces(raw_features: &str, raw_surfaces: &
     }
 
     let mut in_surface_block = false;
-    for line in feat_norm.lines() {
+    for raw_line in feat_norm.lines() {
+      for line in raw_line.split('|') {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -168,9 +169,10 @@ pub fn split_and_clean_features_and_surfaces(raw_features: &str, raw_surfaces: &
         if seen_feat.insert(low) {
             out_feat.push(trimmed.to_string());
         }
+      }
     }
 
-    (out_feat.join("\n"), out_surf.join("\n"))
+    (out_feat.join(" | "), out_surf.join("\n"))
 }
 
 /// Limpia la lista de servicios eliminando etiquetas `Otros:` (incluso pegadas),
@@ -488,6 +490,216 @@ pub fn infer_contextual_property_type(raw_text: &str) -> Option<&'static str> {
     None
 }
 
+
+/// Factores técnicos y geográficos extraídos automáticamente de una ficha inmobiliaria.
+#[derive(Debug, Clone, Default)]
+pub struct PropertyFactors {
+    pub apt_credit: bool,
+    pub condition: String,
+    pub antiquity: String,
+    pub orientation: String,
+    pub locality: String,
+    pub neighborhood: String,
+}
+
+/// Detecta la localidad específica (priorizando Santa Fe y Gran Rosario) evitando el genérico "Santa Fe, Argentina".
+pub fn resolve_specific_locality(raw_location: &str, address: &str, description: &str) -> String {
+    let combined = format!("{raw_location} {address} {description}");
+    let norm = fold_spanish_accents(&combined);
+    let cities: [(&[&str], &str); 24] = [
+        (&["granadero baigorria", "baigorria"], "Granadero Baigorria, Santa Fe"),
+        (&["capitan bermudez", "bermudez"], "Capitán Bermúdez, Santa Fe"),
+        (&["fray luis beltran"], "Fray Luis Beltrán, Santa Fe"),
+        (&["puerto general san martin", "puerto san martin", "pgsm"], "Puerto General San Martín, Santa Fe"),
+        (&["villa gobernador galvez", "v.g.g", "vgg"], "Villa Gobernador Gálvez, Santa Fe"),
+        (&["san lorenzo"], "San Lorenzo, Santa Fe"),
+        (&["carcarana"], "Carcarañá, Santa Fe"),
+        (&["funes"], "Funes, Santa Fe"),
+        (&["roldan"], "Roldán, Santa Fe"),
+        (&["pueblo esther"], "Pueblo Esther, Santa Fe"),
+        (&["arroyo seco"], "Arroyo Seco, Santa Fe"),
+        (&["ibarlucea"], "Ibarlucea, Santa Fe"),
+        (&["soldini"], "Soldini, Santa Fe"),
+        (&["zavalla"], "Zavalla, Santa Fe"),
+        (&["alvear"], "Alvear, Santa Fe"),
+        (&["perez"], "Pérez, Santa Fe"),
+        (&["casilda"], "Casilda, Santa Fe"),
+        (&["canada de gomez"], "Cañada de Gómez, Santa Fe"),
+        (&["villa constitucion"], "Villa Constitución, Santa Fe"),
+        (&["venado tuerto"], "Venado Tuerto, Santa Fe"),
+        (&["rafaela"], "Rafaela, Santa Fe"),
+        (&["reconquista"], "Reconquista, Santa Fe"),
+        (&["santa fe capital", "ciudad de santa fe"], "Santa Fe Capital, Santa Fe"),
+        (&["rosario"], "Rosario, Santa Fe"),
+    ];
+    for (patterns, canonical) in cities {
+        if patterns.iter().any(|p| norm.contains(p)) {
+            return canonical.to_string();
+        }
+    }
+    let clean_loc = raw_location.trim();
+    let low_loc = fold_spanish_accents(clean_loc);
+    if clean_loc.is_empty() || low_loc == "santa fe" || low_loc == "santa fe, argentina" || low_loc == "argentina" {
+        return String::new();
+    }
+    clean_loc.to_string()
+}
+
+/// Infiere el barrio o zona a partir de menciones explícitas o calles emblemáticas de Rosario / Gran Rosario.
+pub fn infer_neighborhood(address: &str, location: &str, description: &str, features: &str) -> String {
+    let combined = format!("{address} {location} {description} {features}");
+    let norm = fold_spanish_accents(&combined);
+    let barrios: [(&[&str], &str); 32] = [
+        (&["puerto norte", "ciudad ribera", "condominios del alto", "dolphins", "forum puerto norte"], "Puerto Norte"),
+        (&["pichincha", "alberto olmedo"], "Pichincha"),
+        (&["lourdes", "barrio lourdes"], "Lourdes"),
+        (&["echesortu"], "Echesortu"),
+        (&["microcentro"], "Microcentro"),
+        (&["barrio martin", "parque urquiza"], "Barrio Martin"),
+        (&["abasto"], "Abasto"),
+        (&["republica de la sexta", "la sexta", "siberia"], "República de la Sexta"),
+        (&["fisherton", "aldrea", "palos verdes", "san eduardo"], "Fisherton"),
+        (&["la florida", "costa alta"], "La Florida"),
+        (&["alberdi"], "Alberdi"),
+        (&["arroyito"], "Arroyito"),
+        (&["refineria"], "Refinería"),
+        (&["bella vista"], "Bella Vista"),
+        (&["cinco esquinas", "5 esquinas"], "Cinco Esquinas"),
+        (&["azcuenaga"], "Azcuénaga"),
+        (&["barrio belgrano"], "Belgrano"),
+        (&["parque espana"], "Parque España"),
+        (&["parque independencia"], "Parque Independencia"),
+        (&["espana y hospitales", "barrio hospitales"], "Hospitales"),
+        (&["tablada"], "Tablada"),
+        (&["saladillo"], "Saladillo"),
+        (&["las delicias"], "Las Delicias"),
+        (&["remedios de escalada"], "Remedios de Escalada"),
+        (&["funes hills", "miraflores", "cadaques", "san marino"], "Funes Hills"),
+        (&["funes town"], "Funes Town"),
+        (&["kentucky"], "Kentucky"),
+        (&["tierra de suenos"], "Tierra de Sueños"),
+        (&["san sebastian"], "San Sebastián"),
+        (&["zona norte"], "Zona Norte"),
+        (&["zona sur"], "Zona Sur"),
+        (&["zona oeste"], "Zona Oeste"),
+    ];
+    for (patterns, canonical) in barrios {
+        if patterns.iter().any(|p| norm.contains(p)) {
+            return canonical.to_string();
+        }
+    }
+    // Heurística por dirección clásica del Centro de Rosario
+    let addr_norm = fold_spanish_accents(address);
+    if (addr_norm.contains("bv. orono") || addr_norm.contains("bulevar orono") || addr_norm.contains("orono ")
+        || addr_norm.contains("cordoba ") || addr_norm.contains("santa fe ") || addr_norm.contains("san lorenzo ")
+        || addr_norm.contains("rioja ") || addr_norm.contains("san luis ") || addr_norm.contains("mendoza ")
+        || addr_norm.contains("pellegrini ") || addr_norm.contains("corrientes ") || addr_norm.contains("entre rios ")
+        || addr_norm.contains("mitre ") || addr_norm.contains("sarmiento ") || addr_norm.contains("san martin ")
+        || addr_norm.contains("maipu ") || addr_norm.contains("laprida ") || addr_norm.contains("buenos aires "))
+        && (norm.contains("rosario") || addr_norm.contains("orono") || addr_norm.contains("pellegrini"))
+    {
+        if let Some(m) = cached_regex(r"\b(\d{2,4})\b").captures(&addr_norm) {
+            if let Ok(num) = m[1].parse::<u32>() {
+                if num <= 2000 {
+                    return "Centro".to_string();
+                }
+            }
+        }
+    }
+    if norm.contains("centro") {
+        return "Centro".to_string();
+    }
+    String::new()
+}
+
+/// Extrae automáticamente Apto Crédito, Estado, Antigüedad, Orientación, Localidad específica y Barrio/Zona.
+pub fn extract_property_factors(
+    features: &str,
+    description: &str,
+    address: &str,
+    location: &str,
+) -> PropertyFactors {
+    let full = format!("{features}\n{description}");
+    let norm = fold_spanish_accents(&full);
+
+    // 1. Apto Crédito
+    let neg_credit = norm.contains("no apto credito") || norm.contains("no es apto credito") || norm.contains("sin credito");
+    let pos_credit = norm.contains("apto credito") || norm.contains("apto banco") || norm.contains("credito hipotecario");
+    let apt_credit = pos_credit && !neg_credit;
+
+    // 2. Estado
+    let condition = if norm.contains("en construccion") || norm.contains("en pozo") {
+        "En construcción".to_string()
+    } else if norm.contains("a estrenar") {
+        "A estrenar".to_string()
+    } else if norm.contains("a reciclar") || norm.contains("para reciclar") || norm.contains("a refaccionar") {
+        "A reciclar".to_string()
+    } else if norm.contains("estado: excelente") || norm.contains("excelente estado") || norm.contains("impecable estado") {
+        "Excelente".to_string()
+    } else if norm.contains("estado: muy bueno") || norm.contains("muy buen estado") {
+        "Muy bueno".to_string()
+    } else if norm.contains("estado: bueno") || norm.contains("buen estado") {
+        "Bueno".to_string()
+    } else if norm.contains("estado: regular") {
+        "Regular".to_string()
+    } else {
+        String::new()
+    };
+
+    // 3. Antigüedad
+    let antiquity = if let Some(cap) = cached_regex(r"(?i)antig[uü]edad\s*:\s*([^\|\n,;]+)").captures(&full) {
+        cap[1].trim().to_string()
+    } else if let Some(cap) = cached_regex(r"(?i)\b(\d{1,3})\s*a[nñ]os\s+de\s+antig[uü]edad\b").captures(&full) {
+        format!("{} años", &cap[1])
+    } else if norm.contains("a estrenar") {
+        "A estrenar".to_string()
+    } else if norm.contains("en pozo") || norm.contains("en construccion") {
+        "En construcción".to_string()
+    } else {
+        String::new()
+    };
+
+    // 4. Orientación
+    let orientation = if let Some(cap) = cached_regex(r"(?i)orientaci[oó]n\s*:\s*([^\|\n,;]+)").captures(&full) {
+        cap[1].trim().to_string()
+    } else if norm.contains("orientacion noreste") || norm.contains("al noreste") {
+        "Noreste".to_string()
+    } else if norm.contains("orientacion noroeste") || norm.contains("al noroeste") {
+        "Noroeste".to_string()
+    } else if norm.contains("orientacion sureste") || norm.contains("al sureste") {
+        "Sureste".to_string()
+    } else if norm.contains("orientacion suroeste") || norm.contains("al suroeste") {
+        "Suroeste".to_string()
+    } else if norm.contains("orientacion norte") || norm.contains("al norte") {
+        "Norte".to_string()
+    } else if norm.contains("orientacion sur") || norm.contains("al sur") {
+        "Sur".to_string()
+    } else if norm.contains("orientacion este") || norm.contains("al este") {
+        "Este".to_string()
+    } else if norm.contains("orientacion oeste") || norm.contains("al oeste") {
+        "Oeste".to_string()
+    } else if norm.contains("contrafrente") {
+        "Contrafrente".to_string()
+    } else if norm.contains("al frente") {
+        "Frente".to_string()
+    } else {
+        String::new()
+    };
+
+    // 5. Localidad específica + 6. Barrio / Zona
+    let locality = resolve_specific_locality(location, address, description);
+    let neighborhood = infer_neighborhood(address, location, description, features);
+
+    PropertyFactors {
+        apt_credit,
+        condition,
+        antiquity,
+        orientation,
+        locality,
+        neighborhood,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -541,8 +753,7 @@ mod tests {
     fn test_split_deconcatenates_features_and_moves_surfaces() {
         let raw_feat = "Dormitorios: 3Baños: 2Superficies y medidas:Sup. total: 120 m2Superficie cubierta: 85 m²";
         let (feat, surf) = split_and_clean_features_and_surfaces(raw_feat, "");
-        assert!(feat.contains("Dormitorios: 3"));
-        assert!(feat.contains("Baños: 2"));
+        assert!(feat.contains("Dormitorios: 3 | Baños: 2"));
         assert!(!feat.contains("120"));
         assert!(!feat.contains("85"));
         assert!(surf.contains("Sup. total: 120 m²"));
@@ -588,5 +799,35 @@ mod tests {
         assert_eq!(infer_contextual_property_type("Lote 10x30 en Funes"), Some("Terreno"));
         assert_eq!(infer_contextual_property_type("Galpón industrial con portón"), Some("Galpón"));
         assert_eq!(infer_contextual_property_type("Cochera cubierta céntrica"), Some("Cochera"));
+    }
+
+    #[test]
+    fn test_extract_property_factors_and_santa_fe_localities() {
+        let f1 = extract_property_factors(
+            "Dormitorios: 2 | Antigüedad: 12 años | Orientación: Norte | Apto crédito",
+            "Excelente estado en barrio Echesortu, Rosario.",
+            "Mendoza 3800",
+            "Santa Fe, Argentina",
+        );
+        assert!(f1.apt_credit);
+        assert_eq!(f1.condition, "Excelente");
+        assert_eq!(f1.antiquity, "12 años");
+        assert_eq!(f1.orientation, "Norte");
+        assert_eq!(f1.locality, "Rosario, Santa Fe");
+        assert_eq!(f1.neighborhood, "Echesortu");
+
+        let f2 = extract_property_factors(
+            "A estrenar",
+            "Casa en Funes Hills con pileta.",
+            "Av. Fuerza Aérea 2100",
+            "Santa Fe, Argentina",
+        );
+        assert_eq!(f2.locality, "Funes, Santa Fe");
+        assert_eq!(f2.neighborhood, "Funes Hills");
+        assert_eq!(f2.condition, "A estrenar");
+
+        assert_eq!(resolve_specific_locality("Santa Fe, Argentina", "San Martín 900, San Lorenzo", ""), "San Lorenzo, Santa Fe");
+        assert_eq!(resolve_specific_locality("Santa Fe, Argentina", "Av. San Martín 1400, Granadero Baigorria", ""), "Granadero Baigorria, Santa Fe");
+        assert_eq!(resolve_specific_locality("Santa Fe, Argentina", "Belgrano 450, Carcarañá", ""), "Carcarañá, Santa Fe");
     }
 }

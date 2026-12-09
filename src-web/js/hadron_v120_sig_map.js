@@ -1,9 +1,11 @@
 /**
  * src-web/js/hadron_v120_sig_map.js
- * HADRON v1.2.0-nightly.3 (Sprint R):
- *  - T-08: Campos nuevos en UI: Título de venta (Publicación), Apto Crédito y Acepta Permuta (Datos)
- *  - T-10: SIG / Mapa Interactivo (Leaflet + OpenStreetMap) con zoom, geocodificación por dirección,
- *          marcador arrastrable y guardado de latitud/longitud en SQLite + generador de imagen estática PNG para PDF Compartido.
+ * HADRON v1.3.0-nightly.7 (Sprint AA):
+ *  - Factores técnicos en Datos: Apto Crédito, Acepta Permuta, Estado, Antigüedad, Orientación y Barrio/Zona (con inferencia automática).
+ *  - SIG / Mapa Interactivo (Leaflet + OpenStreetMap) con inicialización segura cuando la pestaña está visible,
+ *    recentrado forzado al cambiar de propiedad o abrir Publicación, y geocodificación multi-proveedor
+ *    (Photon CORS-friendly + fallback Nominatim + centroides de localidades de Santa Fe).
+ *  - Generador de imagen estática PNG para PDF Compartido.
  */
 (function () {
   'use strict';
@@ -14,7 +16,106 @@
   let markerInstance = null;
   let currentPropId = null;
   const geocodeCache = new Map();
-  const autoAttemptedIds = new Set();
+  const lastGeoSigByProp = new Map();
+
+  // Centroides de respaldo para localidades de Santa Fe y Gran Rosario
+  const LOCALITY_CENTROIDS = [
+    { keys: ['granadero baigorria', 'baigorria'], lat: -32.8587, lng: -60.7061 },
+    { keys: ['capitan bermudez', 'bermudez'], lat: -32.8206, lng: -60.7155 },
+    { keys: ['fray luis beltran'], lat: -32.7905, lng: -60.7277 },
+    { keys: ['san lorenzo'], lat: -32.7495, lng: -60.7336 },
+    { keys: ['puerto general san martin', 'puerto san martin', 'pgsm'], lat: -32.7145, lng: -60.7327 },
+    { keys: ['carcarana'], lat: -32.8555, lng: -61.1536 },
+    { keys: ['funes'], lat: -32.9154, lng: -60.8117 },
+    { keys: ['roldan'], lat: -32.9006, lng: -60.9061 },
+    { keys: ['villa gobernador galvez', 'vgg'], lat: -33.0258, lng: -60.6355 },
+    { keys: ['perez'], lat: -32.9990, lng: -60.7664 },
+    { keys: ['pueblo esther'], lat: -33.0686, lng: -60.5764 },
+    { keys: ['arroyo seco'], lat: -33.1544, lng: -60.5086 },
+    { keys: ['ibarlucea'], lat: -32.8475, lng: -60.7850 },
+    { keys: ['soldini'], lat: -33.0205, lng: -60.7322 },
+    { keys: ['zavalla'], lat: -33.0225, lng: -60.8842 },
+    { keys: ['alvear'], lat: -33.0650, lng: -60.6190 },
+    { keys: ['casilda'], lat: -33.0442, lng: -61.1681 },
+    { keys: ['canada de gomez'], lat: -32.8161, lng: -61.3944 },
+    { keys: ['villa constitucion'], lat: -33.2286, lng: -60.3264 },
+    { keys: ['venado tuerto'], lat: -33.7456, lng: -61.9688 },
+    { keys: ['rafaela'], lat: -31.2503, lng: -61.4867 },
+    { keys: ['santa fe capital', 'ciudad de santa fe'], lat: -31.6333, lng: -60.7000 },
+    { keys: ['rosario'], lat: -32.9468, lng: -60.6393 }
+  ];
+
+  const BARRIO_RULES = [
+    { keys: ['puerto norte', 'ciudad ribera', 'condominios del alto', 'dolphins', 'forum puerto norte'], name: 'Puerto Norte' },
+    { keys: ['pichincha', 'alberto olmedo'], name: 'Pichincha' },
+    { keys: ['lourdes', 'barrio lourdes'], name: 'Lourdes' },
+    { keys: ['echesortu'], name: 'Echesortu' },
+    { keys: ['microcentro'], name: 'Microcentro' },
+    { keys: ['barrio martin', 'parque urquiza'], name: 'Barrio Martin' },
+    { keys: ['abasto'], name: 'Abasto' },
+    { keys: ['republica de la sexta', 'la sexta', 'siberia'], name: 'República de la Sexta' },
+    { keys: ['fisherton', 'aldrea', 'palos verdes', 'san eduardo'], name: 'Fisherton' },
+    { keys: ['la florida', 'costa alta'], name: 'La Florida' },
+    { keys: ['alberdi'], name: 'Alberdi' },
+    { keys: ['arroyito'], name: 'Arroyito' },
+    { keys: ['refineria'], name: 'Refinería' },
+    { keys: ['bella vista'], name: 'Bella Vista' },
+    { keys: ['cinco esquinas', '5 esquinas'], name: 'Cinco Esquinas' },
+    { keys: ['azcuenaga'], name: 'Azcuénaga' },
+    { keys: ['barrio belgrano'], name: 'Belgrano' },
+    { keys: ['parque espana'], name: 'Parque España' },
+    { keys: ['parque independencia'], name: 'Parque Independencia' },
+    { keys: ['espana y hospitales', 'barrio hospitales'], name: 'Hospitales' },
+    { keys: ['tablada'], name: 'Tablada' },
+    { keys: ['saladillo'], name: 'Saladillo' },
+    { keys: ['las delicias'], name: 'Las Delicias' },
+    { keys: ['remedios de escalada'], name: 'Remedios de Escalada' },
+    { keys: ['funes hills', 'miraflores', 'cadaques', 'san marino'], name: 'Funes Hills' },
+    { keys: ['funes town'], name: 'Funes Town' },
+    { keys: ['kentucky'], name: 'Kentucky' },
+    { keys: ['tierra de suenos'], name: 'Tierra de Sueños' },
+    { keys: ['san sebastian'], name: 'San Sebastián' },
+    { keys: ['zona norte'], name: 'Zona Norte' },
+    { keys: ['zona sur'], name: 'Zona Sur' },
+    { keys: ['zona oeste'], name: 'Zona Oeste' }
+  ];
+
+  function foldAccents(s) {
+    return String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+  }
+
+  function inferNeighborhoodFromProp(p) {
+    if (!p) return '';
+    const combined = foldAccents(`${p.address || ''} ${p.location || ''} ${p.description || ''} ${p.features || ''}`);
+    for (const rule of BARRIO_RULES) {
+      if (rule.keys.some((k) => combined.includes(k))) return rule.name;
+    }
+    const addrNorm = foldAccents(p.address || '');
+    const centroStreets = [
+      'bv. orono', 'bulevar orono', 'orono ', 'cordoba ', 'santa fe ', 'san lorenzo ',
+      'rioja ', 'san luis ', 'mendoza ', 'pellegrini ', 'corrientes ', 'entre rios ',
+      'mitre ', 'sarmiento ', 'san martin ', 'maipu ', 'laprida ', 'buenos aires '
+    ];
+    if (centroStreets.some((st) => addrNorm.includes(st)) && (combined.includes('rosario') || addrNorm.includes('orono') || addrNorm.includes('pellegrini'))) {
+      const m = addrNorm.match(/\b(\d{2,4})\b/);
+      if (m && Number(m[1]) <= 2000) return 'Centro';
+    }
+    if (combined.includes('centro')) return 'Centro';
+    return '';
+  }
+
+  function resolveLocalityCentroid(p) {
+    const norm = foldAccents(`${p.location || ''} ${p.address || ''}`);
+    for (const item of LOCALITY_CENTROIDS) {
+      if (item.keys.some((k) => norm.includes(k))) {
+        return { lat: item.lat, lng: item.lng, approx: true };
+      }
+    }
+    return null;
+  }
 
   function resolvePropCoords(p) {
     if (!p) return { lat: NaN, lng: NaN, hasCoords: false };
@@ -22,28 +123,87 @@
     const rawLng = p.longitude ?? p.lng ?? (p.geo && p.geo.lng);
     const lat = (typeof rawLat === 'number') ? rawLat : parseFloat(rawLat);
     const lng = (typeof rawLng === 'number') ? rawLng : parseFloat(rawLng);
-    const hasCoords = Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0);
+    const hasCoords = Number.isFinite(lat) && Number.isFinite(lng) && (Math.abs(lat) > 0.001 || Math.abs(lng) > 0.001);
     return { lat, lng, hasCoords };
   }
 
-  function buildGeocodeQueries(p) {
-    const cleanAddr = String(p.address || '')
+  function cleanAddressForGeocode(rawAddr) {
+    return String(rawAddr || '')
       .replace(/\bN[°º]\s*/gi, '')
       .replace(/\bal\s+(?=\d)/gi, '')
+      .replace(/\b(?:piso|p\.?|dpto\.?|depto\.?|dto\.?|of\.?|uf|unidad)\s*[\w°º-]+/gi, '')
+      .replace(/\b\d+\s*[°º]\s*[a-z]?\b/gi, '')
+      .replace(/\b(?:pb|planta\s+baja)\b/gi, '')
+      .replace(/\bentre\s+.*$/i, '')
+      .replace(/\s*\([^)]*\)/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/[,;.-]+$/, '')
       .trim();
-    const loc = String(p.location || '').trim();
+  }
+
+  function buildGeocodeQueries(p) {
+    const cleanAddr = cleanAddressForGeocode(p.address || '');
+    const rawLoc = String(p.location || '').trim();
+    const lowLoc = foldAccents(rawLoc);
+    const effectiveLoc = (!rawLoc || lowLoc === 'santa fe' || lowLoc === 'santa fe, argentina' || lowLoc === 'argentina')
+      ? 'Rosario, Santa Fe, Argentina'
+      : (lowLoc.includes('argentina') ? rawLoc : `${rawLoc}, Argentina`);
+
     const queries = [];
     if (cleanAddr) {
-      const baseLoc = loc || 'Rosario, Santa Fe, Argentina';
-      const q1 = baseLoc.toLowerCase().includes('argentina')
-        ? `${cleanAddr}, ${baseLoc}`
-        : `${cleanAddr}, ${baseLoc}, Argentina`;
-      queries.push(q1);
-      if (loc && !loc.toLowerCase().includes('rosario')) {
+      queries.push(`${cleanAddr}, ${effectiveLoc}`);
+      // Variante sin altura exacta por si el número no figura en OSM
+      const streetOnly = cleanAddr.replace(/\s+\d+.*$/, '').trim();
+      if (streetOnly && streetOnly.length >= 4 && streetOnly !== cleanAddr) {
+        queries.push(`${streetOnly}, ${effectiveLoc}`);
+      }
+      if (!foldAccents(effectiveLoc).includes('rosario') && !foldAccents(cleanAddr).includes(',')) {
         queries.push(`${cleanAddr}, Rosario, Santa Fe, Argentina`);
       }
+    } else if (rawLoc) {
+      queries.push(effectiveLoc);
     }
-    return queries;
+    return [...new Set(queries)];
+  }
+
+  async function queryGeocoders(query) {
+    // 1. Photon (Komoot/OSM): CORS libre, rápido y sesgado a Rosario/Santa Fe
+    try {
+      const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=3&lat=-32.9468&lon=-60.6393`);
+      if (r.ok) {
+        const data = await r.json();
+        const feats = Array.isArray(data && data.features) ? data.features : [];
+        const arFeat = feats.find((f) => {
+          const cc = String(f && f.properties && f.properties.countrycode || '').toUpperCase();
+          return !cc || cc === 'AR';
+        }) || feats[0];
+        if (arFeat && arFeat.geometry && Array.isArray(arFeat.geometry.coordinates)) {
+          const lng = Number(arFeat.geometry.coordinates[0]);
+          const lat = Number(arFeat.geometry.coordinates[1]);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            return { lat, lng, provider: 'Photon' };
+          }
+        }
+      }
+    } catch (_) {}
+
+    // 2. Nominatim fallback (restringido a Argentina)
+    try {
+      const r2 = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ar&q=${encodeURIComponent(query)}`);
+      if (r2.ok) {
+        const arr = await r2.json();
+        if (Array.isArray(arr) && arr.length > 0) {
+          const lat = parseFloat(arr[0].lat);
+          const lng = parseFloat(arr[0].lon);
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            return { lat, lng, provider: 'OSM' };
+          }
+        }
+      }
+    } catch (_) {}
+
+    return null;
   }
 
   async function geocodePropertyByAddress(p, isAuto) {
@@ -59,22 +219,17 @@
       return false;
     }
 
-    const applyResult = (lat, lng, fromCache) => {
+    const applyResult = (lat, lng, labelNote) => {
       p.latitude = Number(lat.toFixed(6));
       p.longitude = Number(lng.toFixed(6));
       p.geoPrecision = isAuto ? 'geocoded_auto' : 'geocoded';
       if (currentPropId === reqPropId) {
         if (latInp) latInp.value = p.latitude.toFixed(6);
         if (lngInp) lngInp.value = p.longitude.toFixed(6);
-        if (st) {
-          st.textContent = isAuto
-            ? `Precargado desde dirección: ${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)} (arrastrá el pin para ajustar)`
-            : `Ubicado: ${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)} (arrastrá el pin para ajustar)`;
-        }
+        if (st) st.textContent = `${labelNote}: ${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)} (arrastrá el pin para ajustar)`;
         updateLeafletPosition(p.latitude, p.longitude, true);
       }
-      if (!fromCache || !isAuto) markDirtyAndSave(false);
-      else markDirtyAndSave(false);
+      markDirtyAndSave(false);
       return true;
     };
 
@@ -82,32 +237,26 @@
       const key = q.toLowerCase();
       if (geocodeCache.has(key)) {
         const cached = geocodeCache.get(key);
-        if (cached) return applyResult(cached.lat, cached.lng, true);
+        if (cached) return applyResult(cached.lat, cached.lng, isAuto ? 'Precargado desde dirección' : 'Ubicado');
         continue;
       }
       if (currentPropId === reqPropId && st) {
         st.textContent = isAuto
           ? 'Precargando ubicación en el mapa desde la dirección...'
-          : 'Buscando coordenadas en OpenStreetMap...';
+          : 'Buscando coordenadas en el mapa...';
       }
-      try {
-        const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
-        const arr = await r.json();
-        if (Array.isArray(arr) && arr.length > 0) {
-          const lat = parseFloat(arr[0].lat);
-          const lng = parseFloat(arr[0].lon);
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            geocodeCache.set(key, { lat, lng });
-            return applyResult(lat, lng, false);
-          }
-        }
-        geocodeCache.set(key, null);
-      } catch (_) {
-        if (currentPropId === reqPropId && st) {
-          st.textContent = 'Sin conexión para geocodificar. Podés ubicar el pin manualmente o ingresar Lat/Lng.';
-        }
-        return false;
+      const hit = await queryGeocoders(q);
+      if (hit) {
+        geocodeCache.set(key, hit);
+        return applyResult(hit.lat, hit.lng, isAuto ? 'Precargado desde dirección' : 'Ubicado');
       }
+      geocodeCache.set(key, null);
+    }
+
+    // Respaldo final: centroide de localidad si la calle no existe en OSM
+    const centroid = resolveLocalityCentroid(p);
+    if (centroid) {
+      return applyResult(centroid.lat, centroid.lng, 'Ubicado por localidad (ajustá el pin)');
     }
 
     if (currentPropId === reqPropId && st) {
@@ -180,23 +329,67 @@
       });
     }
 
-    // 2. Switches Apto Crédito y Acepta Permuta + Bloque SIG Mapa en pestaña Datos (#tabData)
+    // 2. Condiciones clave + Factores técnicos (Estado, Antigüedad, Orientación, Barrio/Zona) en pestaña Datos (#tabData)
     const tabData = document.getElementById('tabData');
     if (tabData && !document.getElementById('hadronRelevanciaFlags')) {
       const flagsBox = document.createElement('div');
       flagsBox.id = 'hadronRelevanciaFlags';
-      flagsBox.className = 'cu-elevated p-3 rounded-xl flex flex-wrap items-center gap-4 border border-white/10';
+      flagsBox.className = 'cu-elevated p-3 rounded-xl space-y-2.5 border border-white/10';
       flagsBox.innerHTML = `
-        <span class="text-[11px] font-bold uppercase tracking-wider text-[#98989d]">Condiciones clave:</span>
-        <label class="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
-          <input id="fAptCredit" type="checkbox" class="accent-[#30d158] w-4 h-4" />
-          <span>🏦 Apto Crédito</span>
-        </label>
-        <label class="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
-          <input id="fAcceptsSwap" type="checkbox" class="accent-[#0a84ff] w-4 h-4" />
-          <span>🔄 Acepta Permuta</span>
-        </label>
-        <span id="fSourcePortalBadge" class="ml-auto text-[10px] font-mono-code px-2 py-0.5 rounded bg-white/10 text-[#64d2ff]"></span>
+        <div class="flex flex-wrap items-center gap-4">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-[#98989d]">Condiciones clave:</span>
+          <label class="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
+            <input id="fAptCredit" type="checkbox" class="accent-[#30d158] w-4 h-4" />
+            <span>🏦 Apto Crédito</span>
+          </label>
+          <label class="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
+            <input id="fAcceptsSwap" type="checkbox" class="accent-[#0a84ff] w-4 h-4" />
+            <span>🔄 Acepta Permuta</span>
+          </label>
+          <span id="fSourcePortalBadge" class="ml-auto text-[10px] font-mono-code px-2 py-0.5 rounded bg-white/10 text-[#64d2ff]"></span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-white/5">
+          <div>
+            <label for="fCondition" class="block text-[10px] text-[#98989d] mb-0.5">Estado</label>
+            <select id="fCondition" class="cu-input w-full px-2 py-1 text-xs">
+              <option value="">Sin especificar</option>
+              <option value="A estrenar">A estrenar</option>
+              <option value="En construcción">En construcción</option>
+              <option value="Excelente">Excelente</option>
+              <option value="Muy bueno">Muy bueno</option>
+              <option value="Bueno">Bueno</option>
+              <option value="A reciclar">A reciclar</option>
+              <option value="Regular">Regular</option>
+            </select>
+          </div>
+          <div>
+            <label for="fAntiquity" class="block text-[10px] text-[#98989d] mb-0.5">Antigüedad</label>
+            <input id="fAntiquity" type="text" placeholder="Ej. 10 años, A estrenar" class="cu-input w-full px-2 py-1 text-xs" />
+          </div>
+          <div>
+            <label for="fOrientation" class="block text-[10px] text-[#98989d] mb-0.5">Orientación</label>
+            <select id="fOrientation" class="cu-input w-full px-2 py-1 text-xs">
+              <option value="">Sin especificar</option>
+              <option value="Norte">Norte</option>
+              <option value="Sur">Sur</option>
+              <option value="Este">Este</option>
+              <option value="Oeste">Oeste</option>
+              <option value="Noreste">Noreste</option>
+              <option value="Noroeste">Noroeste</option>
+              <option value="Sureste">Sureste</option>
+              <option value="Suroeste">Suroeste</option>
+              <option value="Frente">Frente</option>
+              <option value="Contrafrente">Contrafrente</option>
+            </select>
+          </div>
+          <div>
+            <label for="fNeighborhood" class="block text-[10px] text-[#98989d] mb-0.5">Barrio / Zona</label>
+            <div class="flex items-center gap-1">
+              <input id="fNeighborhood" type="text" placeholder="Ej. Pichincha, Centro..." class="cu-input w-full px-2 py-1 text-xs" />
+              <button id="btnInferNeighborhood" type="button" class="cu-btn-secondary px-1.5 py-1 text-[11px] shrink-0" title="Detectar barrio/zona desde la dirección y descripción">🔍</button>
+            </div>
+          </div>
+        </div>
       `;
       tabData.insertBefore(flagsBox, tabData.firstChild);
 
@@ -212,8 +405,49 @@
         p.acceptsSwap = Boolean(e.target.checked);
         markDirtyAndSave(false);
       });
+      document.getElementById('fCondition').addEventListener('change', (e) => {
+        const p = getSelectedProp();
+        if (!p) return;
+        p.condition = e.target.value;
+        markDirtyAndSave(false);
+      });
+      document.getElementById('fAntiquity').addEventListener('input', (e) => {
+        const p = getSelectedProp();
+        if (!p) return;
+        p.antiquity = e.target.value;
+        markDirtyAndSave(false);
+      });
+      document.getElementById('fOrientation').addEventListener('change', (e) => {
+        const p = getSelectedProp();
+        if (!p) return;
+        p.orientation = e.target.value;
+        markDirtyAndSave(false);
+      });
+      document.getElementById('fNeighborhood').addEventListener('input', (e) => {
+        const p = getSelectedProp();
+        if (!p) return;
+        p.neighborhood = e.target.value;
+        markDirtyAndSave(false);
+      });
+      document.getElementById('btnInferNeighborhood').addEventListener('click', () => {
+        const p = getSelectedProp();
+        if (!p) return;
+        const found = inferNeighborhoodFromProp(p);
+        const inp = document.getElementById('fNeighborhood');
+        if (found) {
+          p.neighborhood = found;
+          if (inp) inp.value = found;
+          markDirtyAndSave(false);
+          if (window.HadronV5 && window.HadronV5.app && window.HadronV5.app.toast) {
+            window.HadronV5.app.toast(`Barrio/Zona detectado: ${found}`, 'success');
+          }
+        } else if (window.HadronV5 && window.HadronV5.app && window.HadronV5.app.toast) {
+          window.HadronV5.app.toast('No se pudo inferir el barrio automáticamente. Podés escribirlo manualmente.', 'info');
+        }
+      });
     }
 
+    // 3. Bloque SIG Mapa en pestaña Publicación (#tabMarketplace)
     const tabPub = document.getElementById('tabMarketplace');
     if (tabPub && !document.getElementById('hadronSigMapBox')) {
       const mapBox = document.createElement('div');
@@ -254,7 +488,7 @@
         if (!p) return;
         const lat = parseFloat(latInp.value);
         const lng = parseFloat(lngInp.value);
-        if (!isNaN(lat) && !isNaN(lng)) {
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
           p.latitude = lat;
           p.longitude = lng;
           p.geoPrecision = 'manual';
@@ -270,38 +504,46 @@
         if (!p) return;
         const lat = parseFloat(latInp.value);
         const lng = parseFloat(lngInp.value);
-        if (!isNaN(lat) && !isNaN(lng)) {
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
           p.latitude = lat;
           p.longitude = lng;
           p.geoPrecision = 'manual';
         }
         markDirtyAndSave(true);
         const st = document.getElementById('sigStatusText');
-        if (st) st.textContent = `Ubicación guardada: ${p.latitude?.toFixed(6)}, ${p.longitude?.toFixed(6)}`;
+        if (st && Number.isFinite(p.latitude) && Number.isFinite(p.longitude)) {
+          st.textContent = `Ubicación guardada: ${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)}`;
+        }
       });
 
       document.getElementById('btnSigGeocode').addEventListener('click', async () => {
         const p = getSelectedProp();
         if (!p) return;
-        // Forzar consulta fresca al pulsar manualmente
         buildGeocodeQueries(p).forEach((q) => geocodeCache.delete(q.toLowerCase()));
+        lastGeoSigByProp.delete(p.id);
         await geocodePropertyByAddress(p, false);
       });
     }
   }
 
   async function updateLeafletPosition(lat, lng, recenter) {
-    const ok = await ensureLeaflet();
     const el = document.getElementById('hadronLeafletMap');
-    if (!ok || !window.L || !el) return;
+    if (!el) return;
+    // Evitar inicializar Leaflet mientras el contenedor está oculto (0x0 px)
+    if (el.offsetWidth === 0 || el.offsetHeight === 0) return;
+
+    const ok = await ensureLeaflet();
+    if (!ok || !window.L) return;
 
     const SIG_CFG = (window.HADRON_CONSTANTS && window.HADRON_CONSTANTS.SIG_MAP) || { DEFAULT_LAT: -32.94682, DEFAULT_LNG: -60.63932, ZOOM_PIN: 16, ZOOM_CITY: 13 };
-    const useLat = (typeof lat === 'number' && !isNaN(lat) && lat !== 0) ? lat : SIG_CFG.DEFAULT_LAT;
-    const useLng = (typeof lng === 'number' && !isNaN(lng) && lng !== 0) ? lng : SIG_CFG.DEFAULT_LNG;
-    const hasPoint = (typeof lat === 'number' && !isNaN(lat) && lat !== 0);
+    const hasPoint = (typeof lat === 'number' && Number.isFinite(lat) && Math.abs(lat) > 0.001)
+      && (typeof lng === 'number' && Number.isFinite(lng) && Math.abs(lng) > 0.001);
+    const useLat = hasPoint ? lat : SIG_CFG.DEFAULT_LAT;
+    const useLng = hasPoint ? lng : SIG_CFG.DEFAULT_LNG;
+    const targetZoom = hasPoint ? (SIG_CFG.ZOOM_PIN || 16) : (SIG_CFG.ZOOM_CITY || 13);
 
     if (!mapInstance) {
-      mapInstance = window.L.map(el, { zoomControl: true }).setView([useLat, useLng], hasPoint ? 16 : 13);
+      mapInstance = window.L.map(el, { zoomControl: true }).setView([useLat, useLng], targetZoom);
       window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap'
@@ -334,12 +576,26 @@
       });
     } else {
       markerInstance.setLatLng([useLat, useLng]);
-      if (recenter) mapInstance.setView([useLat, useLng], hasPoint ? 16 : 13);
-      setTimeout(() => { try { mapInstance.invalidateSize(); } catch (_) {} }, 120);
+      if (recenter) {
+        mapInstance.invalidateSize(true);
+        mapInstance.setView([useLat, useLng], targetZoom, { animate: false });
+      }
     }
+
+    // Reconfirmar tamaño y centro tras el repintado del DOM
+    setTimeout(() => {
+      try {
+        if (!mapInstance) return;
+        mapInstance.invalidateSize(true);
+        if (recenter) {
+          markerInstance.setLatLng([useLat, useLng]);
+          mapInstance.setView([useLat, useLng], targetZoom, { animate: false });
+        }
+      } catch (_) {}
+    }, 120);
   }
 
-  function syncFieldsFromSelectedProp() {
+  function syncFieldsFromSelectedProp(forceRecenter = false) {
     const p = getSelectedProp();
     if (!p) return;
     injectNewPropertyFields();
@@ -352,6 +608,24 @@
 
     const swapEl = document.getElementById('fAcceptsSwap');
     if (swapEl) swapEl.checked = Boolean(p.acceptsSwap);
+
+    const condEl = document.getElementById('fCondition');
+    if (condEl && document.activeElement !== condEl) condEl.value = p.condition || '';
+
+    const antEl = document.getElementById('fAntiquity');
+    if (antEl && document.activeElement !== antEl) antEl.value = p.antiquity || '';
+
+    const oriEl = document.getElementById('fOrientation');
+    if (oriEl && document.activeElement !== oriEl) oriEl.value = p.orientation || '';
+
+    const barrioEl = document.getElementById('fNeighborhood');
+    if (barrioEl && document.activeElement !== barrioEl) {
+      if (!p.neighborhood) {
+        const inferred = inferNeighborhoodFromProp(p);
+        if (inferred) p.neighborhood = inferred;
+      }
+      barrioEl.value = p.neighborhood || '';
+    }
 
     const portalBadge = document.getElementById('fSourcePortalBadge');
     if (portalBadge) portalBadge.textContent = p.sourcePortal ? `Portal: ${p.sourcePortal}` : (p.sourceType || '');
@@ -375,18 +649,21 @@
     }
 
     const propChanged = currentPropId !== p.id;
+    const addrSig = `${String(p.address || '').trim()}|${String(p.location || '').trim()}`;
+    const shouldRecenter = propChanged || forceRecenter;
+
     if (propChanged) {
       currentPropId = p.id;
-      updateLeafletPosition(hasCoords ? lat : null, hasCoords ? lng : null, true);
-      if (!hasCoords && p.address && !autoAttemptedIds.has(p.id)) {
-        autoAttemptedIds.add(p.id);
+    }
+
+    if (hasCoords) {
+      updateLeafletPosition(lat, lng, shouldRecenter);
+    } else {
+      updateLeafletPosition(null, null, shouldRecenter);
+      if ((p.address || p.location) && lastGeoSigByProp.get(p.id) !== addrSig) {
+        lastGeoSigByProp.set(p.id, addrSig);
         geocodePropertyByAddress(p, true);
       }
-    } else if (mapInstance) {
-      if (hasCoords) {
-        updateLeafletPosition(lat, lng, false);
-      }
-      setTimeout(() => { try { mapInstance.invalidateSize(); } catch (_) {} }, 100);
     }
   }
 
@@ -394,7 +671,7 @@
   async function renderStaticMapDataUrl(lat, lng, label) {
     const nLat = Number(lat);
     const nLng = Number(lng);
-    if (isNaN(nLat) || isNaN(nLng) || (nLat === 0 && nLng === 0)) return '';
+    if (!Number.isFinite(nLat) || !Number.isFinite(nLng) || (nLat === 0 && nLng === 0)) return '';
 
     const zoom = 16;
     const n = Math.pow(2, zoom);
@@ -441,7 +718,6 @@
 
     if (drawn === 0) return '';
 
-    // Marcador central nítido
     const mx = W / 2;
     const my = H / 2;
     ctx.beginPath();
@@ -456,7 +732,6 @@
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
 
-    // Etiqueta inferior
     if (label) {
       ctx.fillStyle = 'rgba(28, 28, 30, 0.86)';
       ctx.fillRect(10, H - 30, Math.min(W - 20, 420), 22);
@@ -474,16 +749,39 @@
 
   function init() {
     injectNewPropertyFields();
-    // Observar cambios de pestaña y selección de propiedad
     document.addEventListener('click', (e) => {
-      if (e.target && e.target.closest && (e.target.closest('#propertyList') || e.target.closest('[data-tab="data"]') || e.target.closest('[data-tab="marketplace"]'))) {
-        setTimeout(syncFieldsFromSelectedProp, 60);
+      if (!e.target || !e.target.closest) return;
+      if (e.target.closest('[data-tab="marketplace"]')) {
+        setTimeout(() => syncFieldsFromSelectedProp(true), 70);
+      } else if (e.target.closest('#propertyList') || e.target.closest('[data-tab="data"]')) {
+        setTimeout(() => syncFieldsFromSelectedProp(true), 70);
       }
+    });
+    // Si el usuario cambia dirección o localidad y la propiedad no tiene pin manual, re-geocodificar al salir del campo
+    ['fAddress', 'fLocation'].forEach((id) => {
+      document.getElementById(id)?.addEventListener('change', () => {
+        const p = getSelectedProp();
+        if (!p) return;
+        if (!p.neighborhood) {
+          const inferred = inferNeighborhoodFromProp(p);
+          if (inferred) {
+            p.neighborhood = inferred;
+            const bEl = document.getElementById('fNeighborhood');
+            if (bEl) bEl.value = inferred;
+          }
+        }
+        if (p.geoPrecision !== 'manual') {
+          p.latitude = undefined;
+          p.longitude = undefined;
+          lastGeoSigByProp.delete(p.id);
+          syncFieldsFromSelectedProp(true);
+        }
+      });
     });
     setInterval(() => {
       const p = getSelectedProp();
-      if (p && p.id !== currentPropId) syncFieldsFromSelectedProp();
-    }, 500);
+      if (p && p.id !== currentPropId) syncFieldsFromSelectedProp(true);
+    }, 450);
   }
 
   if (document.readyState === 'loading') {
@@ -492,5 +790,5 @@
     init();
   }
 
-  window.HadronSIG = { syncFieldsFromSelectedProp, renderStaticMapDataUrl };
+  window.HadronSIG = { syncFieldsFromSelectedProp, renderStaticMapDataUrl, inferNeighborhoodFromProp };
 })();

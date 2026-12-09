@@ -250,8 +250,8 @@
       const slice = briefItems.slice(this.briefPage * perPage, (this.briefPage + 1) * perPage);
       const prioDot = (p) => p === 'Alta' ? '#ff453a' : (p === 'Media' ? '#ff9f0a' : '#30d158');
       const slide2 = `
-        <div class="flex flex-col justify-between h-full gap-1.5">
-          <div class="flex items-center justify-between">
+        <div class="flex flex-col justify-start h-full gap-1.5">
+          <div class="flex items-center justify-between shrink-0">
             <span class="text-[11px] uppercase tracking-wider text-[#30d158] font-bold">Próximos 7 días (${briefItems.length})</span>
             ${totalPages > 1 ? `
               <div class="flex items-center gap-1">
@@ -260,7 +260,7 @@
                 <button type="button" data-brief-nav="1" class="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] text-white font-bold" ${this.briefPage >= totalPages - 1 ? 'disabled style="opacity:0.35"' : ''}>▶</button>
               </div>` : ''}
           </div>
-          <div class="space-y-1.5 flex-1 flex flex-col justify-center">
+          <div class="space-y-1.5 flex-1 flex flex-col justify-start items-stretch">
             ${slice.length ? slice.map(it => `
               <button type="button" data-brief-task="${esc(it.id)}" class="w-full text-left px-2 py-1.5 rounded-lg bg-black/45 hover:bg-white/10 border border-white/10 transition-colors flex items-center justify-between gap-2">
                 <div class="min-w-0 flex items-center gap-1.5">
@@ -276,7 +276,7 @@
       const activeSlide = this.goalsPage === 2 ? slide2 : (this.goalsPage === 1 ? slide1 : slide0);
       goalsBody.innerHTML = `
         <div class="flex flex-col justify-between h-full min-h-[155px]">
-          <div class="flex-1 flex flex-col justify-center ${animCls}">${activeSlide}</div>
+          <div class="flex-1 flex flex-col ${this.goalsPage === 2 ? 'justify-start' : 'justify-center'} ${animCls}">${activeSlide}</div>
           <div class="flex items-center justify-center gap-2 pt-2 mt-1">
             <button type="button" data-gpage="2" class="w-5 h-1.5 rounded-full transition-all ${this.goalsPage === 2 ? 'bg-[#30d158]' : 'bg-white/20 hover:bg-white/40'}" title="Resumen semanal (7 días)"></button>
             <button type="button" data-gpage="0" class="w-5 h-1.5 rounded-full transition-all ${this.goalsPage === 0 ? 'bg-[#0a84ff]' : 'bg-white/20 hover:bg-white/40'}" title="Metas semanales"></button>

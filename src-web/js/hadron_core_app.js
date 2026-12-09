@@ -1186,7 +1186,26 @@
       document.getElementById('btnCloseOptionsBottom').addEventListener('click', () => toggleOptionsModal(false));
       window.bindSafeBackdropClose?.(document.getElementById('optionsModal'), () => toggleOptionsModal(false));
       document.getElementById('btnOptBackupExport').addEventListener('click', () => { toggleOptionsModal(false); runPostExport('/api/backup/export', 'Backup Manual (.ZIP legible)', 'Abrir .ZIP'); });
-      document.getElementById('btnOptBackupRestore').addEventListener('click', () => { toggleOptionsModal(false); runManualBackupRestore(); });
+      const fullWarnModal = document.getElementById('fullRestoreWarnModal');
+      const toggleFullWarnModal = (open) => {
+        if (!fullWarnModal) return;
+        fullWarnModal.classList.toggle('hidden', !open);
+        fullWarnModal.classList.toggle('flex', open);
+      };
+      document.getElementById('btnOptBackupRestore').addEventListener('click', () => { toggleOptionsModal(false); toggleFullWarnModal(true); });
+      document.getElementById('btnCloseFullWarnModal')?.addEventListener('click', () => toggleFullWarnModal(false));
+      document.getElementById('btnCancelFullWarnModal')?.addEventListener('click', () => toggleFullWarnModal(false));
+      window.bindSafeBackdropClose?.(fullWarnModal, () => toggleFullWarnModal(false));
+      document.getElementById('btnSwitchToSelectiveRestore')?.addEventListener('click', () => {
+        toggleFullWarnModal(false);
+        const modeSel = document.getElementById('selRestoreMode');
+        if (modeSel) modeSel.value = 'merge';
+        toggleSelRestoreModal(true);
+      });
+      document.getElementById('btnConfirmFullRestore')?.addEventListener('click', () => {
+        toggleFullWarnModal(false);
+        runManualBackupRestore();
+      });
       document.getElementById('sortInquiriesSelect')?.addEventListener('change', () => renderCrm());
       document.getElementById('searchInquiries')?.addEventListener('input', () => renderCrm());
       document.getElementById('searchSold')?.addEventListener('input', () => renderCrm());

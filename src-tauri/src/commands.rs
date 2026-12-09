@@ -5,7 +5,7 @@ use crate::backups::{
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::backups::{restore_manual_backup_zip, restore_selective_backup_zip};
 use crate::exports::export_excel_by_kind;
-use crate::parser_media::{clean_services_with_context, ingest_named_buffers, ingest_paths, sanitize_property_description, split_and_clean_features_and_surfaces};
+use crate::parser_media::{clean_services_with_context, extract_property_factors, ingest_named_buffers, ingest_paths, sanitize_property_description, split_and_clean_features_and_surfaces};
 use crate::constants::{
     COLD_ARCHIVE_DIR, DEFAULT_LOG_LIMIT, MAX_DB_JSON_BACKUPS_KEPT, MAX_LOG_LIMIT, MIN_LOG_LIMIT,
 };
@@ -1321,14 +1321,49 @@ pub fn cmd_cleanup_portfolio_texts(app: tauri::AppHandle) -> Result<Value, Strin
                 let raw_serv = obj.get("services").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let raw_desc = obj.get("description").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
+                let raw_addr = obj.get("address").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let raw_loc = obj.get("location").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let (new_feat, new_surf) = split_and_clean_features_and_surfaces(&raw_feat, &raw_surf);
                 let new_desc = sanitize_property_description(&raw_desc);
                 let new_serv = clean_services_with_context(&raw_serv, &new_desc, &new_feat);
+                let factors = extract_property_factors(&new_feat, &new_desc, &raw_addr, &raw_loc);
 
-                let changed = new_surf != raw_surf
+                let cur_barrio = obj.get("neighborhood").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let cur_cond = obj.get("condition").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let cur_ant = obj.get("antiquity").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let cur_ori = obj.get("orientation").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let cur_apt = obj.get("aptCredit").and_then(|v| v.as_bool()).unwrap_or(false);
+
+                let mut changed = new_surf != raw_surf
                     || new_feat != raw_feat
                     || new_serv != raw_serv
                     || new_desc != raw_desc;
+
+                if !factors.locality.is_empty() && (raw_loc.is_empty() || raw_loc.eq_ignore_ascii_case("Santa Fe, Argentina") || raw_loc.eq_ignore_ascii_case("Santa Fe")) {
+                    obj.insert("location".into(), json!(factors.locality));
+                    changed = true;
+                }
+                if cur_barrio.is_empty() && !factors.neighborhood.is_empty() {
+                    obj.insert("neighborhood".into(), json!(factors.neighborhood));
+                    changed = true;
+                }
+                if cur_cond.is_empty() && !factors.condition.is_empty() {
+                    obj.insert("condition".into(), json!(factors.condition));
+                    changed = true;
+                }
+                if cur_ant.is_empty() && !factors.antiquity.is_empty() {
+                    obj.insert("antiquity".into(), json!(factors.antiquity));
+                    changed = true;
+                }
+                if cur_ori.is_empty() && !factors.orientation.is_empty() {
+                    obj.insert("orientation".into(), json!(factors.orientation));
+                    changed = true;
+                }
+                if !cur_apt && factors.apt_credit {
+                    obj.insert("aptCredit".into(), json!(true));
+                    changed = true;
+                }
+
                 if changed {
                     obj.insert("surfaces".into(), json!(new_surf));
                     obj.insert("features".into(), json!(new_feat));

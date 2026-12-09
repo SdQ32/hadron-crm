@@ -1,5 +1,16 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.0-nightly.7] — Sprint AA: Mapa SIG Corregido, Backup Selectivo, Factores Inmobiliarios y Tareas
+
+### Corregido
+- **Mapa SIG y precarga por coordenadas/dirección (`hadron_v120_sig_map.js`):** corregido el error por el cual el mapa quedaba fijo en el mismo punto cuando se abría desde la pestaña *Publicación* (inicialización diferida cuando el contenedor está visible, recentrado forzado + `invalidateSize(true)` al cambiar de pestaña o propiedad, limpieza de pisos/deptos y geocodificación multi-proveedor **Photon** + fallback **Nominatim** + centroides de localidades de Santa Fe).
+- **Tareas próximos 7 días (`hadron_v65_core.js`):** alineadas verticalmente de arriba hacia abajo dentro del resumen diario de Proyecto de Negocios.
+
+### Agregado y Mejorado
+- **Advertencia de Backup completo + Recuperación de Backup selectivo:** renombrada *"Recuperación Selectiva de Emergencia"* a **"Recuperación de Backup selectivo"**; al elegir **Restaurar Backup completo**, se muestra una alerta explícita avisando que se borrará toda la información actual y ofreciendo acceso directo a **Recuperación de Backup selectivo** para sumar y actualizar datos sin borrar lo existente.
+- **Características con separador `|`:** `split_and_clean_features_and_surfaces` separa los aspectos técnicos con `" | "` en cargas nuevas y limpieza retroactiva.
+- **Factores técnicos y geográficos automáticos:** detección y edición directa en ficha de **Apto crédito**, **Estado**, **Antigüedad**, **Orientación** y **Barrio / Zona** (inferido desde la dirección y texto), más definición de **Localidades específicas de Santa Fe** (*Rosario, San Lorenzo, Granadero Baigorria, Carcarañá, Funes, Roldán, Villa Gobernador Gálvez, Pérez*, entre otras) con autocompletado y nuevo test unitario en Rust (**16 tests automáticos en CI**).
+
 ## [1.3.0-nightly.4] — Sprint Z: Notas Interconectadas en Markdown (.md)
 
 ### Agregado
