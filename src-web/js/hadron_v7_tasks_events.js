@@ -846,10 +846,16 @@
         setC('cntTaskComp', compList.length);
         setC('railTasksCount', pendList.length);
 
-        const q = normSearch(self.searchQuery);
+        const rawQ = String(self.searchQuery || '').trim();
+        const q = normSearch(rawQ);
         let shown;
-        if (q) {
-          // Search across all occurrences in chronological order
+        if (rawQ && window.HadronContextSearch) {
+          shown = window.HadronContextSearch.search(allOccs, rawQ, [
+            { get: o => o.item.title || '', weight: 3.0 },
+            { get: o => `${(o.item.linkedProperties || []).join(' ')} ${(o.item.linkedClients || []).join(' ')} ${o.item.itemType === 'event' ? 'evento' : 'tarea'} ${o.item.priority || ''}`, weight: 2.2 },
+            { get: o => `${o.item.details || ''} ${o.occDate || ''}`, weight: 1.2 }
+          ]);
+        } else if (q) {
           const words = q.split(/\s+/).filter(Boolean);
           shown = allOccs.filter(o => {
             const it = o.item;
@@ -1068,12 +1074,14 @@
             ...(agDay ? ['<span style="width:6px;height:6px;border-radius:999px;background:#bf5af2;display:inline-block"></span>'] : [])
           ].join('');
 
+          const isPastDay = iso < today;
+          const pastCls = (isPastDay && !isSel) ? 'hadron-past-activity' : '';
           cells.push({
             count: evs.length,
             html: `
-            <div data-cal-day="${iso}" role="button" tabindex="0" class="hadron-cal-day-cell text-left p-1.5 rounded-xl border transition-all flex flex-col justify-between cursor-pointer ${isSel ? 'bg-[#0a84ff]/20 border-[#0a84ff]' : (isToday ? 'bg-[#2c2c2e] border-[#0a84ff]/60' : 'bg-[#1c1c1e] border-white/10 hover:bg-[#242426]')}">
+            <div data-cal-day="${iso}" role="button" tabindex="0" class="hadron-cal-day-cell ${pastCls} text-left p-1.5 rounded-xl border transition-all flex flex-col justify-between cursor-pointer ${isSel ? 'bg-[#0a84ff]/20 border-[#0a84ff]' : (isToday ? 'bg-[#2c2c2e] border-[#0a84ff]/60' : (isPastDay ? 'bg-[#141416] border-white/5 hover:bg-[#1e1e21]' : 'bg-[#1c1c1e] border-white/10 hover:bg-[#242426]'))}">
               <div class="flex items-center justify-between w-full gap-0.5">
-                <span class="text-[11px] font-mono-code font-bold ${isToday ? 'text-[#64d2ff]' : 'text-[#d1d1d6]'}">${day}</span>
+                <span class="text-[11px] font-mono-code font-bold ${isToday ? 'text-[#64d2ff]' : (isPastDay ? 'text-[#636366]' : 'text-[#d1d1d6]')}">${day}</span>
                 <div class="flex gap-0.5 shrink-0">
                   ${inqsDay ? `<span class="text-[8.5px] px-1 rounded bg-[#30d158]/20 text-[#30d158]" title="Consultas">${inqsDay}C</span>` : ''}
                   ${agDay ? `<span class="text-[8.5px] px-1 rounded bg-[#bf5af2]/20 text-[#d8b4fe]" title="Agenda Semanal">${agDay}A</span>` : ''}
@@ -1092,23 +1100,9 @@
         while (normCells.length % 7 !== 0) {
           normCells.push({ html: '<div class="hadron-cal-day-cell rounded-xl bg-black/15 border border-white/5"></div>', count: 0 });
         }
-        const weekBlocks = [];
-        for (let w = 0; w < normCells.length; w += 7) {
-          const slice = normCells.slice(w, w + 7);
-          const wkNum = (w / 7) + 1;
-          const wkTotal = slice.reduce((acc, c) => acc + c.count, 0);
-          weekBlocks.push(`
-            <div class="hadron-cal-week-block">
-              <div class="hadron-cal-week-label">
-                <span>Semana ${wkNum}</span>
-                ${wkTotal ? `<span class="text-[#64d2ff]">${wkTotal} activ.</span>` : '<span></span>'}
-              </div>
-              <div class="hadron-cal-week-row">${slice.map(c => c.html).join('')}</div>
-            </div>
-          `);
-        }
-        grid.classList.add('hadron-cal-weeks-container');
-        grid.innerHTML = weekBlocks.join('');
+        grid.classList.remove('hadron-cal-weeks-container');
+        grid.classList.add('hadron-cal-grid-flat');
+        grid.innerHTML = normCells.map(c => c.html).join('');
         grid.querySelectorAll('[data-cal-day]').forEach(cell => cell.addEventListener('click', (e) => {
           const editEl = e.target.closest('[data-cal-edit]');
           if (editEl) {
@@ -1129,11 +1123,17 @@
         const hdrEl = document.getElementById('calendarChronoTitle');
         if (hdrEl) hdrEl.textContent = this.selectedDayIso ? `Cronología del ${fmtDateNice(this.selectedDayIso)}` : `Cronología de ${monthNames[this.calMonth]}`;
 
+        const nowChrono = new Date();
+        const nowHHMM = `${pad2(nowChrono.getHours())}:${pad2(nowChrono.getMinutes())}`;
         chronoEl.innerHTML = sortedDays.length ? sortedDays.map(d => {
           const items = eventsByDay[d];
+          const isPastDate = d < today;
           return `
-            <div class="space-y-1.5">
-              <div class="text-[11px] font-mono-code font-bold text-[#64d2ff] border-b border-white/10 pb-1">${esc(fmtDateNice(d))}</div>
+            <div class="space-y-1.5 ${isPastDate ? 'hadron-past-activity' : ''}">
+              <div class="text-[11px] font-mono-code font-bold ${isPastDate ? 'text-[#8e8e93]' : 'text-[#64d2ff]'} border-b border-white/10 pb-1 flex items-center justify-between">
+                <span>${esc(fmtDateNice(d))}</span>
+                ${isPastDate ? '<span class="text-[9px] font-sans font-normal uppercase tracking-wider text-[#636366]">Pasado</span>' : ''}
+              </div>
               ${items.map(ev => {
                 const linkCode = ev.propCode || (ev.props && ev.props[0]) || '';
                 const isEditable = ev.kind === 'task' || ev.kind === 'event';
@@ -1144,8 +1144,9 @@
                     ? (ev.priority === 'Alta' ? 'text-[#ff6961]' : (ev.priority === 'Media' ? 'text-[#ff9f0a]' : 'text-[#30d158]'))
                     : (ev.kind === 'inquiry' ? 'text-[#30d158]' : (ev.kind === 'agenda' ? 'text-[#bf5af2]' : 'text-[#64d2ff]')));
                 const timeTxt = ev.timeRange || ev.time || '';
+                const isPastItem = !isPastDate && d === today && ev.time && ev.time < nowHHMM;
                 return `
-                  <div ${isEditable ? `data-chrono-edit="${esc(ev.taskId)}"` : ''} ${styleAttr} class="p-2 rounded-lg bg-black/30 border border-white/5 text-xs space-y-0.5 ${isEditable ? 'cursor-pointer hover:border-[#0a84ff]/60' : ''}">
+                  <div ${isEditable ? `data-chrono-edit="${esc(ev.taskId)}"` : ''} ${styleAttr} class="p-2 rounded-lg bg-black/30 border border-white/5 text-xs space-y-0.5 ${isEditable ? 'cursor-pointer hover:border-[#0a84ff]/60' : ''} ${isPastItem ? 'hadron-past-activity' : ''}">
                     <div class="flex items-center justify-between gap-2">
                       <span class="font-semibold ${tagCol} ${ev.done ? 'line-through opacity-60' : ''}">${ev.kind === 'event' ? '📅 ' : ''}${esc(ev.title)}</span>
                       ${timeTxt ? `<span class="text-[10px] font-mono-code text-[#d1d1d6] shrink-0">${esc(timeTxt)}</span>` : ''}

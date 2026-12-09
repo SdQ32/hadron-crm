@@ -5,7 +5,7 @@ use crate::backups::{
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::backups::restore_manual_backup_zip;
 use crate::exports::export_excel_by_kind;
-use crate::parser_media::{clean_services_text, clean_specs_text, ingest_named_buffers, ingest_paths, normalize_m2_breaks, sanitize_property_description};
+use crate::parser_media::{clean_services_with_context, ingest_named_buffers, ingest_paths, sanitize_property_description, split_and_clean_features_and_surfaces};
 use crate::constants::{
     COLD_ARCHIVE_DIR, DEFAULT_LOG_LIMIT, MAX_DB_JSON_BACKUPS_KEPT, MAX_LOG_LIMIT, MIN_LOG_LIMIT,
 };
@@ -798,6 +798,83 @@ fn dir_size_bytes(path: &Path) -> u64 {
     total
 }
 
+
+#[tauri::command]
+pub async fn cmd_backup_restore_selective(
+    app: tauri::AppHandle,
+    modules: Vec<String>,
+    mode: Option<String>,
+) -> Result<Value, String> {
+    let eff_mode = mode.unwrap_or_else(|| "merge".to_string());
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let app_clone = app.clone();
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            app_clone
+                .dialog()
+                .file()
+                .add_filter("Backups ZIP", &["zip"])
+                .blocking_pick_file()
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let Some(file_path) = picked else {
+            return Ok(json!({ "status": "cancelled" }));
+        };
+        let path_buf: PathBuf = file_path
+            .into_path()
+            .map_err(|e| format!("Ruta inválida: {e}"))?;
+        let st = WorkspaceStorage::for_app(&app)?;
+        let res = restore_selective_backup_zip(&path_buf, &modules, &eff_mode, &st)?;
+        append_structured_log(
+            &st.log_file(),
+            "OK",
+            "BACKUP_RESTORE_SELECTIVE",
+            "Recuperación selectiva de emergencia desde backup .ZIP",
+            &format!(
+                "Módulos {:?} (modo {}) desde {}",
+                modules,
+                eff_mode,
+                path_buf.to_string_lossy()
+            ),
+        );
+        Ok(res)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (app, modules, eff_mode);
+        Ok(json!({ "status": "use_file_picker" }))
+    }
+}
+
+#[tauri::command]
+pub fn cmd_backup_restore_selective_bytes(
+    app: tauri::AppHandle,
+    filename: String,
+    zip_base64: String,
+    modules: Vec<String>,
+    mode: Option<String>,
+) -> Result<Value, String> {
+    let bytes = decode_base64(&zip_base64)?;
+    let st = WorkspaceStorage::for_app(&app)?;
+    let name = if filename.trim().is_empty() {
+        "backup.zip"
+    } else {
+        filename.trim()
+    };
+    let eff_mode = mode.unwrap_or_else(|| "merge".to_string());
+    let res = restore_selective_backup_bytes(&bytes, name, &modules, &eff_mode, &st)?;
+    append_structured_log(
+        &st.log_file(),
+        "OK",
+        "BACKUP_RESTORE_SELECTIVE_BYTES",
+        "Recuperación selectiva de emergencia desde ZIP en memoria",
+        &format!("Módulos {:?} (modo {}) desde {name}", modules, eff_mode),
+    );
+    Ok(res)
+}
+
 #[tauri::command]
 pub fn cmd_optimize_storage(app: tauri::AppHandle) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
@@ -1234,22 +1311,27 @@ pub fn cmd_cleanup_portfolio_texts(app: tauri::AppHandle) -> Result<Value, Strin
         for p in props.iter_mut() {
             if let Some(obj) = p.as_object_mut() {
                 let raw_surf = obj.get("surfaces").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let raw_char = obj.get("characteristics").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let raw_feat = obj
+                    .get("features")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| obj.get("characteristics").and_then(|v| v.as_str()))
+                    .unwrap_or("")
+                    .to_string();
                 let raw_serv = obj.get("services").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let raw_desc = obj.get("description").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
-                let new_surf = normalize_m2_breaks(&raw_surf);
-                let new_char = clean_specs_text(&raw_char, &new_surf);
-                let new_serv = clean_services_text(&raw_serv);
+                let (new_feat, new_surf) = split_and_clean_features_and_surfaces(&raw_feat, &raw_surf);
                 let new_desc = sanitize_property_description(&raw_desc);
+                let new_serv = clean_services_with_context(&raw_serv, &new_desc, &new_feat);
 
                 let changed = new_surf != raw_surf
-                    || new_char != raw_char
+                    || new_feat != raw_feat
                     || new_serv != raw_serv
                     || new_desc != raw_desc;
                 if changed {
                     obj.insert("surfaces".into(), json!(new_surf));
-                    obj.insert("characteristics".into(), json!(new_char));
+                    obj.insert("features".into(), json!(new_feat));
                     obj.insert("services".into(), json!(new_serv));
                     obj.insert("description".into(), json!(new_desc));
                     cleaned_properties += 1;
@@ -1454,4 +1536,31 @@ pub fn cmd_send_native_notification(
         .body(clean_body)
         .show();
     Ok(json!({ "status": "ok" }))
+}
+
+
+// ==================== NOTAS INTERCONECTADAS (.MD) ====================
+
+#[tauri::command]
+pub fn cmd_notes_list(app: tauri::AppHandle) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    crate::notes::list_notes_and_categories(&st)
+}
+
+#[tauri::command]
+pub fn cmd_notes_save(app: tauri::AppHandle, payload: Value) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    crate::notes::save_note(&st, &payload)
+}
+
+#[tauri::command]
+pub fn cmd_notes_delete(app: tauri::AppHandle, filename: String) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    crate::notes::delete_note(&st, &filename)
+}
+
+#[tauri::command]
+pub fn cmd_notes_save_categories(app: tauri::AppHandle, categories: Value) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    crate::notes::save_categories(&st, &categories)
 }

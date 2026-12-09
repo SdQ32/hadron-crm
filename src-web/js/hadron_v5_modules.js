@@ -309,7 +309,7 @@
       document.getElementById('btnEditGoals')?.addEventListener('click', () => this.openGoalsModal());
       document.getElementById('btnCloseGoalsModal')?.addEventListener('click', close);
       document.getElementById('btnCancelGoalsModal')?.addEventListener('click', close);
-      document.getElementById('goalsModal')?.addEventListener('click', e => { if (e.target.id === 'goalsModal') close(); });
+      window.bindSafeBackdropClose?.(document.getElementById('goalsModal'), close);
       ['gMonthlySalaryUsd', 'gAvgTicketCommUsd'].forEach(id => {
         document.getElementById(id)?.addEventListener('input', () => this.updateGoalsComputed());
       });
@@ -519,7 +519,7 @@
       document.getElementById('btnOpenNewTaskModal')?.addEventListener('click', open);
       document.getElementById('btnCloseNewTaskModal')?.addEventListener('click', close);
       document.getElementById('btnCancelNewTaskModal')?.addEventListener('click', close);
-      document.getElementById('newTaskModal')?.addEventListener('click', e => { if (e.target.id === 'newTaskModal') close(); });
+      window.bindSafeBackdropClose?.(document.getElementById('newTaskModal'), close);
 
       document.getElementById('btnAddTaskProp')?.addEventListener('click', () => {
         const v = document.getElementById('taskPropSelect')?.value;
@@ -583,6 +583,18 @@
       document.getElementById('edInqCurrency').value = inq.currency || 'USD';
       document.getElementById('edInqBudget').value = inq.budget || '';
       document.getElementById('edInqNotes').value = inq.notes || '';
+      const clSel = document.getElementById('edInqClientId');
+      if (clSel) {
+        const clients = this.app.state.clients || [];
+        clSel.innerHTML = '<option value="">Sin vincular a un cliente</option>' +
+          clients.map(c => `<option value="${this.app.esc(c.id)}">${this.app.esc(c.name || 'Sin nombre')}${c.phone ? ' (' + this.app.esc(c.phone) + ')' : ''}</option>`).join('');
+        let matchedClientId = inq.clientId || '';
+        if (!matchedClientId) {
+          const linked = clients.find(c => Array.isArray(c.linkedInquiryIds) && c.linkedInquiryIds.includes(inq.id));
+          if (linked) matchedClientId = linked.id;
+        }
+        clSel.value = matchedClientId;
+      }
       const m = document.getElementById('inquiryDetailModal');
       m.classList.remove('hidden'); m.classList.add('flex');
     },
@@ -591,7 +603,7 @@
       const close = () => { const m = document.getElementById('inquiryDetailModal'); m.classList.add('hidden'); m.classList.remove('flex'); this.editingInquiryId = null; };
       document.getElementById('btnCloseInqModal')?.addEventListener('click', close);
       document.getElementById('btnCancelInqModal')?.addEventListener('click', close);
-      document.getElementById('inquiryDetailModal')?.addEventListener('click', e => { if (e.target.id === 'inquiryDetailModal') close(); });
+      window.bindSafeBackdropClose?.(document.getElementById('inquiryDetailModal'), close);
       document.getElementById('formEditInquiry')?.addEventListener('submit', e => {
         e.preventDefault();
         const inq = (this.app.state.inquiries || []).find(x => x.id === this.editingInquiryId);
@@ -608,6 +620,22 @@
         inq.currency = document.getElementById('edInqCurrency').value;
         inq.budget = Number(document.getElementById('edInqBudget').value) || 0;
         inq.notes = document.getElementById('edInqNotes').value.trim();
+        const newClientId = document.getElementById('edInqClientId')?.value || '';
+        const prevClientId = inq.clientId || '';
+        inq.clientId = newClientId;
+        if (prevClientId && prevClientId !== newClientId) {
+          const prevCl = (this.app.state.clients || []).find(c => c.id === prevClientId);
+          if (prevCl && Array.isArray(prevCl.linkedInquiryIds)) {
+            prevCl.linkedInquiryIds = prevCl.linkedInquiryIds.filter(x => x !== inq.id);
+          }
+        }
+        if (newClientId) {
+          const nextCl = (this.app.state.clients || []).find(c => c.id === newClientId);
+          if (nextCl) {
+            nextCl.linkedInquiryIds = Array.isArray(nextCl.linkedInquiryIds) ? nextCl.linkedInquiryIds : [];
+            if (!nextCl.linkedInquiryIds.includes(inq.id)) nextCl.linkedInquiryIds.push(inq.id);
+          }
+        }
         this.app.markDirty();
         close();
         this.app.renderAll();
@@ -645,7 +673,7 @@
       document.getElementById('btnNewSpeech')?.addEventListener('click', () => openEditor(null));
       document.getElementById('btnCloseSpeechModal')?.addEventListener('click', closeEditor);
       document.getElementById('btnCancelSpeechModal')?.addEventListener('click', closeEditor);
-      document.getElementById('speechEditorModal')?.addEventListener('click', e => { if (e.target.id === 'speechEditorModal') closeEditor(); });
+      window.bindSafeBackdropClose?.(document.getElementById('speechEditorModal'), closeEditor);
 
       document.getElementById('formSpeechEditor')?.addEventListener('submit', e => {
         e.preventDefault();
@@ -700,8 +728,17 @@
         .replace(/\$inicio\$|\{\{INICIO\}\}/gi, t.startDate || '—')
         .replace(/\$fin\$|\{\{FIN\}\}/gi, t.endDate || '—');
 
+      const qSp = (document.getElementById('searchSpeeches')?.value || '').trim();
+      const allSpeeches = this.app.state.speech_templates || [];
+      const matchedSpeeches = (qSp && window.HadronContextSearch)
+        ? window.HadronContextSearch.search(allSpeeches, qSp, [
+            { get: t => t.title || '', weight: 3.0 },
+            { get: t => t.category || '', weight: 2.2 },
+            { get: t => t.body || '', weight: 1.0 }
+          ])
+        : allSpeeches;
       const grouped = {};
-      (this.app.state.speech_templates || []).forEach(tpl => {
+      matchedSpeeches.forEach(tpl => {
         const cat = tpl.category || 'General';
         grouped[cat] = grouped[cat] || [];
         grouped[cat].push(tpl);

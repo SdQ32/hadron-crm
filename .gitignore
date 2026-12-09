@@ -15,4 +15,5 @@ Thumbs.db
 *.db-shm
 backups_manuales/
 GestionInmobiliaria_Datos/
+GestionInmobiliaria_Datos_nightly/
 .env

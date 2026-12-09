@@ -13,7 +13,8 @@ pub mod backups;
 pub mod commands;
 pub mod constants;
 pub mod exports;
-pub mod parser_media;
+pub mod notes;
+mod parser_media;
 pub mod storage;
 pub mod text_cleaners;
 
@@ -45,6 +46,12 @@ pub fn run() {
             commands::cmd_backup_export,
             commands::cmd_backup_restore,
             commands::cmd_backup_restore_bytes,
+            commands::cmd_backup_restore_selective,
+            commands::cmd_backup_restore_selective_bytes,
+            commands::cmd_notes_list,
+            commands::cmd_notes_save,
+            commands::cmd_notes_delete,
+            commands::cmd_notes_save_categories,
             commands::cmd_optimize_storage,
             commands::cmd_revert_optimization,
             commands::cmd_cleanup_portfolio_texts,

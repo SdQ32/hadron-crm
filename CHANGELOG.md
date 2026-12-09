@@ -1,5 +1,53 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.0-nightly.4] — Sprint Z: Notas Interconectadas en Markdown (.md)
+
+### Agregado
+- **Nueva pestaña general `Notas`** (inspirada en Obsidian, Logseq y Notion) con persistencia real en archivos `.md` dentro de `<workspace>/notas/` y compatibilidad de formato (YAML Frontmatter, encabezados, listas, checkboxes, callouts y bloque de código) e importación directa de archivos `.md` externos.
+- **Categorías personalizables con íconos:** barra lateral izquierda para crear categorías con ícono propio, guardadas como metadatos en `_categories.json` y en el frontmatter de cada nota para organizar y filtrar rápidamente.
+- **Título = nombre de archivo `.md`:** el título grande en negrita sincroniza automáticamente el nombre del archivo en disco de forma atómica.
+- **Autocompletado `[[...]]` conectado a todo el CRM:** al escribir `[[` en el cuerpo de la nota se despliega un buscador contextual para vincular, abrir, editar o crear **Propiedades, Clientes, Consultas/Búsquedas, Tareas/Eventos, Actividades de Agenda Semanal y otras Notas**, acompañado de barra de **Vínculos detectados** y panel de **Backlinks**.
+- **Buscador contextual de notas:** integrado con `HadronContextSearch` (BM25 + sinónimos + tolerancia a errores tipográficos) buscando por título, categoría, etiquetas y contenido.
+- **Integración total en Backups `.ZIP` y Recuperación Selectiva:** `backups.rs` resguarda y restaura automáticamente `<workspace>/notas/` (archivos `.md` y `_categories.json`), suma la opción `Notas (.md)` en el modal de recuperación selectiva y agrega 2 nuevas pruebas unitarias en Rust (**15 tests automáticos en CI**).
+
+## [1.3.0-nightly.3] — Sprint Y: Motor Contextual de Texto en toda la Aplicación
+
+### Agregado
+- **Motor Contextual de Texto (`hadron_context_search.js`):** motor local-first en español (priorizando calidad sobre velocidad) con plegado de tildes, stemming morfológico, diccionario de sinónimos inmobiliarios argentinos, expansión geográfica de barrios/calles de Rosario y Gran Rosario, tolerancia a errores tipográficos (Damerau-Levenshtein) y ranking **BM25 ponderado por campo**.
+- **Nuevos buscadores contextuales** incorporados en las secciones que no contaban con búsqueda: **Consultas y Búsquedas (`#searchInquiries`)**, **Vendido (`#searchSold`)** y **Speech (`#searchSpeeches`)**.
+- **Scraper HTML/PDF con inferencia contextual en Rust:** nuevas utilidades `fold_spanish_accents` e `infer_contextual_property_type` en `text_cleaners.rs` (+ test unitario en CI, total 13 tests Rust) para clasificar correctamente fichas con abreviaturas (`depto`, `lote`, `ph`, `galpón`, `cochera`).
+
+### Mejorado
+- **Cartera Local, Clientes y Tareas/Eventos:** todos migrados al motor contextual BM25 + fuzzy + sinónimos.
+- **Matching Automático de Consultas y Búsquedas:** ahora combina presupuesto, tipo de operación y afinidad semántica contextual de las notas de búsqueda contra la cartera activa, mostrando el porcentaje de afinidad.
+- **Calendario v7:** sincronizado sin bloques de semanas y con atenuación de actividades pasadas también en el renderizador de eventos recurrentes.
+
+## [1.3.0-nightly.2] — Sprint X: CRM, Calendario, Proyecto de Negocios y Recuperación Selectiva
+
+### Agregado
+- **Recuperación selectiva de emergencia desde Backup `.ZIP`:** nuevo modal y comandos Rust (`cmd_backup_restore_selective` / `cmd_backup_restore_selective_bytes`) para recuperar selectivamente **Vendido, Consultas y Búsquedas, Clientes, Calendario (Tareas/Eventos) o Agenda Semanal** en modo *Combinar* o *Reemplazar*, con backup preventivo automático previo y verificación SHA-256 (+ test unitario en CI).
+- **Clientes conectados a múltiples Consultas/Búsquedas:** vínculo bidireccional desde la ficha del Cliente y desde el modal de Consulta/Búsqueda, con badges clicables directos en la tabla de Clientes.
+- **Ordenamiento en Consultas y Búsquedas:** selector rápido para ordenar por fecha (más recientes o más antiguas) o alfabéticamente por lead (`A → Z` / `Z → A`).
+- **Resumen diario de la semana en Proyecto de Negocios:** en la primera apertura del día muestra las tareas y eventos próximos (7 días) con pantallas paginadas (`◀` / `▶`) cuando hay varios ítems, clicables para abrir/editar.
+
+### Mejorado
+- **Renombre global:** *"Consultas y Matching"* renombrado a **"Consultas y Búsquedas"**.
+- **Proyecto de Negocios más legible:** tipografía y barras de mayor contraste; en la pantalla de **Ventas Anuales y Salario Mensual Promedio**, barras más anchas, altas y centradas verticalmente ocupando todo el cuadro.
+- **Calendario y Cronología más claros:** eliminado el bloque de semanas de la vista mensual (grilla directa de 7 columnas) y atenuación/oscurecimiento automático (`.hadron-past-activity`) de las actividades ya pasadas en Calendario y Cronología.
+
+## [1.3.0-nightly.1] — Sprint W: Aislamiento Nightly, Estabilidad Crítica, CI y Scraper
+
+### Agregado y Aislamiento de Canales
+- **Convivencia segura Stable + Nightly:** en compilaciones `-nightly`, HADRON propone y utiliza automáticamente la carpeta `GestionInmobiliaria_Datos_nightly` y su propio archivo de configuración (`hadron_config_nightly.json` / `workspace_path_nightly.txt`), evitando cualquier cruce de bases de datos o fotos con la instalación Stable.
+- **4 nuevas pruebas unitarias en Rust** (`text_cleaners.rs`) cubriendo desconcatenación de `Superficies y medidas`, filtrado de servicios negativos, protección contextual contra falsos positivos de `Gas` y aislamiento del canal Nightly (11 tests automáticos en CI).
+
+### Corregido
+- **Modales flotantes:** nueva utilidad `bindSafeBackdropClose` (`pointerdown` + `click` sobre el fondo) aplicada a todas las ventanas flotantes; seleccionar texto o estirar un cuadro de texto y soltar el mouse afuera ya nunca cierra la ventana ni descarta ediciones.
+- **Control mensual (consultas y muestras) y canales:** escritura fluida sin pérdida de foco tecla a tecla; los KPIs, totales y gráficos Chart.js se actualizan en vivo sin reconstruir los `<input>`.
+- **Scraper y limpieza retroactiva (`Superficies y medidas`):** desconcatenación automática de etiquetas pegadas, extracción de líneas de superficie desde `Características` hacia `Superficies y medidas`, y corrección del campo `features` en la depuración retroactiva (`cmd_cleanup_portfolio_texts`).
+- **Servicios detallados (falso positivo de `Gas`):** descarte previo de elementos HTML tachados/deshabilitados (`<del>`, `<s>`, clases `disabled`/`no-disponible`, íconos `fa-times`/`✗`), filtrado de valores negativos (`Gas natural: No`, `Sin gas`) y verificación contextual frente a fichas `100% eléctrico` / `sin gas`.
+- **GitHub Actions CI:** migración de `actions/setup-java@v4` a `actions/setup-java@v5` en `release-multiplatform.yml` (elimina el aviso de deprecación de Node.js 20 en el build Android).
+
 ## [1.2.0] - 2026-12-07
 ### Lanzamiento Estable Multiplataforma (Windows, macOS, Linux y Android)
 - **Respaldos Integrales a Prueba de Fallos (`hadron_full_state_v4`):** El backup `.ZIP` incluye `database.json`, snapshot consistente SQLite (`VACUUM INTO`), `hadron_config.json`, 100% de las fotos de la cartera y los 6 Excel ejecutivos/CRM, con escritura atómica, verificación criptográfica `SHA-256`, `Pre-Upgrade Snapshot` automático y sincronización segura entre Desktop y Android.

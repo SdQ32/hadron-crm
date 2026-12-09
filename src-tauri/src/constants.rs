@@ -4,7 +4,57 @@
 //! y convenciones de carpetas para evitar "números mágicos" dispersos en el código.
 
 /// Versión actual del aplicativo (SemVer + canal nightly cuando aplica).
-pub const APP_VERSION: &str = "1.2.0";
+pub const APP_VERSION: &str = "1.3.0-nightly.4";
+
+/// Devuelve `true` cuando la compilación corresponde al canal Nightly (`-nightly`).
+pub fn is_nightly_build() -> bool {
+    APP_VERSION.contains("-nightly")
+}
+
+/// Carpeta de datos sugerida por defecto para instalaciones estables.
+pub const DEFAULT_WORKSPACE_DIR_STABLE: &str = "GestionInmobiliaria_Datos";
+
+/// Carpeta de datos sugerida por defecto para compilaciones Nightly (aislada de Stable).
+pub const DEFAULT_WORKSPACE_DIR_NIGHTLY: &str = "GestionInmobiliaria_Datos_nightly";
+
+/// Archivo de configuración para instalaciones estables.
+pub const CONFIG_FILE_STABLE: &str = "hadron_config.json";
+
+/// Archivo de configuración aislado para compilaciones Nightly.
+pub const CONFIG_FILE_NIGHTLY: &str = "hadron_config_nightly.json";
+
+/// Puntero de ruta de workspace para instalaciones estables.
+pub const WORKSPACE_POINTER_STABLE: &str = "workspace_path.txt";
+
+/// Puntero de ruta de workspace aislado para compilaciones Nightly.
+pub const WORKSPACE_POINTER_NIGHTLY: &str = "workspace_path_nightly.txt";
+
+/// Nombre efectivo de la carpeta de datos por defecto según el canal (Stable vs Nightly).
+pub fn default_workspace_folder_name() -> &'static str {
+    if is_nightly_build() {
+        DEFAULT_WORKSPACE_DIR_NIGHTLY
+    } else {
+        DEFAULT_WORKSPACE_DIR_STABLE
+    }
+}
+
+/// Nombre efectivo del archivo de configuración según el canal (Stable vs Nightly).
+pub fn config_file_name() -> &'static str {
+    if is_nightly_build() {
+        CONFIG_FILE_NIGHTLY
+    } else {
+        CONFIG_FILE_STABLE
+    }
+}
+
+/// Nombre efectivo del archivo puntero de workspace según el canal (Stable vs Nightly).
+pub fn workspace_pointer_file_name() -> &'static str {
+    if is_nightly_build() {
+        WORKSPACE_POINTER_NIGHTLY
+    } else {
+        WORKSPACE_POINTER_STABLE
+    }
+}
 
 /// Versión del esquema SQLite / JSON para migraciones aditivas reversibles.
 pub const SCHEMA_VERSION: i32 = 2;
@@ -27,11 +77,12 @@ pub const DEFAULT_CRM_KEYS: [&str; 7] = [
 ];
 
 /// Subcarpetas estándar creadas dentro del workspace del usuario.
-pub const WORKSPACE_SUBDIRS: [&str; 4] = [
+pub const WORKSPACE_SUBDIRS: [&str; 5] = [
     "propiedades",
     "exportaciones",
     "backups_manuales",
     "logs",
+    "notas",
 ];
 
 /// Carpeta de archivo frío reversible utilizada por el optimizador de espacio.

@@ -31,9 +31,12 @@ pub fn cached_regex(pattern: &'static str) -> Regex {
     compiled
 }
 
-/// Unifica saltos rotos en unidades de superficie (`m\n2`, `m2` -> `m²`).
+/// Unifica saltos rotos en unidades de superficie (`m\n2`, `m2` -> `m²`) y ligaduras PDF (`ﬁ`/`ﬂ`).
 pub fn normalize_m2_breaks(raw: &str) -> String {
-    let s = raw.replace("\r\n", "\n");
+    let s = raw
+        .replace("\r\n", "\n")
+        .replace('\u{fb01}', "fi")
+        .replace('\u{fb02}', "fl");
     let s = cached_regex(r"(?i)\bm\s*\n+\s*2\b")
         .replace_all(&s, "m²")
         .to_string();
@@ -42,7 +45,135 @@ pub fn normalize_m2_breaks(raw: &str) -> String {
         .to_string()
 }
 
-/// Limpia la lista de servicios eliminando etiquetas `Otros:` (incluso pegadas) y duplicados.
+/// Desconcatena etiquetas inmobiliarias pegadas sin espacio ni salto de línea
+/// (ej.: `Dormitorios: 3Baños: 2Sup. total: 120 m²Superficie cubierta: 85 m²`).
+pub fn deconcatenate_real_estate_text(raw: &str) -> String {
+    if raw.trim().is_empty() {
+        return String::new();
+    }
+    let norm = normalize_m2_breaks(raw);
+    let re = cached_regex(
+        r"(?i)([^\n\s])((?:Superficies\s+y\s+medidas|Superficie\s+y\s+medidas|Superficies|Superficie\s+total|Superficie\s+cubierta|Superficie\s+semicubierta|Superficie\s+descubierta|Superficie\s+terreno|Superficie\s+del\s+terreno|Superficie\s+del\s+lote|Superficie\s+exclusiva|Superficie\s+com[uú]n|Sup\.\s*total|Sup\.\s*cubierta|Sup\.\s*semicubierta|Sup\.\s*descubierta|Sup\.\s*terreno|Sup\.\s*lote|Medidas\s+del\s+terreno|Medida\s+del\s+terreno|Medidas\s+del\s+lote|Fondo\s+libre|Frente\s+y\s+fondo|Dormitorio/s|Dormitorios|Ba[nñ]o/s|Ba[nñ]os|Toilette/s|Toilettes|Ambiente/s|Ambientes|Cochera/s|Cocheras|Antig[uü]edad|Orientaci[oó]n|Disposici[oó]n|Luminosidad|Apto\s+cr[eé]dito|Apto\s+profesional)\s*:?)",
+    );
+    let step1 = re.replace_all(&norm, "$1\n$2").to_string();
+    let re2 = cached_regex(
+        r"(?i)(m²|\bm\b|a[nñ]os)\s+((?:Superficies\s+y\s+medidas|Superficie\s+total|Superficie\s+cubierta|Superficie\s+semicubierta|Superficie\s+descubierta|Superficie\s+terreno|Superficie\s+del\s+terreno|Superficie\s+del\s+lote|Superficie\s+exclusiva|Superficie\s+com[uú]n|Sup\.\s*total|Sup\.\s*cubierta|Sup\.\s*semicubierta|Sup\.\s*descubierta|Sup\.\s*terreno|Sup\.\s*lote|Medidas\s+del\s+terreno|Medida\s+del\s+terreno|Fondo\s+libre|Frente\s*:|Fondo\s*:))",
+    );
+    re2.replace_all(&step1, "$1\n$2").to_string()
+}
+
+fn is_surface_header(low: &str) -> bool {
+    matches!(
+        low.trim_end_matches(':').trim(),
+        "superficies"
+            | "superficies y medidas"
+            | "superficie y medidas"
+            | "medidas"
+            | "dimensiones"
+    )
+}
+
+fn is_non_surface_header(low: &str) -> bool {
+    matches!(
+        low.trim_end_matches(':').trim(),
+        "servicios"
+            | "servicios disponibles"
+            | "comodidades y servicios"
+            | "amenities"
+            | "descripción"
+            | "descripcion"
+            | "ubicación"
+            | "ubicacion"
+            | "otros"
+            | "adicionales"
+    )
+}
+
+fn is_surface_measurement_line(low: &str) -> bool {
+    low.starts_with("sup.")
+        || low.starts_with("sup ")
+        || low.starts_with("superficie")
+        || low.starts_with("fondo libre")
+        || low.starts_with("medida del terreno")
+        || low.starts_with("medidas del terreno")
+        || low.starts_with("medidas del lote")
+        || low.starts_with("medida del lote")
+        || low.starts_with("frente:")
+        || low.starts_with("frente ")
+        || low.starts_with("fondo:")
+        || low.starts_with("terreno:")
+        || low.starts_with("lote:")
+        || low.starts_with("dimensiones:")
+}
+
+/// Desconcatena y separa `Características` y `Superficies y medidas`:
+/// extrae toda línea de superficie/medida que haya quedado dentro de `features`
+/// y la mueve limpiamente a `surfaces` sin duplicados.
+pub fn split_and_clean_features_and_surfaces(raw_features: &str, raw_surfaces: &str) -> (String, String) {
+    let feat_norm = deconcatenate_real_estate_text(raw_features);
+    let surf_norm = deconcatenate_real_estate_text(raw_surfaces);
+
+    let mut seen_surf: HashSet<String> = HashSet::new();
+    let mut out_surf: Vec<String> = Vec::new();
+    let mut seen_feat: HashSet<String> = HashSet::new();
+    let mut out_feat: Vec<String> = Vec::new();
+
+    let is_ui_noise = |low: &str| -> bool {
+        low.starts_with("compartir")
+            || low.starts_with("imprimir")
+            || low.contains("whatsapp")
+            || low.contains("adinco")
+            || low.contains("openstreetmap")
+    };
+
+    for line in surf_norm.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let low = trimmed.to_lowercase();
+        if is_surface_header(&low) || is_ui_noise(&low) {
+            continue;
+        }
+        if seen_surf.insert(low) {
+            out_surf.push(trimmed.to_string());
+        }
+    }
+
+    let mut in_surface_block = false;
+    for line in feat_norm.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let low = trimmed.to_lowercase();
+        if is_ui_noise(&low) {
+            continue;
+        }
+        if is_surface_header(&low) {
+            in_surface_block = true;
+            continue;
+        }
+        if is_non_surface_header(&low) {
+            in_surface_block = false;
+            continue;
+        }
+        if in_surface_block || is_surface_measurement_line(&low) {
+            if seen_surf.insert(low) {
+                out_surf.push(trimmed.to_string());
+            }
+            continue;
+        }
+        if seen_feat.insert(low) {
+            out_feat.push(trimmed.to_string());
+        }
+    }
+
+    (out_feat.join("\n"), out_surf.join("\n"))
+}
+
+/// Limpia la lista de servicios eliminando etiquetas `Otros:` (incluso pegadas),
+/// servicios negativos (`Gas natural: No`, `Sin gas`, `✗ Gas`) y duplicados.
 pub fn clean_services_text(raw: &str) -> String {
     if raw.trim().is_empty() {
         return String::new();
@@ -51,16 +182,38 @@ pub fn clean_services_text(raw: &str) -> String {
     let split_glued = cached_regex(r"(?i)(?:Otros|Adicionales|Ambientes|Comodidades)\s*:\s*")
         .replace_all(&normalized, " | ")
         .to_string();
+    let neg_suffix_re = cached_regex(
+        r"(?i)(?::\s*(?:no|no\s+posee|no\s+tiene|no\s+disponible|sin|sin\s+conexi[oó]n|inactivo|ninguno)|\(\s*no\s*\)|\s+-\s+no)$",
+    );
+    let pos_suffix_re = cached_regex(r"(?i):\s*(?:s[ií]|disponible|conectado|activo)$");
     let mut seen: HashSet<String> = HashSet::new();
     let mut items: Vec<String> = Vec::new();
     for tok in cached_regex(r"\s*(?:\||·|•|\n| - |,|;)\s*").split(&split_glued) {
-        let clean = tok
+        let raw_tok = tok.trim();
+        let low_raw = raw_tok.to_lowercase();
+        if low_raw.starts_with('✗')
+            || low_raw.starts_with('✘')
+            || low_raw.starts_with("× ")
+            || low_raw.starts_with("sin ")
+            || low_raw.starts_with("no tiene ")
+            || low_raw.starts_with("no posee ")
+            || low_raw.starts_with("no dispone")
+            || low_raw.starts_with("no cuenta con ")
+            || neg_suffix_re.is_match(&low_raw)
+        {
+            continue;
+        }
+        let stripped_pos = pos_suffix_re.replace(raw_tok, "").to_string();
+        let clean = stripped_pos
             .trim()
-            .trim_matches(|c: char| c == '-' || c == ':' || c == '.' || c == '·' || c == '•')
+            .trim_matches(|c: char| c == '-' || c == ':' || c == '.' || c == '·' || c == '•' || c == '✓' || c == '✔')
             .trim()
             .to_string();
         let low = clean.to_lowercase();
         if clean.len() < 2
+            || low == "no"
+            || low == "si"
+            || low == "sí"
             || low == "otros"
             || low == "servicios"
             || low == "adicionales"
@@ -76,6 +229,31 @@ pub fn clean_services_text(raw: &str) -> String {
         }
     }
     items.join(" · ")
+}
+
+/// Depura los servicios y aplica verificación contextual contra falsos positivos
+/// (por ejemplo, quita `Gas` / `Gas natural` si la ficha indica explícitamente `sin gas` o `100% eléctrico`).
+pub fn clean_services_with_context(raw_services: &str, description: &str, features: &str) -> String {
+    let cleaned = clean_services_text(raw_services);
+    if cleaned.is_empty() {
+        return cleaned;
+    }
+    let ctx = format!("{description}\n{features}").to_lowercase();
+    let no_gas_re = cached_regex(
+        r"(?i)\b(?:sin\s+gas|no\s+tiene\s+gas|no\s+posee\s+gas|no\s+cuenta\s+con\s+gas|sin\s+conexi[oó]n\s+de\s+gas|100%\s*el[eé]ctric[oa]|todo\s+el[eé]ctric[oa]|totalmente\s+el[eé]ctric[oa]|edificio\s+el[eé]ctrico)\b",
+    );
+    let has_gas_override_re = cached_regex(r"(?i)\b(?:con\s+gas\s+natural|gas\s+natural\s+instalado|gas\s+natural\s+conectado)\b");
+    if no_gas_re.is_match(&ctx) && !has_gas_override_re.is_match(&ctx) {
+        let filtered: Vec<&str> = cleaned
+            .split(" · ")
+            .filter(|item| {
+                let low = item.trim().to_lowercase();
+                !(low == "gas" || low == "gas natural" || low == "gas de red" || low == "gas envasado")
+            })
+            .collect();
+        return filtered.join(" · ");
+    }
+    cleaned
 }
 
 /// Depura el bloque de características evitando duplicar líneas ya presentes en `surfaces`.
@@ -270,6 +448,45 @@ pub fn is_non_property_content(raw: &str, filename: &str, is_txt: bool) -> bool 
     false
 }
 
+
+/// Plegado rápido de tildes en español para análisis contextual del scraper HTML/PDF.
+pub fn fold_spanish_accents(raw: &str) -> String {
+    raw.to_lowercase()
+        .replace('á', "a")
+        .replace('é', "e")
+        .replace('í', "i")
+        .replace('ó', "o")
+        .replace('ú', "u")
+        .replace('ü', "u")
+        .replace('ñ', "n")
+}
+
+/// Infiere la tipología inmobiliaria a partir de abreviaturas y sinónimos argentinos
+/// presentes en títulos o fichas HTML/PDF (ej.: `depto`, `semipiso`, `ph`, `lote`, `galpon`).
+pub fn infer_contextual_property_type(raw_text: &str) -> Option<&'static str> {
+    let norm = fold_spanish_accents(raw_text);
+    if norm.trim().is_empty() {
+        return None;
+    }
+    let rules: [(&[&str], &'static str); 9] = [
+        (&["monoambiente", "semipiso", "departamento", "depto", "dpto", "piso exclusivo"], "Departamento"),
+        (&["duplex", "triplex", "ph ", "propiedad horizontal"], "PH / Dúplex"),
+        (&["terreno", "lote", "parcela", "fraccion"], "Terreno"),
+        (&["cochera", "garage", "garaje", "estacionamiento"], "Cochera"),
+        (&["galpon", "deposito", "nave industrial"], "Galpón"),
+        (&["oficina", "consultorio", "estudio profesional"], "Oficina"),
+        (&["local comercial", "local ", "salon comercial"], "Local"),
+        (&["campo", "chacra", "quinta"], "Quinta / Campo"),
+        (&["casa", "chalet", "vivienda"], "Casa"),
+    ];
+    for (keywords, canonical) in rules {
+        if keywords.iter().any(|k| norm.contains(k)) {
+            return Some(canonical);
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -317,5 +534,58 @@ mod tests {
     fn test_allows_real_property_txt() {
         let sheet = "Venta Departamento 2 dormitorios con balcón. Superficie 68 m2. U$D 95.000.";
         assert!(!is_non_property_content(sheet, "ficha_centro.txt", true));
+    }
+
+    #[test]
+    fn test_split_deconcatenates_features_and_moves_surfaces() {
+        let raw_feat = "Dormitorios: 3Baños: 2Superficies y medidas:Sup. total: 120 m2Superficie cubierta: 85 m²";
+        let (feat, surf) = split_and_clean_features_and_surfaces(raw_feat, "");
+        assert!(feat.contains("Dormitorios: 3"));
+        assert!(feat.contains("Baños: 2"));
+        assert!(!feat.contains("120"));
+        assert!(!feat.contains("85"));
+        assert!(surf.contains("Sup. total: 120 m²"));
+        assert!(surf.contains("Superficie cubierta: 85 m²"));
+    }
+
+    #[test]
+    fn test_clean_services_filters_negative_gas_and_normalizes_si() {
+        let raw = "Agua corriente: Sí | Gas natural: No | Cloacas: No posee | Electricidad | Sin gas | ✗ Gas";
+        let cleaned = clean_services_text(raw);
+        assert!(cleaned.contains("Agua corriente"));
+        assert!(cleaned.contains("Electricidad"));
+        assert!(!cleaned.to_lowercase().contains("gas"));
+        assert!(!cleaned.to_lowercase().contains("cloacas"));
+    }
+
+    #[test]
+    fn test_clean_services_with_context_removes_false_positive_gas() {
+        let cleaned = clean_services_with_context(
+            "Agua corriente · Gas Natural · Electricidad",
+            "Departamento a estrenar en edificio 100% eléctrico, sin gas.",
+            "Dormitorios: 1",
+        );
+        assert!(cleaned.contains("Agua corriente"));
+        assert!(cleaned.contains("Electricidad"));
+        assert!(!cleaned.to_lowercase().contains("gas"));
+    }
+
+    #[test]
+    fn test_nightly_channel_isolation_names() {
+        use crate::constants::{
+            config_file_name, default_workspace_folder_name, is_nightly_build,
+            DEFAULT_WORKSPACE_DIR_NIGHTLY, CONFIG_FILE_NIGHTLY,
+        };
+        assert!(is_nightly_build());
+        assert_eq!(default_workspace_folder_name(), DEFAULT_WORKSPACE_DIR_NIGHTLY);
+        assert_eq!(config_file_name(), CONFIG_FILE_NIGHTLY);
+    }
+
+    #[test]
+    fn test_contextual_property_type_inference() {
+        assert_eq!(infer_contextual_property_type("Venta Depto 2 dormitorios con balcón"), Some("Departamento"));
+        assert_eq!(infer_contextual_property_type("Lote 10x30 en Funes"), Some("Terreno"));
+        assert_eq!(infer_contextual_property_type("Galpón industrial con portón"), Some("Galpón"));
+        assert_eq!(infer_contextual_property_type("Cochera cubierta céntrica"), Some("Cochera"));
     }
 }

@@ -61,7 +61,7 @@
         <div class="flex items-center gap-2">
           <span class="text-[14px] font-semibold tracking-tight text-white">hadron</span>
           <span class="text-[10px] font-semibold tracking-widest uppercase px-1.5 py-0.5 rounded-md bg-white/10 text-[#d1d1d6]">RAÍZ</span>
-          <span id="appVersionBadge" class="text-[10px] font-mono-code text-[#8e8e93]">v1.2.0-nightly.4</span>
+          <span id="appVersionBadge" class="text-[10px] font-mono-code text-[#8e8e93]">v1.3.0-nightly.4</span>
           <span id="saveDot" class="w-2 h-2 rounded-full bg-[#30d158] ml-0.5" title="Todo guardado"></span>
           <span id="saveText" class="hidden sm:inline text-[11px] text-[#8e8e93]">Guardado</span>
         </div>
@@ -78,6 +78,9 @@
           </button>
           <button type="button" data-main-tab="crm" class="main-tab-btn cu-seg-btn px-3.5 py-1.5 inline-flex items-center gap-1.5">
             <i data-lucide="users" class="w-3.5 h-3.5"></i><span>CRM</span>
+          </button>
+          <button type="button" data-main-tab="notas" class="main-tab-btn cu-seg-btn px-3.5 py-1.5 inline-flex items-center gap-1.5">
+            <i data-lucide="file-text" class="w-3.5 h-3.5"></i><span>Notas</span>
           </button>
           <button type="button" data-main-tab="archivos" class="main-tab-btn cu-seg-btn px-3.5 py-1.5 inline-flex items-center gap-1.5">
             <i data-lucide="folder-sync" class="w-3.5 h-3.5"></i><span>Archivos y Exportaciones</span>
@@ -625,7 +628,7 @@
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="cu-segmented inline-flex flex-wrap gap-1 text-xs font-medium">
           <button type="button" data-crm-tab="clientes" class="crm-tab-btn cu-seg-btn active px-3.5 py-1.5">👥 Clientes (A/B/C)</button>
-          <button type="button" data-crm-tab="consultas" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">💬 Consultas y Matching</button>
+          <button type="button" data-crm-tab="consultas" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">💬 Consultas y Búsquedas</button>
           <button type="button" data-crm-tab="agenda" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">📆 Actividad Semanal</button>
           <button type="button" data-crm-tab="vendido" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">🏆 Vendido Acumulado</button>
           <button type="button" data-crm-tab="speech" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">✉️ Speech y Mensajería</button>
@@ -684,10 +687,20 @@
 
       <!-- CRM 2: CONSULTAS / LEADS + MATCHING AUTOMÁTICO -->
       <div id="crmConsultas" class="hidden cu-card p-5 space-y-4">
-        <div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-1.5">
-            <h2 class="text-sm font-semibold text-white">Seguimiento de Consultas / Leads y Matching Automático</h2>
-            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Registrá cada consulta (C = Comprador, BDD = Base de Datos, POT = Potencial) y cruzá automáticamente su presupuesto con tu cartera activa.">?</button>
+            <h2 class="text-sm font-semibold text-white">Seguimiento de Consultas y Búsquedas</h2>
+            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Registrá cada consulta o búsqueda (C = Comprador, BDD = Base de Datos, POT = Potencial), vinculala con clientes y cruzá automáticamente su presupuesto con tu cartera activa.">?</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="searchInquiries" type="text" placeholder="Buscar consultas o seguimientos (contextual)..." class="cu-input px-2.5 py-1 text-xs min-w-[210px]" />
+            <label for="sortInquiriesSelect" class="text-[11px] text-[#98989d]">Ordenar por:</label>
+            <select id="sortInquiriesSelect" class="cu-input px-2.5 py-1 text-xs">
+              <option value="date_desc">Fecha (más recientes)</option>
+              <option value="date_asc">Fecha (más antiguas)</option>
+              <option value="name_asc">Lead (A → Z)</option>
+              <option value="name_desc">Lead (Z → A)</option>
+            </select>
           </div>
         </div>
         <form id="formAddInquiry" class="cu-elevated p-4 grid grid-cols-1 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
@@ -797,6 +810,7 @@
               <option value="2025">Año 2025</option>
               <option value="2027">Año 2027</option>
             </select>
+            <input id="searchSold" type="text" placeholder="Buscar en ventas (dirección, código, tipo)..." class="cu-input px-2.5 py-1 text-xs min-w-[200px]" />
           </div>
           <div class="flex gap-2.5 flex-wrap">
             <div class="cu-elevated px-3.5 py-2 text-right">
@@ -865,6 +879,7 @@
           <div class="flex flex-wrap items-center gap-2">
             <select id="speechPropSelect" class="cu-input px-2.5 py-1.5 text-xs min-w-[190px]"></select>
             <select id="speechClientSelect" class="cu-input px-2.5 py-1.5 text-xs min-w-[170px]"></select>
+            <input id="searchSpeeches" type="text" placeholder="Buscar speech (tema, categoría, texto)..." class="cu-input px-2.5 py-1.5 text-xs min-w-[190px]" />
             <button id="btnNewSpeech" type="button" class="cu-btn-primary px-3 py-1.5 text-xs font-semibold">+ Nuevo Speech</button>
           </div>
         </div>
@@ -1000,6 +1015,117 @@
         </div>
         <div id="logViewerBox" class="bg-[#0d0d0f] border border-white/10 rounded-xl p-3 font-mono-code text-[11px] leading-relaxed text-[#d1d1d6] max-h-72 overflow-y-auto space-y-1">
           <div class="text-[#98989d]">Cargando registros diagnósticos...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- MAIN TAB 5: NOTAS INTERCONECTADAS (.md) — SPRINT Z                    -->
+    <!-- ===================================================================== -->
+    <section id="sectionNotas" class="hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <!-- COLUMNA IZQUIERDA: CATEGORÍAS + BUSCADOR + LISTA DE NOTAS -->
+        <div class="lg:col-span-4 xl:col-span-3 space-y-3">
+          <!-- Categorías (metadatos con ícono) -->
+          <div class="cu-card p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <i data-lucide="folder-tree" class="w-3.5 h-3.5 text-[#64d2ff]"></i>
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-[#d1d1d6]">Categorías</h3>
+              </div>
+              <button id="btnToggleNewCat" type="button" class="cu-btn-secondary px-2 py-1 text-[11px] font-medium">+ Categoría</button>
+            </div>
+            <form id="formNewNoteCategory" class="hidden cu-elevated p-2.5 space-y-2">
+              <input id="newNoteCatName" type="text" placeholder="Ej. Tasaciones, Legal, Obras..." class="cu-input w-full px-2.5 py-1.5 text-xs" required />
+              <div id="noteCatIconPicker" class="flex flex-wrap gap-1"></div>
+              <div class="flex justify-end gap-1.5 pt-1">
+                <button id="btnCancelNewCat" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px]">Cancelar</button>
+                <button type="submit" class="cu-btn-primary px-3 py-1 text-[11px] font-semibold">Crear</button>
+              </div>
+            </form>
+            <div id="notesCategoriesList" class="space-y-1 max-h-48 overflow-y-auto pr-0.5"></div>
+          </div>
+
+          <!-- Buscador contextual + Lista de notas -->
+          <div class="cu-card p-3.5 space-y-2.5">
+            <div class="flex items-center gap-1.5">
+              <button id="btnNewNote" type="button" class="cu-btn-primary flex-1 px-3 py-1.5 text-xs font-semibold">+ Nueva Nota</button>
+              <button id="btnImportMdNote" type="button" class="cu-btn-secondary px-2.5 py-1.5 text-xs" title="Importar archivos .md desde Obsidian, Logseq o Notion">Importar .md</button>
+              <input id="inputImportMdFile" type="file" accept=".md,.markdown,text/markdown,text/plain" multiple class="hidden" />
+            </div>
+            <div class="relative">
+              <input id="notesSearchInput" type="search" placeholder="Buscar notas por contexto, título o contenido..." class="cu-input w-full px-3 py-1.5 text-xs" />
+            </div>
+            <div id="notesListSidebar" class="space-y-1.5 max-h-[460px] overflow-y-auto pr-0.5"></div>
+          </div>
+        </div>
+
+        <!-- COLUMNA DERECHA: EDITOR MARKDOWN + AUTOCOMPLETADO [[...]] + VISTA PREVIA -->
+        <div class="lg:col-span-8 xl:col-span-9">
+          <div id="notesEmptyState" class="cu-card p-10 text-center space-y-3">
+            <div class="text-3xl">📝</div>
+            <h3 class="text-base font-semibold text-white">Tus Notas Interconectadas (.md)</h3>
+            <p class="text-xs text-[#98989d] max-w-md mx-auto leading-relaxed">
+              Creá una nota o importá archivos Markdown existentes. Usá <code class="font-mono-code text-[#64d2ff]">[[</code> dentro del texto para enlazar propiedades, clientes, búsquedas, tareas o actividades del CRM. Todas las notas se guardan en formato <code class="font-mono-code text-[#30d158]">.md</code> y se incluyen en tus backups.
+            </p>
+          </div>
+
+          <div id="notesEditorWrap" class="hidden cu-card p-4 sm:p-5 space-y-3">
+            <!-- Encabezado: Título grande en negrita (= nombre del archivo .md) -->
+            <div class="space-y-2 border-b border-white/10 pb-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <input id="noteTitleInput" type="text" placeholder="Título de la nota..." class="flex-1 min-w-[220px] bg-transparent border-0 outline-none text-2xl font-bold text-white placeholder-[#636366] focus:ring-0 p-0" />
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span id="noteSaveStatus" class="text-[11px] font-mono-code text-[#30d158]">Guardado ✓</span>
+                  <button id="btnSaveNoteNow" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-medium">Guardar</button>
+                  <button id="btnDeleteNote" type="button" class="px-2.5 py-1 rounded-lg bg-[#ff453a]/15 hover:bg-[#ff453a]/30 text-[#ff453a] text-[11px] font-medium transition">Eliminar</button>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span id="noteFilenameBadge" class="px-2 py-0.5 rounded-md bg-black/40 border border-white/10 font-mono-code text-[10.5px] text-[#64d2ff]"></span>
+                <select id="noteCategorySelect" class="cu-input px-2 py-1 text-[11px]" title="Categoría de la nota"></select>
+                <input id="noteTagsInput" type="text" placeholder="Etiquetas separadas por coma (ej. tasación, centro)" class="cu-input flex-1 min-w-[160px] px-2.5 py-1 text-[11px]" />
+                <div class="cu-segmented flex items-center gap-0.5 text-[11px] ml-auto">
+                  <button type="button" data-note-mode="edit" class="cu-seg-btn px-2.5 py-1">Editar</button>
+                  <button type="button" data-note-mode="split" class="cu-seg-btn active px-2.5 py-1">Dividida</button>
+                  <button type="button" data-note-mode="preview" class="cu-seg-btn px-2.5 py-1">Vista previa</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Barra rápida de formato Markdown + [[vínculo]] -->
+            <div class="flex flex-wrap items-center gap-1 text-[11px]">
+              <button type="button" data-md-fmt="h1" class="cu-btn-secondary px-2 py-1 font-bold" title="Encabezado H1">H1</button>
+              <button type="button" data-md-fmt="h2" class="cu-btn-secondary px-2 py-1 font-bold" title="Encabezado H2">H2</button>
+              <button type="button" data-md-fmt="bold" class="cu-btn-secondary px-2 py-1 font-bold" title="Negrita">B</button>
+              <button type="button" data-md-fmt="italic" class="cu-btn-secondary px-2 py-1 italic" title="Cursiva">I</button>
+              <button type="button" data-md-fmt="list" class="cu-btn-secondary px-2 py-1" title="Lista">• Lista</button>
+              <button type="button" data-md-fmt="check" class="cu-btn-secondary px-2 py-1" title="Checkbox">☑ Tarea</button>
+              <button type="button" data-md-fmt="quote" class="cu-btn-secondary px-2 py-1" title="Cita / Callout">&gt; Cita</button>
+              <button type="button" data-md-fmt="link" class="px-2.5 py-1 rounded-lg bg-[#0a84ff]/20 hover:bg-[#0a84ff]/35 border border-[#0a84ff]/40 text-[#64d2ff] font-mono-code font-semibold transition" title="Insertar vínculo [[...]] a Propiedad, Cliente, Búsqueda o Tarea">[[ Vincular CRM ]]</button>
+            </div>
+
+            <!-- Área de Edición + Vista Previa -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div id="noteEditPane" class="relative flex flex-col">
+                <textarea id="noteBodyInput" rows="18" placeholder="Escribí tu nota en Markdown... Usá [[ para vincular propiedades, clientes, búsquedas, tareas, eventos o actividades." class="cu-input w-full flex-1 min-h-[380px] p-3 text-xs font-mono-code leading-relaxed resize-y"></textarea>
+                <!-- Popover de Autocompletado [[...]] -->
+                <div id="noteLinkAutocomplete" class="hidden absolute left-2 right-2 bottom-2 max-h-60 overflow-y-auto rounded-xl bg-[#1c1c1e] border border-[#0a84ff]/50 shadow-2xl z-30 py-1 divide-y divide-white/5"></div>
+              </div>
+              <div id="notePreviewPane" class="cu-elevated p-4 min-h-[380px] max-h-[540px] overflow-y-auto">
+                <div id="notePreviewContent"></div>
+              </div>
+            </div>
+
+            <!-- Barra de vínculos detectados + Backlinks -->
+            <div class="space-y-2 pt-2 border-t border-white/10">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-[10px] uppercase tracking-wider text-[#98989d] mr-1">Vínculos:</span>
+                <div id="noteDetectedLinks" class="flex flex-wrap items-center gap-1.5"></div>
+              </div>
+              <div id="noteBacklinks" class="flex flex-wrap items-center gap-1.5"></div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -1251,6 +1377,7 @@
         <div><label class="block text-[11px] text-[#98989d] mb-1">Tag / Fidelizado</label><div class="flex gap-1"><select id="edInqTag" class="cu-input w-1/2 px-1.5 py-1.5 text-xs"><option value="POT">POT</option><option value="C">C</option><option value="BDD">BDD</option></select><select id="edInqLoyalty" class="cu-input w-1/2 px-1.5 py-1.5 text-xs"><option value="En Proceso">En Proceso</option><option value="Sí">Sí</option><option value="Sin Respuesta">Sin Resp.</option><option value="No">No</option></select></div></div>
         <div><label class="block text-[11px] text-[#98989d] mb-1">Moneda</label><select id="edInqCurrency" class="cu-input w-full px-2 py-1.5 text-xs"><option value="USD">USD</option><option value="ARS">ARS ($)</option></select></div>
         <div class="sm:col-span-2"><label class="block text-[11px] text-[#98989d] mb-1">Presupuesto máximo</label><input id="edInqBudget" type="number" min="0" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
+        <div class="sm:col-span-3"><label class="block text-[11px] text-[#98989d] mb-1">Cliente vinculado (opcional — un cliente puede tener varias búsquedas)</label><select id="edInqClientId" class="cu-input w-full px-2.5 py-1.5 text-xs"><option value="">Sin vincular a un cliente</option></select></div>
       </div>
       <div><label class="block text-[11px] text-[#98989d] mb-1">Notas y requerimientos completos</label><textarea id="edInqNotes" rows="3" class="cu-input w-full px-3 py-1.5 text-xs"></textarea></div>
       <div class="space-y-1.5">
@@ -1289,12 +1416,56 @@
         </div>
         <div id="edClPropChips" class="flex flex-wrap gap-1"></div>
       </div>
+      <div class="space-y-1.5">
+        <label class="block text-[11px] text-[#98989d]">Consultas y Búsquedas vinculadas (podés conectar varias)</label>
+        <div class="flex gap-1.5">
+          <select id="edClInqSelect" class="cu-input flex-1 px-2.5 py-1.5 text-xs"><option value="">Elegir consulta o búsqueda...</option></select>
+          <button id="btnEdClientAddInq" type="button" class="cu-btn-secondary px-3 py-1 text-xs font-semibold">+ Conectar</button>
+        </div>
+        <div id="edClInqChips" class="flex flex-wrap gap-1"></div>
+      </div>
       <div><label class="block text-[11px] text-[#98989d] mb-1">Observaciones</label><textarea id="edClNotes" rows="3" class="cu-input w-full px-3 py-1.5 text-xs"></textarea></div>
       <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
         <button id="btnCancelClientModal" type="button" class="cu-btn-secondary px-4 py-1.5 text-xs">Cancelar</button>
         <button type="submit" class="cu-btn-primary px-5 py-1.5 text-xs font-semibold">Guardar Cliente</button>
       </div>
     </form>
+  </div>
+
+  <!-- MODAL RECUPERACIÓN SELECTIVA DE EMERGENCIA DESDE BACKUP (.ZIP) -->
+  <div id="selectiveRestoreModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="cu-card shadow-2xl max-w-lg w-full p-6 space-y-4 my-auto">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+        <div class="flex items-center gap-2">
+          <span class="text-[#ff9f0a] text-base">🛡️</span>
+          <h3 class="text-sm font-semibold text-white">Recuperación Selectiva de Emergencia</h3>
+        </div>
+        <button id="btnCloseSelRestoreModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+      </div>
+      <p class="text-xs text-[#aeaeb2] leading-relaxed">
+        Elegí qué módulos querés recuperar desde un archivo <code class="font-mono-code text-[#64d2ff]">.ZIP</code> de respaldo sin tocar tus propiedades ni el resto del sistema. HADRON creará un backup preventivo automático antes de aplicar los cambios.
+      </p>
+      <div class="space-y-2 cu-elevated p-3.5">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d] mb-1">Módulos a recuperar</div>
+        <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="sold_records" checked /><span><strong>Vendido</strong> (historial de cierres y ventas)</span></label>
+        <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="inquiries" checked /><span><strong>Consultas y Búsquedas</strong> (leads y matching)</span></label>
+        <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="clients" checked /><span><strong>Clientes</strong> (fichas y vínculos)</span></label>
+        <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="calendar" checked /><span><strong>Calendario</strong> (tareas y eventos)</span></label>
+        <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="weekly_activity" checked /><span><strong>Agenda Semanal</strong> (actividades registradas)</span></label>
+        <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="notes" checked /><span><strong>Notas (.md)</strong> (notas Markdown y categorías)</span></label>
+      </div>
+      <div class="space-y-1.5">
+        <label for="selRestoreMode" class="block text-[11px] text-[#98989d]">Modo de recuperación</label>
+        <select id="selRestoreMode" class="cu-input w-full px-3 py-1.5 text-xs">
+          <option value="merge">Combinar con datos actuales (agrega faltantes sin borrar lo nuevo)</option>
+          <option value="replace">Reemplazar completamente solo los módulos marcados</option>
+        </select>
+      </div>
+      <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
+        <button id="btnCancelSelRestoreModal" type="button" class="cu-btn-secondary px-4 py-1.5 text-xs">Cancelar</button>
+        <button id="btnRunSelectiveRestore" type="button" class="cu-btn-primary px-5 py-1.5 text-xs font-semibold">Elegir .ZIP y Recuperar</button>
+      </div>
+    </div>
   </div>
 
   <!-- MODAL CONFIRMACIÓN DE RESTAURACIÓN DE BACKUP -->
@@ -1395,6 +1566,9 @@
             <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i><span>Restaurar Backup (.ZIP)</span>
           </button>
         </div>
+        <button id="btnOptBackupSelective" type="button" class="cu-btn-secondary w-full py-2 text-xs font-semibold text-[#ff9f0a] inline-flex items-center justify-center gap-1.5">
+          <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i><span>Recuperación Selectiva de Emergencia (.ZIP)</span>
+        </button>
       </div>
 
       <!-- Configuración general -->
@@ -1563,6 +1737,7 @@
 
   <div id="printReportSheet"></div>
   <script src="./js/hadron_constants.js"></script>
+  <script src="./js/hadron_context_search.js"></script>
   <script src="./js/hadron_api_bridge.js"></script>
   <script src="./js/hadron_v5_modules.js"></script>
   <script src="./js/hadron_v6_calendar.js"></script>
@@ -1571,6 +1746,7 @@
   <script src="./js/hadron_v7_tasks_events.js"></script>
   <script src="./js/hadron_v8_search.js"></script>
   <script src="./js/hadron_v8_shared_pdf.js"></script>
+  <script src="./js/hadron_notes_md.js"></script>
   <div id="toastBox" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
 
   <script src="./js/hadron_core_app.js"></script>

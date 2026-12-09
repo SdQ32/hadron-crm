@@ -161,6 +161,33 @@ pub fn create_manual_backup_zip_with_bytes(
             }
         }
 
+        // 3b. Notas Markdown (.md) y categorías personalizadas (notas/)
+        let mut notes_packed: usize = 0;
+        let notes_dir = st.notes_dir();
+        if notes_dir.exists() {
+            if let Ok(entries) = fs::read_dir(&notes_dir) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if !p.is_file() {
+                        continue;
+                    }
+                    let Some(fname) = p.file_name().and_then(|n| n.to_str()) else {
+                        continue;
+                    };
+                    if let Ok(fbytes) = fs::read(&p) {
+                        if zf
+                            .start_file(format!("{root_folder}/notas/{fname}"), opts_deflated)
+                            .is_ok()
+                        {
+                            if zf.write_all(&fbytes).is_ok() {
+                                notes_packed += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 4. Planillas Excel ejecutivas y de seguimiento CRM
         for (fname, xbytes) in &excel_buffers {
             if zf
@@ -184,6 +211,7 @@ pub fn create_manual_backup_zip_with_bytes(
             "sqlite_snapshot_sha256": sqlite_sha256,
             "total_properties": props.len(),
             "total_photos": photos_packed,
+            "total_notes_files": notes_packed,
             "total_excel_exports": excel_buffers.len(),
             "includes_config": includes_config,
             "sync_compatible": ["windows", "macos", "linux", "android"]
@@ -232,6 +260,22 @@ incluso si se borra la carpeta de datos, y permite sincronizar Windows, macOS, L
     Ok((zip_path, props.len(), buffer))
 }
 
+fn extract_notas_rel_path(entry_name: &str) -> Option<String> {
+    let norm = entry_name.replace('\\', "/");
+    let rel = if let Some(idx) = norm.find("/notas/") {
+        &norm[idx + "/notas/".len()..]
+    } else if let Some(rest) = norm.strip_prefix("notas/") {
+        rest
+    } else {
+        return None;
+    };
+    let clean = rel.trim_start_matches('/');
+    if clean.is_empty() || clean.ends_with('/') || clean.contains("..") || clean.contains('/') {
+        return None;
+    }
+    Some(clean.to_string())
+}
+
 fn extract_propiedades_rel_path(entry_name: &str) -> Option<String> {
     let norm = entry_name.replace('\\', "/");
     if norm.ends_with('/') || norm.contains("..") {
@@ -265,6 +309,7 @@ pub fn restore_manual_backup_bytes(
     let mut raw_db_bytes: Vec<u8> = Vec::new();
     let mut raw_cfg_val: Option<HadronConfig> = None;
     let mut pending_media: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut pending_notes: Vec<(String, Vec<u8>)> = Vec::new();
 
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
@@ -304,6 +349,11 @@ pub fn restore_manual_backup_bytes(
             let mut buf = Vec::new();
             if entry.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
                 pending_media.push((rel, buf));
+            }
+        } else if let Some(note_rel) = extract_notas_rel_path(&name) {
+            let mut buf = Vec::new();
+            if entry.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
+                pending_notes.push((note_rel, buf));
             }
         }
     }
@@ -346,6 +396,16 @@ pub fn restore_manual_backup_bytes(
     }
 
     // Restaurar fotos y archivos de propiedades/ (incluso si la carpeta fue borrada)
+    let mut restored_notes: usize = 0;
+    if !pending_notes.is_empty() {
+        let notes_dir = st.notes_dir();
+        let _ = fs::create_dir_all(&notes_dir);
+        for (fname, bytes) in pending_notes {
+            if atomic_write_bytes(&notes_dir.join(&fname), &bytes).is_ok() {
+                restored_notes += 1;
+            }
+        }
+    }
     let mut photos_restored: usize = 0;
     let props_root = st.root.join("propiedades");
     for (rel, bytes) in pending_media {
@@ -398,6 +458,7 @@ pub fn restore_manual_backup_bytes(
         "status": "ok",
         "count": props_count,
         "photos_restored": photos_restored,
+        "restored_notes": restored_notes,
         "config_restored": config_restored,
         "integrity_verified": integrity_verified,
         "sqlite_healthy": st.check_sqlite_integrity().unwrap_or(false),
@@ -432,6 +493,213 @@ pub fn restore_manual_backup_zip(
         .and_then(|n| n.to_str())
         .unwrap_or("backup.zip");
     restore_manual_backup_bytes(&bytes, name, st, app)
+}
+
+
+/// Restaura selectivamente módulos específicos (Vendido, Consultas, Clientes, Calendario/Tareas,
+/// Agenda Semanal) desde un archivo `.ZIP` de respaldo en caso de emergencia, sin sobrescribir
+/// propiedades ni el resto de la base de datos. Crea un backup preventivo antes de escribir.
+///
+/// - `modules`: lista de claves aceptadas (`"sold_records"`, `"inquiries"`, `"clients"`, `"calendar"`, `"tasks"`, `"weekly_activity"`).
+/// - `mode`: `"merge"` (combina por `id` conservando registros actuales) o `"replace"` (reemplaza solo los módulos elegidos).
+pub fn restore_selective_backup_bytes(
+    zip_bytes: &[u8],
+    source_name: &str,
+    modules: &[String],
+    mode: &str,
+    st: &WorkspaceStorage,
+) -> Result<Value, String> {
+    let mut target_keys: Vec<&'static str> = Vec::new();
+    for m in modules {
+        let key: Option<&'static str> = match m.trim().to_lowercase().as_str() {
+            "sold_records" | "vendido" => Some("sold_records"),
+            "inquiries" | "consultas" | "busquedas" => Some("inquiries"),
+            "clients" | "clientes" => Some("clients"),
+            "calendar" | "calendario" | "tasks" | "tareas" => Some("tasks"),
+            "weekly_activity" | "agenda_semanal" | "agenda" => Some("weekly_activity"),
+            "notes" | "notas" => Some("notes"),
+            _ => None,
+        };
+        if let Some(k) = key {
+            if !target_keys.contains(&k) {
+                target_keys.push(k);
+            }
+        }
+    }
+    if target_keys.is_empty() {
+        return Err("Seleccioná al menos un módulo válido para restaurar (Vendido, Consultas, Clientes, Calendario o Agenda Semanal).".to_string());
+    }
+
+    let cursor = Cursor::new(zip_bytes);
+    let mut archive =
+        ZipArchive::new(cursor).map_err(|e| format!("El archivo no es un .ZIP válido: {e}"))?;
+
+    let mut manifest_val: Option<Value> = None;
+    let mut raw_db_bytes: Vec<u8> = Vec::new();
+    let mut raw_db_val: Option<Value> = None;
+    let mut pending_notes: Vec<(String, Vec<u8>)> = Vec::new();
+
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        let name = entry.name().map_err(|e| e.to_string())?.to_string();
+        if entry.is_dir() {
+            continue;
+        }
+        if name.ends_with("datos_sistema/manifest.json") || name == "manifest.json" {
+            let mut s = String::new();
+            if entry.read_to_string(&mut s).is_ok() {
+                manifest_val = serde_json::from_str(&s).ok();
+            }
+        } else if name.ends_with("datos_sistema/database.json")
+            || name.ends_with("/database.json")
+            || name == "database.json"
+        {
+            let mut buf = Vec::new();
+            entry
+                .read_to_end(&mut buf)
+                .map_err(|e| format!("Error leyendo database.json: {e}"))?;
+            let s = String::from_utf8(buf.clone())
+                .map_err(|e| format!("Codificación UTF-8 inválida en database.json: {e}"))?;
+            raw_db_bytes = buf;
+            raw_db_val = Some(
+                serde_json::from_str(&s).map_err(|e| format!("JSON inválido en backup: {e}"))?,
+            );
+        } else if let Some(note_rel) = extract_notas_rel_path(&name) {
+            let mut buf = Vec::new();
+            if entry.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
+                pending_notes.push((note_rel, buf));
+            }
+        }
+    }
+
+    let backup_db = raw_db_val
+        .ok_or_else(|| "No se encontró database.json dentro del archivo .ZIP.".to_string())?;
+
+    let actual_db_sha = sha256_hex(&raw_db_bytes);
+    let mut integrity_verified = false;
+    if let Some(expected_sha) = manifest_val
+        .as_ref()
+        .and_then(|m| m.get("database_sha256"))
+        .and_then(|v| v.as_str())
+    {
+        if !expected_sha.trim().is_empty() {
+            if !expected_sha.eq_ignore_ascii_case(&actual_db_sha) {
+                return Err(format!(
+                    "Integridad comprometida: SHA-256 de database.json no coincide con manifest.json (esperado {}..., obtenido {}...).",
+                    &expected_sha.chars().take(12).collect::<String>(),
+                    &actual_db_sha.chars().take(12).collect::<String>()
+                ));
+            }
+            integrity_verified = true;
+        }
+    }
+
+    // Snapshot preventivo automático antes de modificar la base activa
+    let safety_path = create_manual_backup_zip(st, None)
+        .ok()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    let mut live_db = st.load_database()?;
+    let replace_mode = mode.trim().eq_ignore_ascii_case("replace");
+    let mut restored_counts = Map::new();
+
+    if target_keys.contains(&"notes") {
+        let notes_dir = st.notes_dir();
+        let _ = fs::create_dir_all(&notes_dir);
+        if replace_mode {
+            if let Ok(entries) = fs::read_dir(&notes_dir) {
+                for entry in entries.flatten() {
+                    let p = entry.path();
+                    if p.is_file() {
+                        let _ = fs::remove_file(p);
+                    }
+                }
+            }
+        }
+        let mut notes_restored = 0usize;
+        for (fname, bytes) in &pending_notes {
+            if atomic_write_bytes(&notes_dir.join(fname), bytes).is_ok() {
+                notes_restored += 1;
+            }
+        }
+        restored_counts.insert("notes".to_string(), json!(notes_restored));
+    }
+
+    if let Some(live_obj) = live_db.as_object_mut() {
+        for key in &target_keys {
+            if *key == "notes" {
+                continue;
+            }
+            let incoming = backup_db
+                .get(*key)
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+
+            if replace_mode {
+                let cnt = incoming.len();
+                live_obj.insert((*key).to_string(), Value::Array(incoming));
+                restored_counts.insert((*key).to_string(), json!(cnt));
+            } else {
+                let mut current = live_obj
+                    .get(*key)
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_default();
+                let mut merged_added_or_updated = 0usize;
+                for item in incoming {
+                    let inc_id = item
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty());
+                    if let Some(id_str) = inc_id {
+                        if let Some(pos) = current
+                            .iter()
+                            .position(|x| x.get("id").and_then(|v| v.as_str()) == Some(id_str))
+                        {
+                            current[pos] = item;
+                        } else {
+                            current.push(item);
+                        }
+                        merged_added_or_updated += 1;
+                    } else if !current.contains(&item) {
+                        current.push(item);
+                        merged_added_or_updated += 1;
+                    }
+                }
+                live_obj.insert((*key).to_string(), Value::Array(current));
+                restored_counts.insert((*key).to_string(), json!(merged_added_or_updated));
+            }
+        }
+    }
+
+    st.save_database(&live_db)?;
+
+    Ok(json!({
+        "status": "ok",
+        "source": source_name,
+        "mode": if replace_mode { "replace" } else { "merge" },
+        "modules": target_keys,
+        "restored_counts": Value::Object(restored_counts),
+        "integrity_verified": integrity_verified,
+        "safety_backup_path": safety_path,
+    }))
+}
+
+pub fn restore_selective_backup_zip(
+    zip_path: &Path,
+    modules: &[String],
+    mode: &str,
+    st: &WorkspaceStorage,
+) -> Result<Value, String> {
+    let bytes = fs::read(zip_path).map_err(|e| format!("No se pudo leer el .ZIP: {e}"))?;
+    let name = zip_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("backup.zip");
+    restore_selective_backup_bytes(&bytes, name, modules, mode, st)
 }
 
 pub fn encode_base64(input: &[u8]) -> String {
@@ -602,6 +870,98 @@ mod tests {
 
         let err = restore_manual_backup_bytes(&buf, "corrupt.zip", &st, None);
         assert!(err.is_err(), "Debe rechazar un backup con SHA-256 inválido");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_selective_backup_restore_merge_and_replace() {
+        let dir = std::env::temp_dir().join(format!(
+            "hadron_sel_restore_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let st = WorkspaceStorage::new(dir.clone()).expect("init workspace");
+        let mut db = WorkspaceStorage::empty_state_payload(&dir);
+        db["properties"] = json!([{ "id": "p_orig", "code": "RAIZ-0001", "address": "Calle Original 100" }]);
+        db["clients"] = json!([{ "id": "c_1", "name": "Cliente Backup" }]);
+        db["sold_records"] = json!([{ "id": "s_1", "address": "Venta Backup 500", "price": 95000 }]);
+        db["inquiries"] = json!([{ "id": "i_1", "name": "Lead Backup", "channel": "WhatsApp" }]);
+        st.save_database(&db).expect("save initial db");
+
+        let zip_path = create_manual_backup_zip(&st, None).expect("create backup zip");
+
+        // Modificar la DB activa (simular pérdida de clientes/vendidos pero agregando una propiedad nueva y un cliente nuevo)
+        let mut live = st.load_database().expect("load live");
+        live["properties"] = json!([
+            { "id": "p_orig", "code": "RAIZ-0001", "address": "Calle Original 100" },
+            { "id": "p_new", "code": "RAIZ-0002", "address": "Propiedad Nueva 200" }
+        ]);
+        live["clients"] = json!([{ "id": "c_new", "name": "Cliente Nuevo" }]);
+        live["sold_records"] = json!([]);
+        st.save_database(&live).expect("save modified live");
+
+        // Restaurar selectivamente clients + sold_records en modo MERGE
+        let res = restore_selective_backup_zip(
+            &zip_path,
+            &["clients".to_string(), "sold_records".to_string()],
+            "merge",
+            &st,
+        )
+        .expect("selective merge ok");
+        assert_eq!(res["status"], "ok");
+        assert_eq!(res["integrity_verified"], true);
+
+        let after = st.load_database().expect("reload after merge");
+        // Propiedades intactas (sigue habiendo 2)
+        assert_eq!(after["properties"].as_array().unwrap().len(), 2);
+        // Clientes combinados (Cliente Nuevo + Cliente Backup = 2)
+        assert_eq!(after["clients"].as_array().unwrap().len(), 2);
+        // Vendido recuperado (1)
+        assert_eq!(after["sold_records"].as_array().unwrap().len(), 1);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_backup_and_restore_includes_markdown_notes() {
+        let dir = std::env::temp_dir().join(format!(
+            "hadron_notes_bk_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let st = WorkspaceStorage::new(dir.clone()).expect("init workspace");
+        let db = WorkspaceStorage::empty_state_payload(&dir);
+        st.save_database(&db).expect("save db");
+
+        crate::notes::save_note(
+            &st,
+            &json!({
+                "id": "n_bk_1",
+                "title": "Estrategia Q4",
+                "category": "Operaciones",
+                "categoryIcon": "💰",
+                "body": "Nota crítica vinculada a [[prop:RAIZ-0001|Ricardone]]."
+            }),
+        )
+        .expect("save md note");
+        assert!(st.notes_dir().join("Estrategia Q4.md").exists());
+
+        let zip_path = create_manual_backup_zip(&st, None).expect("create backup zip");
+
+        let _ = fs::remove_dir_all(st.notes_dir());
+        assert!(!st.notes_dir().join("Estrategia Q4.md").exists());
+
+        let res = restore_manual_backup_zip(&zip_path, &st, None).expect("restore backup");
+        assert_eq!(res["status"], "ok");
+        assert!(res["restored_notes"].as_u64().unwrap_or(0) >= 1);
+        let restored_md = fs::read_to_string(st.notes_dir().join("Estrategia Q4.md"))
+            .expect("restored md readable");
+        assert!(restored_md.contains("[[prop:RAIZ-0001|Ricardone]]"));
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

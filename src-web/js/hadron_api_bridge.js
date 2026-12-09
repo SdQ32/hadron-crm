@@ -307,6 +307,22 @@
     });
   }
 
+  async function pickZipAndRestoreSelectiveViaBytes(modules, mode) {
+    const files = await pickFilesViaInput('.zip,application/zip', false);
+    if (!files.length) return { status: 'cancelled' };
+    try {
+      const buf = await files[0].arrayBuffer();
+      return await window.__TAURI__.core.invoke('cmd_backup_restore_selective_bytes', {
+        filename: files[0].name || 'backup.zip',
+        zipBase64: arrayBufferToBase64(buf),
+        modules: Array.isArray(modules) ? modules : [],
+        mode: mode || 'merge'
+      });
+    } catch (err) {
+      return { detail: String(err || 'Error en recuperación selectiva') };
+    }
+  }
+
   async function pickZipAndRestoreViaBytes() {
     const files = await pickFilesViaInput('.zip,application/zip', false);
     if (!files.length) return { status: 'cancelled' };
@@ -412,6 +428,13 @@
     if (url === '/api/notifications/send' && m === 'POST') return { cmd: 'cmd_send_native_notification', args: { title: (bodyObj && bodyObj.title) || '', body: (bodyObj && bodyObj.body) || '' } };
     if (url === '/api/backup/export' && m === 'POST') return { cmd: 'cmd_backup_export', args: {} };
     if (url === '/api/backup/restore' && m === 'POST') return { cmd: 'cmd_backup_restore', args: {} };
+    if (url === '/api/backup/restore-selective' && m === 'POST') return {
+      cmd: 'cmd_backup_restore_selective',
+      args: {
+        modules: Array.isArray(bodyObj && bodyObj.modules) ? bodyObj.modules : [],
+        mode: (bodyObj && bodyObj.mode) || 'merge'
+      }
+    };
     if (url === '/api/storage/optimize' && m === 'POST') return { cmd: 'cmd_optimize_storage', args: {} };
     if (url === '/api/storage/revert' && m === 'POST') return { cmd: 'cmd_revert_optimization', args: {} };
     if (url === '/api/storage/cleanup-texts' && m === 'POST') return { cmd: 'cmd_cleanup_portfolio_texts', args: {} };
@@ -421,6 +444,18 @@
     };
     if (url === '/api/pick-folder' && m === 'POST') return { cmd: 'cmd_pick_folder', args: {} };
     if (url === '/api/dollar-official' && m === 'GET') return { cmd: 'cmd_dollar_official', args: {} };
+
+    // Notas Markdown (.md) interconectadas (Sprint Z)
+    if (url === '/api/notes' && m === 'GET') return { cmd: 'cmd_notes_list', args: {} };
+    if (url === '/api/notes/save' && m === 'POST') return { cmd: 'cmd_notes_save', args: { payload: bodyObj || {} } };
+    if (url === '/api/notes/delete' && m === 'POST') return {
+      cmd: 'cmd_notes_delete',
+      args: { filename: (bodyObj && bodyObj.filename) || '' }
+    };
+    if (url === '/api/notes/categories' && m === 'POST') return {
+      cmd: 'cmd_notes_save_categories',
+      args: { categories: (bodyObj && bodyObj.categories) || [] }
+    };
 
     // Ingesta / Carga de archivos y carpetas
     if (url === '/api/jobs/start-folder' && m === 'POST') return { cmd: 'cmd_ingest_pick_folder', args: {} };
@@ -518,6 +553,10 @@
 
             if (route.cmd === 'cmd_backup_restore' && res && res.status === 'use_file_picker') {
               const restored = await pickZipAndRestoreViaBytes();
+              return makeJsonResponse(restored, restored && restored.detail ? 400 : 200);
+            }
+            if (route.cmd === 'cmd_backup_restore_selective' && res && res.status === 'use_file_picker') {
+              const restored = await pickZipAndRestoreSelectiveViaBytes(route.args.modules, route.args.mode);
               return makeJsonResponse(restored, restored && restored.detail ? 400 : 200);
             }
 

@@ -125,11 +125,44 @@
       };
     },
 
-    // 3. Proyecto de Negocios: 2-page carousel rotating left->right every 60s
+    // 3. Proyecto de Negocios: Resumen Diario Semanal (primera apertura del día con paginación) + Metas legibles
+    getUpcomingWeekBriefItems() {
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      const limit = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
+      const limitStr = `${limit.getFullYear()}-${pad(limit.getMonth() + 1)}-${pad(limit.getDate())}`;
+
+      return (this.app.state.tasks || [])
+        .filter(t => !t.done && t.deadline)
+        .map(t => ({
+          id: t.id,
+          title: t.title || 'Sin título',
+          kind: t.itemType === 'event' ? 'Evento' : 'Tarea',
+          priority: t.priority || 'Media',
+          date: String(t.deadline).slice(0, 10),
+          time: String(t.deadline).slice(11, 16)
+        }))
+        .filter(it => it.date >= todayStr && it.date <= limitStr)
+        .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+    },
+
     setupGoalsCarousel() {
       if (!window.HadronV5) return;
       const self = this;
       const origRail = window.HadronV5.renderRightRail.bind(window.HadronV5);
+
+      // Primera apertura del día: activar resumen semanal paginado si todavía no se vio hoy
+      const now = new Date();
+      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      this.briefPage = 0;
+      try {
+        const lastSeen = localStorage.getItem('hadron_daily_brief_date');
+        if (lastSeen !== todayKey) {
+          this.goalsPage = 2; // 2 = Resumen de tareas y eventos de la semana
+          localStorage.setItem('hadron_daily_brief_date', todayKey);
+        }
+      } catch (_) {}
 
       window.HadronV5.renderRightRail = function () {
         origRail();
@@ -140,6 +173,7 @@
 
       clearInterval(this.goalsTimer);
       this.goalsTimer = setInterval(() => {
+        if (this.goalsPage === 2) return; // No interrumpir lectura del resumen semanal
         this.goalsPage = this.goalsPage === 0 ? 1 : 0;
         this.renderCarouselGoals(true);
       }, 60000);
@@ -149,58 +183,117 @@
       const goalsBody = document.getElementById('railGoalsBody');
       if (!goalsBody || !window.HadronV5) return;
       const goals = window.HadronV5.getGoals();
-      if (!goals) return; // keep configure CTA
+      const { esc } = this.app;
+
+      // Si no hay metas configuradas pero es la primera apertura del día con tareas próximas, mostrar igual el resumen
+      const briefItems = this.getUpcomingWeekBriefItems();
+      if (!goals && this.goalsPage !== 2) return;
 
       const wk = window.HadronV5.getCurrentWeekStats();
       const yrSales = window.HadronV5.getAnnualSalesStats(new Date().getFullYear());
-      const wkTargetC = Math.max(1, Number(goals.weeklyContactacion) || 10);
-      const wkTargetS = Math.max(1, Number(goals.weeklySeguimientos) || 6);
-      const wkTargetM = Math.max(1, Number(goals.weeklyComercializacion) || 4);
-      const yrTargetSales = Math.max(1, Number(goals.annualSalesCount) || 12);
-      const salaryTarget = Math.max(1, Number(goals.monthlySalaryTargetUsd) || 2000);
+      const wkTargetC = Math.max(1, Number(goals?.weeklyContactacion) || 10);
+      const wkTargetS = Math.max(1, Number(goals?.weeklySeguimientos) || 6);
+      const wkTargetM = Math.max(1, Number(goals?.weeklyComercializacion) || 4);
+      const yrTargetSales = Math.max(1, Number(goals?.annualSalesCount) || 12);
+      const salaryTarget = Math.max(1, Number(goals?.monthlySalaryTargetUsd) || 2000);
 
       const bar = (label, cur, target, color, suffix = '') => {
         const pct = Math.min(100, Math.round((cur / target) * 100));
         return `
-          <div class="space-y-1">
-            <div class="flex justify-between text-[10px]">
-              <span class="text-[#d1d1d6] font-medium">${label}</span>
-              <span class="font-mono-code text-[#98989d]">${cur}${suffix} / ${target}${suffix} <strong style="color:${color}">(${pct}%)</strong></span>
+          <div class="space-y-1.5">
+            <div class="flex justify-between items-baseline text-[11.5px] leading-tight">
+              <span class="text-white font-semibold tracking-tight">${label}</span>
+              <span class="font-mono-code text-[11px] text-[#e5e5ea]">${cur}${suffix} / ${target}${suffix} <strong style="color:${color}">${pct}%</strong></span>
             </div>
-            <div class="w-full h-1.5 bg-black/50 rounded-full overflow-hidden">
-              <div class="h-full rounded-full transition-all duration-700" style="width:${pct}%;background:${color};"></div>
+            <div class="w-full h-3 bg-black/60 border border-white/10 rounded-full overflow-hidden shadow-inner">
+              <div class="h-full rounded-full transition-all duration-700" style="width:${Math.max(pct, cur > 0 ? 4 : 0)}%;background:linear-gradient(90deg, ${color}, ${color}cc);"></div>
+            </div>
+          </div>`;
+      };
+
+      const bigBar = (label, cur, target, color, suffix = '') => {
+        const pct = Math.min(100, Math.round((cur / target) * 100));
+        const valText = `${cur.toLocaleString('es-AR')}${suffix} / ${target.toLocaleString('es-AR')}${suffix}`;
+        return `
+          <div class="space-y-1.5 w-full">
+            <div class="flex justify-between items-baseline text-xs">
+              <span class="text-white font-bold tracking-tight">${label}</span>
+              <span class="font-mono-code text-[11.5px] text-[#f2f2f7] font-semibold">${valText}</span>
+            </div>
+            <div class="relative w-full h-7 bg-black/65 border border-white/15 rounded-xl overflow-hidden shadow-inner flex items-center">
+              <div class="h-full rounded-xl transition-all duration-700" style="width:${Math.max(pct, cur > 0 ? 6 : 0)}%;background:linear-gradient(90deg, ${color}, ${color}dd);"></div>
+              <span class="absolute inset-0 flex items-center justify-center text-[11.5px] font-mono-code font-bold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">${pct}%</span>
             </div>
           </div>`;
       };
 
       const slide0 = `
-        <div class="space-y-2.5">
-          <div class="text-[10px] uppercase tracking-wider text-[#64d2ff] font-semibold">Metas Semanales</div>
+        <div class="flex flex-col justify-center h-full space-y-3 py-1">
+          <div class="text-[11px] uppercase tracking-wider text-[#64d2ff] font-bold">Metas Semanales</div>
           ${bar('Contactación', wk.contactacion, wkTargetC, '#0a84ff')}
-          ${bar('Seguimientos', wk.seguimientos, wkTargetS, '#5e5ce6')}
+          ${bar('Seguimientos', wk.seguimientos, wkTargetS, '#7d7aff')}
           ${bar('Comercialización', wk.comercializacion, wkTargetM, '#30d158')}
         </div>`;
 
+      // Slide 1: Ventas Anuales y Salario Promedio — barras anchas, altas y centradas verticalmente ocupando todo el cuadro
       const slide1 = `
-        <div class="space-y-3">
-          <div class="text-[10px] uppercase tracking-wider text-[#ff9f0a] font-semibold">Metas Anuales y Salario</div>
-          ${bar('Ventas Anuales', yrSales.count, yrTargetSales, '#ff9f0a')}
-          ${bar('Salario Mensual Prom.', Math.round(yrSales.avgMonthlySalaryUsd), salaryTarget, '#bf5af2', ' USD')}
+        <div class="flex flex-col justify-center items-stretch h-full gap-4 py-1">
+          <div class="text-[11px] uppercase tracking-wider text-[#ff9f0a] font-bold">Metas Anuales y Salario</div>
+          ${bigBar('Ventas Anuales', yrSales.count, yrTargetSales, '#ff9f0a')}
+          ${bigBar('Salario Mensual Prom.', Math.round(yrSales.avgMonthlySalaryUsd), salaryTarget, '#bf5af2', ' USD')}
+        </div>`;
+
+      // Slide 2: Resumen diario paginado de tareas y eventos próximos en la semana (7 días)
+      const perPage = 3;
+      const totalPages = Math.max(1, Math.ceil(briefItems.length / perPage));
+      this.briefPage = Math.max(0, Math.min(this.briefPage || 0, totalPages - 1));
+      const slice = briefItems.slice(this.briefPage * perPage, (this.briefPage + 1) * perPage);
+      const prioDot = (p) => p === 'Alta' ? '#ff453a' : (p === 'Media' ? '#ff9f0a' : '#30d158');
+      const slide2 = `
+        <div class="flex flex-col justify-between h-full gap-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] uppercase tracking-wider text-[#30d158] font-bold">Próximos 7 días (${briefItems.length})</span>
+            ${totalPages > 1 ? `
+              <div class="flex items-center gap-1">
+                <button type="button" data-brief-nav="-1" class="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] text-white font-bold" ${this.briefPage === 0 ? 'disabled style="opacity:0.35"' : ''}>◀</button>
+                <span class="text-[10px] font-mono-code text-[#d1d1d6]">${this.briefPage + 1}/${totalPages}</span>
+                <button type="button" data-brief-nav="1" class="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] text-white font-bold" ${this.briefPage >= totalPages - 1 ? 'disabled style="opacity:0.35"' : ''}>▶</button>
+              </div>` : ''}
+          </div>
+          <div class="space-y-1.5 flex-1 flex flex-col justify-center">
+            ${slice.length ? slice.map(it => `
+              <button type="button" data-brief-task="${esc(it.id)}" class="w-full text-left px-2 py-1.5 rounded-lg bg-black/45 hover:bg-white/10 border border-white/10 transition-colors flex items-center justify-between gap-2">
+                <div class="min-w-0 flex items-center gap-1.5">
+                  <span style="width:7px;height:7px;border-radius:999px;background:${prioDot(it.priority)};flex-shrink:0"></span>
+                  <span class="text-[11px] text-white font-medium truncate">${esc(it.title)}</span>
+                </div>
+                <span class="text-[10px] font-mono-code text-[#64d2ff] shrink-0">${it.date.slice(5)}${it.time ? ' ' + it.time : ''}</span>
+              </button>`).join('') : '<div class="text-xs text-[#98989d] text-center py-3">Sin tareas ni eventos pendientes para los próximos 7 días.</div>'}
+          </div>
         </div>`;
 
       const animCls = animate ? 'cu-sweep-in' : '';
+      const activeSlide = this.goalsPage === 2 ? slide2 : (this.goalsPage === 1 ? slide1 : slide0);
       goalsBody.innerHTML = `
-        <div class="flex flex-col justify-between h-full">
-          <div class="${animCls}">${this.goalsPage === 0 ? slide0 : slide1}</div>
+        <div class="flex flex-col justify-between h-full min-h-[155px]">
+          <div class="flex-1 flex flex-col justify-center ${animCls}">${activeSlide}</div>
           <div class="flex items-center justify-center gap-2 pt-2 mt-1">
+            <button type="button" data-gpage="2" class="w-5 h-1.5 rounded-full transition-all ${this.goalsPage === 2 ? 'bg-[#30d158]' : 'bg-white/20 hover:bg-white/40'}" title="Resumen semanal (7 días)"></button>
             <button type="button" data-gpage="0" class="w-5 h-1.5 rounded-full transition-all ${this.goalsPage === 0 ? 'bg-[#0a84ff]' : 'bg-white/20 hover:bg-white/40'}" title="Metas semanales"></button>
-            <button type="button" data-gpage="1" class="w-5 h-1.5 rounded-full transition-all ${this.goalsPage === 1 ? 'bg-[#ff9f0a]' : 'bg-white/20 hover:bg-white/40'}" title="Ventas y salario"></button>
+            <button type="button" data-gpage="1" class="w-5 h-1.5 rounded-full transition-all ${this.goalsPage === 1 ? 'bg-[#ff9f0a]' : 'bg-white/20 hover:bg-white/40'}" title="Ventas anuales y salario"></button>
           </div>
         </div>`;
 
       goalsBody.querySelectorAll('[data-gpage]').forEach(b => b.addEventListener('click', () => {
         this.goalsPage = Number(b.dataset.gpage);
         this.renderCarouselGoals(true);
+      }));
+      goalsBody.querySelectorAll('[data-brief-nav]').forEach(b => b.addEventListener('click', () => {
+        this.briefPage = Math.max(0, Math.min(totalPages - 1, (this.briefPage || 0) + Number(b.dataset.briefNav)));
+        this.renderCarouselGoals(false);
+      }));
+      goalsBody.querySelectorAll('[data-brief-task]').forEach(b => b.addEventListener('click', () => {
+        if (typeof this.openTaskEditor === 'function') this.openTaskEditor(b.dataset.briefTask);
       }));
     },
 
@@ -311,7 +404,7 @@
       const close = () => { const m = document.getElementById('clientEditModal'); m?.classList.add('hidden'); m?.classList.remove('flex'); self.editingClientId = null; };
       document.getElementById('btnCloseClientModal')?.addEventListener('click', close);
       document.getElementById('btnCancelClientModal')?.addEventListener('click', close);
-      document.getElementById('clientEditModal')?.addEventListener('click', e => { if (e.target.id === 'clientEditModal') close(); });
+      window.bindSafeBackdropClose?.(document.getElementById('clientEditModal'), close);
 
       // Free-text or existing property chip add in Client Creation
       document.getElementById('btnAddClientPropFree')?.addEventListener('click', () => {
@@ -335,6 +428,17 @@
         }
       });
 
+      // Conectar múltiples consultas / búsquedas al cliente
+      document.getElementById('btnEdClientAddInq')?.addEventListener('click', () => {
+        const sel = document.getElementById('edClInqSelect');
+        const val = (sel?.value || '').trim();
+        if (val && !self.editClientInquiries.includes(val)) {
+          self.editClientInquiries.push(val);
+          self.renderEditClientInqChips();
+          sel.value = '';
+        }
+      });
+
       document.getElementById('formEditClient')?.addEventListener('submit', e => {
         e.preventDefault();
         const cl = (self.app.state.clients || []).find(x => x.id === self.editingClientId);
@@ -350,6 +454,15 @@
         cl.notes = document.getElementById('edClNotes').value.trim();
         cl.linkedProperties = [...self.editClientProps];
         cl.linkedProperty = self.editClientProps[0] || '';
+        cl.linkedInquiryIds = [...self.editClientInquiries];
+        // Sincronizar clientId bidireccionalmente en state.inquiries
+        (self.app.state.inquiries || []).forEach(inq => {
+          if (self.editClientInquiries.includes(inq.id)) {
+            inq.clientId = cl.id;
+          } else if (inq.clientId === cl.id) {
+            inq.clientId = '';
+          }
+        });
         self.app.markDirty();
         close();
         self.app.renderAll();
@@ -370,7 +483,22 @@
         document.getElementById('edClRelationship').value = cl.relationship || '';
         document.getElementById('edClNotes').value = cl.notes || '';
         self.editClientProps = Array.isArray(cl.linkedProperties) && cl.linkedProperties.length ? [...cl.linkedProperties] : (cl.linkedProperty ? [cl.linkedProperty] : []);
+        // Reunir consultas/búsquedas ya conectadas explícitamente o por clientId
+        const linkedSet = new Set(Array.isArray(cl.linkedInquiryIds) ? cl.linkedInquiryIds : []);
+        (self.app.state.inquiries || []).forEach(inq => {
+          if (inq.clientId === cl.id) linkedSet.add(inq.id);
+        });
+        self.editClientInquiries = Array.from(linkedSet);
+        const inqSel = document.getElementById('edClInqSelect');
+        if (inqSel) {
+          inqSel.innerHTML = '<option value="">Elegir consulta o búsqueda...</option>' +
+            (self.app.state.inquiries || []).map(inq => {
+              const lbl = `${inq.date || 'S/F'} · ${inq.name || 'Lead'} (${inq.businessType || 'Compra'}${inq.propertyCode ? ' · ' + inq.propertyCode : ''})`;
+              return `<option value="${self.app.esc(inq.id)}">${self.app.esc(lbl)}</option>`;
+            }).join('');
+        }
         self.renderEditClientChips();
+        self.renderEditClientInqChips();
         const m = document.getElementById('clientEditModal');
         m.classList.remove('hidden'); m.classList.add('flex');
       };
@@ -389,6 +517,28 @@
       }));
     },
 
+    renderEditClientInqChips() {
+      const box = document.getElementById('edClInqChips');
+      if (!box) return;
+      const inqs = this.app.state.inquiries || [];
+      box.innerHTML = this.editClientInquiries.map(iid => {
+        const inq = inqs.find(x => x.id === iid);
+        const lbl = inq ? `${inq.date || ''} · ${inq.businessType || 'Búsqueda'}${inq.propertyCode ? ' (' + inq.propertyCode + ')' : ''}` : iid;
+        return `
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#30d158]/20 text-[#30d158] text-[11px]">
+            <button type="button" data-jump-inq="${this.app.esc(iid)}" class="hover:underline">${this.app.esc(lbl)}</button>
+            <button type="button" data-rm-eci="${this.app.esc(iid)}" class="font-bold ml-0.5">×</button>
+          </span>`;
+      }).join('');
+      box.querySelectorAll('[data-rm-eci]').forEach(b => b.addEventListener('click', () => {
+        this.editClientInquiries = this.editClientInquiries.filter(x => x !== b.dataset.rmEci);
+        this.renderEditClientInqChips();
+      }));
+      box.querySelectorAll('[data-jump-inq]').forEach(b => b.addEventListener('click', () => {
+        if (window.HadronV5) window.HadronV5.openInquiryModal(b.dataset.jumpInq);
+      }));
+    },
+
     // 6. Inquiry Matching List inside Inquiry Detail Modal (clickable + exclude button!)
     setupInquiryMatchesEditor() {
       if (!window.HadronV5) return;
@@ -401,6 +551,13 @@
     },
 
     getMatchingPropertiesForInquiry(inq) {
+      if (window.HadronContextSearch) {
+        return window.HadronContextSearch.matchPropertiesForInquiry(
+          inq,
+          this.app.state.properties || [],
+          p => window.HadronV5.resolveEffectivePrice(p)
+        );
+      }
       const budget = Number(inq.budget) || 0;
       const excluded = new Set((inq.excludedMatches || []).map(x => String(x).toUpperCase()));
       if (budget <= 0) return [];
@@ -426,7 +583,7 @@
         <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-black/35 border border-white/10">
           <button type="button" data-match-jump="${esc(p.code)}" class="text-left min-w-0 flex-1 hover:text-[#64d2ff]">
             <div class="text-xs font-semibold text-white truncate">${esc(p.address)} <span class="font-mono-code text-[#64d2ff]">(${esc(p.code)})</span></div>
-            <div class="text-[10px] text-[#98989d]">${esc(p.propertyType || 'Casa')} · ${esc(p.location || '')}</div>
+            <div class="text-[10px] text-[#98989d]">${esc(p.propertyType || 'Casa')} · ${esc(p.location || '')}${p._matchAffinity ? ` · <span class="text-[#30d158] font-semibold">${p._matchAffinity}% afinidad</span>` : ''}</div>
           </button>
           <button type="button" data-match-excl="${esc(p.code)}" class="cu-btn-danger px-2 py-0.5 text-[10px] shrink-0" title="Descartar esta coincidencia">Quitar ×</button>
         </div>`).join('') : '<p class="text-[11px] text-[#8e8e93]">Sin coincidencias activas dentro del presupuesto.</p>';
@@ -732,7 +889,7 @@
     setupBackupRestoreModal() {
       const close = () => { const m = document.getElementById('restoreReportModal'); m?.classList.add('hidden'); m?.classList.remove('flex'); };
       document.getElementById('btnCloseRestoreModal')?.addEventListener('click', close);
-      document.getElementById('restoreReportModal')?.addEventListener('click', e => { if (e.target.id === 'restoreReportModal') close(); });
+      window.bindSafeBackdropClose?.(document.getElementById('restoreReportModal'), close);
 
       this.showRestoreReport = (d) => {
         const s = d.summary || {};

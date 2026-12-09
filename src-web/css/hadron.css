@@ -191,3 +191,20 @@
       opacity: 1;
       transform: translateY(0);
     }
+
+
+/* ==================== SPRINT X (v1.3.0-nightly.2) ==================== */
+.hadron-past-activity {
+  opacity: 0.44 !important;
+  filter: brightness(0.72) saturate(0.55) blur(0.25px);
+  transition: opacity 0.2s ease, filter 0.2s ease;
+}
+.hadron-past-activity:hover {
+  opacity: 0.94 !important;
+  filter: none;
+}
+.hadron-cal-grid-flat {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.45rem;
+}

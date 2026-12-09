@@ -7,8 +7,9 @@ use crate::constants::{
     LEGACY_SKIP_MIN_PHOTOS,
 };
 pub use crate::text_cleaners::{
-    cached_regex as rx, clean_services_text, clean_specs_text, is_auxiliary_asset_path,
-    is_non_property_content, normalize_m2_breaks, sanitize_property_description,
+    cached_regex as rx, clean_services_text, clean_services_with_context, clean_specs_text, infer_contextual_property_type,
+    is_auxiliary_asset_path, is_non_property_content, normalize_m2_breaks,
+    sanitize_property_description, split_and_clean_features_and_surfaces,
 };
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -822,7 +823,13 @@ pub fn parse_property_text(
         .unwrap_or_else(|| {
             grab_section(
                 &lines,
-                &["Superficies", "Medidas", "Dimensiones"],
+                &[
+                    "Superficies",
+                    "Superficies y medidas",
+                    "Superficie y medidas",
+                    "Medidas",
+                    "Dimensiones",
+                ],
                 &["Servicios", "Descripción", "Descripcion", "Características", "Caracteristicas", "Ubicación", "Nota importante"],
             )
         });
@@ -958,9 +965,15 @@ pub fn parse_property_text(
     obj.insert("fileName".into(), json!(if stem.is_empty() { code.clone() } else { stem }));
     obj.insert("code".into(), json!(code));
     obj.insert("folderName".into(), json!(code));
-    obj.insert("propertyType".into(), json!(norm_ptype));
+    let contextual_ptype = if norm_ptype.is_empty() || norm_ptype.eq_ignore_ascii_case("Casa") {
+        let probe = format!("{} {} {}", hints.get("saleTitle").cloned().unwrap_or_default(), clean_addr, &features);
+        infer_contextual_property_type(&probe).unwrap_or(&norm_ptype).to_string()
+    } else {
+        norm_ptype.clone()
+    };
+    obj.insert("propertyType".into(), json!(contextual_ptype));
     obj.insert("operationType".into(), json!(norm_op));
-    obj.insert("type".into(), json!(format!("{norm_ptype} · {norm_op}")));
+    obj.insert("type".into(), json!(format!("{contextual_ptype} · {norm_op}")));
     obj.insert("address".into(), json!(clean_addr));
     obj.insert("betweenStreets".into(), json!(between));
     obj.insert("location".into(), json!(loc_final));
@@ -970,11 +983,14 @@ pub fn parse_property_text(
     obj.insert("expensesAmount".into(), json!(exp_amount));
     obj.insert("expensesCurrency".into(), json!(exp_currency));
     obj.insert("expensesAsPrimary".into(), json!(expenses_as_primary));
-    let surfaces_clean = normalize_m2_breaks(&surfaces);
+    let (features_clean, surfaces_clean) =
+        split_and_clean_features_and_surfaces(&features, &surfaces);
+    let desc_clean = sanitize_property_description(&description);
+    let services_clean = clean_services_with_context(&services, &desc_clean, &features_clean);
     obj.insert("surfaces".into(), json!(surfaces_clean));
-    obj.insert("features".into(), json!(features));
-    obj.insert("services".into(), json!(clean_services_text(&services)));
-    obj.insert("description".into(), json!(sanitize_property_description(&description)));
+    obj.insert("features".into(), json!(features_clean));
+    obj.insert("services".into(), json!(services_clean));
+    obj.insert("description".into(), json!(desc_clean));
     obj.insert("agent".into(), json!(agent));
     obj.insert("url".into(), json!(url));
     obj.insert("photos".into(), json!([]));
@@ -1057,11 +1073,34 @@ fn decode_html_entities(s: &str) -> String {
         .replace("&Ntilde;", "Ñ")
 }
 
+/// Elimina elementos HTML tachados o deshabilitados (ej. `<li class="disabled">Gas</li>`
+/// o `<li><i class="fa-times"></i> Gas Natural</li>`) antes de convertir el HTML a texto plano,
+/// evitando falsos positivos en servicios que la propiedad NO posee.
+fn strip_disabled_html_items(html: &str) -> String {
+    let del_re = rx(r"(?is)<(del|s|strike)\b[^>]*>.*?</(del|s|strike)>");
+    let no_del = del_re.replace_all(html, " ");
+    let disabled_li_re = rx(
+        r#"(?i)(?:class\s*=\s*["'][^"']*\b(?:disabled|inactive|unavailable|no-disponible|sin-servicio|not-available|unchecked|tachado|line-through|service-no|no-service)\b|fa-times|fa-xmark|fa-close|icon-cross|bi-x-lg|bi-x-circle|text-decoration\s*:\s*line-through|✗|✘)"#,
+    );
+    let li_re = rx(r"(?is)<li\b[^>]*>.*?</li>");
+    li_re
+        .replace_all(&no_del, |caps: &regex::Captures| {
+            let block = caps.get(0).map(|m| m.as_str()).unwrap_or("");
+            if disabled_li_re.is_match(block) {
+                " ".to_string()
+            } else {
+                block.to_string()
+            }
+        })
+        .to_string()
+}
+
 fn strip_html_blocks_and_tags(html: &str) -> String {
     let block_re = rx(r"(?is)<(script|style|noscript|video|iframe|svg|nav|footer|aside|form|button)\b[^>]*>.*?</(script|style|noscript|video|iframe|svg|nav|footer|aside|form|button)>");
     let cleaned = block_re.replace_all(html, "\n");
+    let active_only = strip_disabled_html_items(&cleaned);
     let br_re = rx(r"(?i)<(br|p|div|li|tr|h1|h2|h3|h4|h5|h6|section|article)\b[^>]*>");
-    let with_nl = br_re.replace_all(&cleaned, "\n");
+    let with_nl = br_re.replace_all(&active_only, "\n");
     let tag_re = rx(r"(?s)<[^>]+>");
     let plain = tag_re.replace_all(&with_nl, " ");
     decode_html_entities(&plain)

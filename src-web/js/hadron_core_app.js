@@ -246,10 +246,13 @@
         document.getElementById('sectionCalendario').classList.toggle('hidden', tab !== 'calendario');
         document.getElementById('sectionCrm').classList.toggle('hidden', tab !== 'crm');
         document.getElementById('sectionArchivos').classList.toggle('hidden', tab !== 'archivos');
+        const secNotas = document.getElementById('sectionNotas');
+        if (secNotas) secNotas.classList.toggle('hidden', tab !== 'notas');
         if (tab === 'calendario' && window.HadronV6 && window.HadronV6.renderCalendar) window.HadronV6.renderCalendar();
         if (tab === 'crm') renderCrm();
         if (tab === 'archivos') refreshLogs();
         if (tab === 'propiedades') renderInspector();
+        if (tab === 'notas' && window.HadronNotes) window.HadronNotes.refresh();
       }
       document.querySelectorAll('.main-tab-btn').forEach(b => b.addEventListener('click', () => switchMainTab(b.dataset.mainTab)));
 
@@ -381,24 +384,55 @@
           : '<tr><td colspan="6" class="py-3 text-center text-[#98989d]">Sin períodos cargados</td></tr>';
         vpBody.querySelectorAll('[data-del-vp]').forEach(btn => btn.addEventListener('click', () => { t.visitPeriods.splice(Number(btn.dataset.delVp), 1); markDirty(); renderAll(); }));
 
+        // Helper local: actualiza KPIs, totales de tabla y gráficos Chart.js sin destruir los <input> enfocados
+        const syncTrackingVisualsInPlace = () => {
+          const curM = computeMetrics(prop);
+          document.getElementById('kpiInq').textContent = String(curM.totalInq);
+          document.getElementById('kpiShowings').textContent = String(curM.totalShowings);
+          curM.chRows.forEach(r => {
+            const totEl = chBody.querySelector(`[data-ch-total="${r.key}"]`);
+            const pctEl = chBody.querySelector(`[data-ch-pct="${r.key}"]`);
+            if (totEl) totEl.textContent = String(r.total);
+            if (pctEl) pctEl.textContent = `${Math.round(r.pct)}%`;
+          });
+          const totLmEl = chBody.querySelector('[data-ch-sum="lm"]');
+          const totPaEl = chBody.querySelector('[data-ch-sum="pa"]');
+          const totAllEl = chBody.querySelector('[data-ch-sum="all"]');
+          if (totLmEl) totLmEl.textContent = String(curM.totLm);
+          if (totPaEl) totPaEl.textContent = String(curM.totPa);
+          if (totAllEl) totAllEl.textContent = String(curM.totalInq);
+          if (chartM) {
+            chartM.data.labels = curM.monthly.map(x => x.month);
+            chartM.data.datasets[0].data = curM.monthly.map(x => Number(x.inquiries) || 0);
+            chartM.data.datasets[1].data = curM.monthly.map(x => Number(x.showings) || 0);
+            chartM.update('none');
+          }
+          if (chartC) {
+            chartC.data.datasets[0].data = curM.chRows.map(r => Math.round(r.pct));
+            chartC.update('none');
+          }
+        };
+
         // Channels table
         const chBody = document.getElementById('channelsList');
-        chBody.innerHTML = m.chRows.map(r => `<tr><td class="py-1.5 px-1 text-[#d1d1d6]">${esc(r.label)}</td><td class="py-1 px-1"><input type="number" min="0" data-ch="${r.key}" data-f="lastMonth" value="${r.lm}" class="cu-input w-12 px-1 py-0.5 text-center font-mono-code text-xs" /></td><td class="py-1 px-1"><input type="number" min="0" data-ch="${r.key}" data-f="prevAccum" value="${r.pa}" class="cu-input w-12 px-1 py-0.5 text-center font-mono-code text-xs" /></td><td class="py-1.5 px-1 text-right font-mono-code font-semibold text-white">${r.total}</td><td class="py-1.5 px-1 text-right font-mono-code text-[#64d2ff]">${Math.round(r.pct)}%</td></tr>`).join('') +
-          `<tr class="bg-white/5 font-bold"><td class="py-1.5 px-1 text-white">TOTAL</td><td class="py-1.5 px-1 text-center font-mono-code">${m.totLm}</td><td class="py-1.5 px-1 text-center font-mono-code">${m.totPa}</td><td class="py-1.5 px-1 text-right font-mono-code text-[#30d158]">${m.totalInq}</td><td class="py-1.5 px-1 text-right font-mono-code">100%</td></tr>`;
+        chBody.innerHTML = m.chRows.map(r => `<tr><td class="py-1.5 px-1 text-[#d1d1d6]">${esc(r.label)}</td><td class="py-1 px-1"><input type="number" min="0" data-ch="${r.key}" data-f="lastMonth" value="${r.lm}" class="cu-input w-12 px-1 py-0.5 text-center font-mono-code text-xs" /></td><td class="py-1 px-1"><input type="number" min="0" data-ch="${r.key}" data-f="prevAccum" value="${r.pa}" class="cu-input w-12 px-1 py-0.5 text-center font-mono-code text-xs" /></td><td data-ch-total="${r.key}" class="py-1.5 px-1 text-right font-mono-code font-semibold text-white">${r.total}</td><td data-ch-pct="${r.key}" class="py-1.5 px-1 text-right font-mono-code text-[#64d2ff]">${Math.round(r.pct)}%</td></tr>`).join('') +
+          `<tr class="bg-white/5 font-bold"><td class="py-1.5 px-1 text-white">TOTAL</td><td data-ch-sum="lm" class="py-1.5 px-1 text-center font-mono-code">${m.totLm}</td><td data-ch-sum="pa" class="py-1.5 px-1 text-center font-mono-code">${m.totPa}</td><td data-ch-sum="all" class="py-1.5 px-1 text-right font-mono-code text-[#30d158]">${m.totalInq}</td><td class="py-1.5 px-1 text-right font-mono-code">100%</td></tr>`;
         chBody.querySelectorAll('input').forEach(inp => inp.addEventListener('input', e => {
           t.channels = t.channels || {};
           t.channels[e.target.dataset.ch] = t.channels[e.target.dataset.ch] || { lastMonth: 0, prevAccum: 0 };
           t.channels[e.target.dataset.ch][e.target.dataset.f] = Math.max(0, Number(e.target.value) || 0);
-          markDirty(); renderAll();
+          markDirty();
+          syncTrackingVisualsInPlace();
         }));
 
-        // Monthly table
+        // Monthly table (sin re-render destructivo al escribir)
         const moBody = document.getElementById('monthlyList');
         moBody.innerHTML = m.monthly.map((mo, i) => `<tr><td class="py-1 px-1"><input type="text" data-mo="${i}" data-mf="month" value="${esc(mo.month)}" class="cu-input w-full px-1.5 py-0.5 text-xs" /></td><td class="py-1 px-1"><input type="number" min="0" data-mo="${i}" data-mf="inquiries" value="${mo.inquiries || 0}" class="cu-input w-14 px-1 py-0.5 text-center font-mono-code text-xs" /></td><td class="py-1 px-1"><input type="number" min="0" data-mo="${i}" data-mf="showings" value="${mo.showings || 0}" class="cu-input w-14 px-1 py-0.5 text-center font-mono-code text-xs" /></td><td class="py-1 px-1 text-center"><button type="button" data-del-mo="${i}" class="text-[#ff453a] font-bold">×</button></td></tr>`).join('');
         moBody.querySelectorAll('input').forEach(inp => inp.addEventListener('input', e => {
           const idx = Number(e.target.dataset.mo), f = e.target.dataset.mf;
           t.monthly[idx][f] = f === 'month' ? e.target.value : Math.max(0, Number(e.target.value) || 0);
-          markDirty(); renderAll();
+          markDirty();
+          syncTrackingVisualsInPlace();
         }));
         moBody.querySelectorAll('[data-del-mo]').forEach(b => b.addEventListener('click', () => { t.monthly.splice(Number(b.dataset.delMo), 1); markDirty(); renderAll(); }));
 
@@ -549,7 +583,15 @@
         const qC = document.getElementById('searchClients').value.trim().toLowerCase();
         const clBody = document.getElementById('clientsTableBody');
         const ratingStyle = { A: 'bg-[#30d158]/20 text-[#30d158]', B: 'bg-[#0a84ff]/20 text-[#64d2ff]', C: 'bg-[#ff9f0a]/20 text-[#ff9f0a]' };
-        const clFiltered = state.clients.filter(c => (rF === 'ALL' || c.rating === rF) && (!qC || `${c.name} ${c.phone} ${c.email} ${c.location} ${c.profession} ${c.notes}`.toLowerCase().includes(qC)));
+        const clByRating = state.clients.filter(c => rF === 'ALL' || c.rating === rF);
+        const clFiltered = (qC && window.HadronContextSearch)
+          ? window.HadronContextSearch.search(clByRating, qC, [
+              { get: c => `${c.name || ''} ${c.relationship || ''}`, weight: 3.0 },
+              { get: c => `${c.phone || ''} ${c.email || ''} ${c.location || ''} ${c.clientType || ''}`, weight: 2.2 },
+              { get: c => `${(Array.isArray(c.linkedProperties) ? c.linkedProperties.join(' ') : (c.linkedProperty || ''))} ${c.profession || ''}`, weight: 1.6 },
+              { get: c => c.notes || '', weight: 1.0 }
+            ])
+          : clByRating.filter(c => !qC || `${c.name} ${c.phone} ${c.email} ${c.location} ${c.profession} ${c.notes}`.toLowerCase().includes(qC));
         clBody.innerHTML = clFiltered.length ? clFiltered.map(c => `
           <tr data-open-cl="${esc(c.id)}" class="hover:bg-white/10 cursor-pointer transition-colors">
             <td class="py-2 px-2"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${ratingStyle[c.rating] || ratingStyle.B}">${esc(c.rating || 'B')}</span></td>
@@ -557,11 +599,23 @@
             <td class="py-2 px-2 text-[#d1d1d6]">${esc(c.clientType || '—')}</td>
             <td class="py-2 px-2 font-mono-code text-[11px]">${esc(c.phone || '—')}<div class="text-[#98989d]">${esc(c.email || '')}</div></td>
             <td class="py-2 px-2">${esc(c.location || '—')}<div class="text-[10px] text-[#98989d]">${esc(c.profession || '')}</div></td>
-            <td class="py-2 px-2"><div class="flex flex-wrap gap-1 mb-0.5">${((Array.isArray(c.linkedProperties) && c.linkedProperties.length) ? c.linkedProperties : (c.linkedProperty ? [c.linkedProperty] : [])).map(code => `<button type="button" data-jump-prop="${esc(code)}" class="px-1.5 py-0.5 rounded bg-[#0a84ff]/20 text-[#64d2ff] hover:bg-[#0a84ff]/35 font-mono-code text-[10px]">${esc(code)} →</button>`).join('')}</div><div class="text-[11px] text-[#98989d]">${esc(c.notes || '')}</div></td>
+            <td class="py-2 px-2"><div class="flex flex-wrap gap-1 mb-0.5">${((Array.isArray(c.linkedProperties) && c.linkedProperties.length) ? c.linkedProperties : (c.linkedProperty ? [c.linkedProperty] : [])).map(code => `<button type="button" data-jump-prop="${esc(code)}" class="px-1.5 py-0.5 rounded bg-[#0a84ff]/20 text-[#64d2ff] hover:bg-[#0a84ff]/35 font-mono-code text-[10px]">${esc(code)} →</button>`).join('')}${(() => {
+              const ids = new Set(Array.isArray(c.linkedInquiryIds) ? c.linkedInquiryIds : []);
+              (state.inquiries || []).forEach(q => { if (q.clientId === c.id) ids.add(q.id); });
+              return Array.from(ids).map(iid => {
+                const q = (state.inquiries || []).find(x => x.id === iid);
+                if (!q) return '';
+                return `<button type="button" data-open-cl-inq="${esc(q.id)}" class="px-1.5 py-0.5 rounded bg-[#30d158]/20 text-[#30d158] hover:bg-[#30d158]/35 text-[10px]" title="Abrir consulta/búsqueda">💬 ${esc(q.businessType || 'Búsqueda')}${q.propertyCode ? ' · ' + esc(q.propertyCode) : ''}</button>`;
+              }).join('');
+            })()}</div><div class="text-[11px] text-[#98989d]">${esc(c.notes || '')}</div></td>
             <td class="py-2 px-2 text-center"><button type="button" data-del-cl="${esc(c.id)}" class="text-[#ff453a] font-bold">×</button></td>
           </tr>`).join('') : '<tr><td colspan="7" class="py-6 text-center text-[#98989d]">Sin clientes cargados todavía.</td></tr>';
         clBody.querySelectorAll('[data-del-cl]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); state.clients = state.clients.filter(x => x.id !== b.dataset.delCl); markDirty(); renderCrm(); }));
         clBody.querySelectorAll('[data-open-cl]').forEach(tr => tr.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; if (window.HadronV65) window.HadronV65.openClientEditor(tr.dataset.openCl); }));
+        clBody.querySelectorAll('[data-open-cl-inq]').forEach(b => b.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (window.HadronV5) window.HadronV5.openInquiryModal(b.dataset.openClInq);
+        }));
         clBody.querySelectorAll('[data-jump-prop]').forEach(b => b.addEventListener('click', () => {
           const target = state.properties.find(x => String(x.code || '').toUpperCase() === String(b.dataset.jumpProp || '').toUpperCase());
           if (target) { state.selectedId = target.id; state.viewMode = 'split'; switchMainTab('propiedades'); renderAll(); }
@@ -570,9 +624,24 @@
         const cpSel = document.getElementById('clAddPropSelect');
         if (cpSel) cpSel.innerHTML = '<option value="">Elegir propiedad...</option>' + state.properties.map(p => `<option value="${esc(p.code)}">${esc(p.code)} · ${esc(p.address)}</option>`).join('');
 
-        // 2. Consultas + Auto-Matching
+        // 2. Consultas y Búsquedas (con buscador contextual BM25 + ordenamiento por fecha o alfabético por lead)
         const inqBody = document.getElementById('inquiriesTableBody');
-        inqBody.innerHTML = state.inquiries.length ? state.inquiries.map(inq => {
+        const qInq = (document.getElementById('searchInquiries')?.value || '').trim();
+        const baseInquiries = (qInq && window.HadronContextSearch)
+          ? window.HadronContextSearch.search(state.inquiries || [], qInq, [
+              { get: q => `${q.name || ''} ${q.propertyCode || ''}`, weight: 3.0 },
+              { get: q => `${q.phone || ''} ${q.email || ''} ${q.channel || ''} ${q.businessType || ''} ${q.leadTag || ''} ${q.loyaltyStatus || ''}`, weight: 2.0 },
+              { get: q => `${q.notes || ''} ${q.date || ''} ${q.budget || ''} ${q.currency || ''}`, weight: 1.2 }
+            ])
+          : [...(state.inquiries || [])];
+        const sortInqMode = document.getElementById('sortInquiriesSelect')?.value || 'date_desc';
+        const sortedInquiries = qInq ? baseInquiries : baseInquiries.sort((a, b) => {
+          if (sortInqMode === 'date_asc') return String(a.date || '').localeCompare(String(b.date || ''));
+          if (sortInqMode === 'name_asc') return String(a.name || '').localeCompare(String(b.name || ''), 'es', { sensitivity: 'base' });
+          if (sortInqMode === 'name_desc') return String(b.name || '').localeCompare(String(a.name || ''), 'es', { sensitivity: 'base' });
+          return String(b.date || '').localeCompare(String(a.date || ''));
+        });
+        inqBody.innerHTML = sortedInquiries.length ? sortedInquiries.map(inq => {
           const budget = Number(inq.budget) || 0;
           const matches = window.HadronV65 ? window.HadronV65.getMatchingPropertiesForInquiry(inq) : [];
           return `
@@ -596,7 +665,15 @@
         // 4. Vendido Acumulado
         let totUsd = 0, totArs = 0, volUsd = 0;
         const yrF = document.getElementById('soldYearFilter')?.value || 'ALL';
-        const filteredSold = state.sold_records.filter(s => yrF === 'ALL' || String(s.year) === yrF);
+        const soldByYear = state.sold_records.filter(s => yrF === 'ALL' || String(s.year) === yrF);
+        const qSold = (document.getElementById('searchSold')?.value || '').trim();
+        const filteredSold = (qSold && window.HadronContextSearch)
+          ? window.HadronContextSearch.search(soldByYear, qSold, [
+              { get: s => `${s.code || ''} ${s.address || ''}`, weight: 3.0 },
+              { get: s => `${s.propertyType || ''} ${s.year || ''} ${s.currency || ''}`, weight: 2.0 },
+              { get: s => `${s.notes || ''} ${s.buyer || ''} ${s.seller || ''}`, weight: 1.0 }
+            ])
+          : soldByYear;
         const sdBody = document.getElementById('soldTableBody');
         const rateNow = (window.HadronV5 && window.HadronV5.dollarInfo.avg) || 1600;
         let commCombinedUsd = 0;
@@ -1107,9 +1184,67 @@
       document.getElementById('btnOpenOptions').addEventListener('click', () => toggleOptionsModal(true));
       document.getElementById('btnCloseOptions').addEventListener('click', () => toggleOptionsModal(false));
       document.getElementById('btnCloseOptionsBottom').addEventListener('click', () => toggleOptionsModal(false));
-      document.getElementById('optionsModal').addEventListener('click', e => { if (e.target.id === 'optionsModal') toggleOptionsModal(false); });
+      window.bindSafeBackdropClose?.(document.getElementById('optionsModal'), () => toggleOptionsModal(false));
       document.getElementById('btnOptBackupExport').addEventListener('click', () => { toggleOptionsModal(false); runPostExport('/api/backup/export', 'Backup Manual (.ZIP legible)', 'Abrir .ZIP'); });
       document.getElementById('btnOptBackupRestore').addEventListener('click', () => { toggleOptionsModal(false); runManualBackupRestore(); });
+      document.getElementById('sortInquiriesSelect')?.addEventListener('change', () => renderCrm());
+      document.getElementById('searchInquiries')?.addEventListener('input', () => renderCrm());
+      document.getElementById('searchSold')?.addEventListener('input', () => renderCrm());
+      document.getElementById('searchSpeeches')?.addEventListener('input', () => {
+        if (window.HadronV5 && window.HadronV5.renderSpeechCards) window.HadronV5.renderSpeechCards();
+        else renderSpeech();
+      });
+
+      // Recuperación selectiva de emergencia (.ZIP)
+      const selRestoreModal = document.getElementById('selectiveRestoreModal');
+      const toggleSelRestoreModal = (open) => {
+        if (!selRestoreModal) return;
+        selRestoreModal.classList.toggle('hidden', !open);
+        selRestoreModal.classList.toggle('flex', open);
+      };
+      document.getElementById('btnOptBackupSelective')?.addEventListener('click', () => {
+        toggleOptionsModal(false);
+        toggleSelRestoreModal(true);
+      });
+      document.getElementById('btnCloseSelRestoreModal')?.addEventListener('click', () => toggleSelRestoreModal(false));
+      document.getElementById('btnCancelSelRestoreModal')?.addEventListener('click', () => toggleSelRestoreModal(false));
+      window.bindSafeBackdropClose?.(selRestoreModal, () => toggleSelRestoreModal(false));
+      document.getElementById('btnRunSelectiveRestore')?.addEventListener('click', async () => {
+        const mods = Array.from(document.querySelectorAll('.sel-restore-mod:checked')).map(el => el.value);
+        if (!mods.length) { toast('Marcá al menos un módulo para recuperar.', 'warn'); return; }
+        const mode = document.getElementById('selRestoreMode')?.value || 'merge';
+        toggleSelRestoreModal(false);
+        try {
+          toast('Seleccioná el archivo .ZIP de respaldo...', 'info');
+          const res = await fetch('/api/backup/restore-selective', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ modules: mods, mode })
+          });
+          const data = await res.json();
+          if (data.status === 'cancelled') return;
+          if (!res.ok || data.detail) throw new Error(data.detail || 'Error en recuperación selectiva');
+          const dbRes = await fetch('/api/database');
+          if (dbRes.ok) {
+            const db = await dbRes.json();
+            Object.assign(state, {
+              properties: db.properties || [],
+              clients: db.clients || [],
+              inquiries: db.inquiries || [],
+              weekly_activity: db.weekly_activity || [],
+              sold_records: db.sold_records || [],
+              tasks: db.tasks || [],
+              goals: db.goals || [],
+              speeches: db.speeches || []
+            });
+            renderAll();
+          }
+          const summary = Object.entries(data.restored_counts || {}).map(([k, v]) => `${k}: ${v}`).join(' · ');
+          toast(`Recuperación selectiva completada (${summary}). Se creó backup preventivo.`, 'success');
+        } catch (err) {
+          toast(`Error al recuperar selectivamente: ${err.message || err}`, 'error');
+        }
+      });
 
       // Relational Cross-Database Auto-Fill (Clientes <-> Consultas <-> Propiedades <-> Vendidos)
       document.getElementById('inqName').addEventListener('change', e => {
@@ -1370,6 +1505,7 @@
       if (window.HadronV7Tasks) window.HadronV7Tasks.init(window.HadronApp);
       if (window.HadronV8Search) window.HadronV8Search.init(window.HadronApp);
       if (window.HadronV8SharedPdf) window.HadronV8SharedPdf.init(window.HadronApp);
+      if (window.HadronNotes) window.HadronNotes.init(window.HadronApp);
       if (window.lucide) window.lucide.createIcons();
       loadFromBackend();
     })();

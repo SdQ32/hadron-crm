@@ -158,7 +158,7 @@
 
     const close = () => backdrop.classList.remove('open');
     backdrop.querySelector(`[data-close-crm-modal="${modalId}"]`).addEventListener('click', close);
-    backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+    if (window.bindSafeBackdropClose) window.bindSafeBackdropClose(backdrop, close); else backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
     form.addEventListener('submit', () => setTimeout(close, 80));
     return backdrop;
   }
@@ -191,7 +191,7 @@
     if (consHeader) {
       consHeader.className = 'flex flex-wrap items-center justify-between gap-3';
       const h2 = consHeader.querySelector('h2');
-      if (h2) h2.textContent = 'Seguimiento de Consultas y Matching';
+      if (h2) h2.textContent = 'Seguimiento de Consultas y Búsquedas';
     }
     wrapFormIntoModal(
       'formAddInquiry',

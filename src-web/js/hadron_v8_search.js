@@ -203,6 +203,32 @@
     if (!trimmed) return list;
 
     const intent = parseQueryIntent(trimmed);
+
+    // Sprint Y: si está cargado HadronContextSearch (BM25 + Damerau-Levenshtein + sinónimos + geo),
+    // filtrar primero por intención numérica de precio/moneda y delegar el ranking textual al motor contextual.
+    if (window.HadronContextSearch) {
+      const priceFiltered = list.filter(p => {
+        const eff = resolvePrice(p);
+        if (intent.currency === 'USD' && eff.usd <= 0) return false;
+        if (intent.currency === 'ARS' && eff.ars <= 0) return false;
+        const activePrice = intent.currency === 'ARS'
+          ? eff.ars
+          : (intent.currency === 'USD' ? eff.usd : (eff.usd > 0 ? eff.usd : eff.ars));
+        if (intent.maxPrice !== null && (activePrice <= 0 || activePrice > intent.maxPrice * 1.05)) return false;
+        if (intent.minPrice !== null && (activePrice <= 0 || activePrice < intent.minPrice * 0.95)) return false;
+        return true;
+      });
+      const textQuery = intent.tokens.join(' ').trim();
+      if (!textQuery) return priceFiltered;
+      const fieldSpecs = [
+        { get: p => `${p.code || ''} ${p.address || ''} ${p.mpTitle || ''}`, weight: 3.2 },
+        { get: p => `${p.location || ''} ${p.betweenStreets || ''} ${p.propertyType || ''} ${p.operationType || ''} ${p.type || ''}`, weight: 2.5 },
+        { get: p => `${p.surfaces || ''} ${p.features || ''} ${p.services || ''} ${(p.tracking && p.tracking.owner) || ''}`, weight: 1.8 },
+        { get: p => `${p.description || ''} ${p.postText || ''} ${(p.tracking && p.tracking.notes) || ''} ${(p.tracking && p.tracking.observations) || ''} ${p.price || ''}`, weight: 1.0 }
+      ];
+      return window.HadronContextSearch.search(priceFiltered, textQuery, fieldSpecs);
+    }
+
     const scored = [];
 
     for (let idx = 0; idx < list.length; idx++) {

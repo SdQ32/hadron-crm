@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use tauri::Manager;
 
 pub use crate::constants::{
+    config_file_name, default_workspace_folder_name, workspace_pointer_file_name,
     APP_VERSION, BACKUP_FORMAT_VERSION, DEFAULT_BASE_URL, DEFAULT_CRM_KEYS,
     MAX_AUTO_SNAPSHOTS_KEPT, SCHEMA_VERSION, WORKSPACE_SUBDIRS,
 };
@@ -61,7 +62,7 @@ impl WorkspaceStorage {
     }
 
     pub fn config_file(app: &tauri::AppHandle) -> PathBuf {
-        Self::config_dir(app).join("hadron_config.json")
+        Self::config_dir(app).join(config_file_name())
     }
 
     pub fn load_config(app: &tauri::AppHandle) -> HadronConfig {
@@ -78,11 +79,11 @@ impl WorkspaceStorage {
         let dir = Self::config_dir(app);
         fs::create_dir_all(&dir).map_err(|e| format!("No se pudo crear carpeta de config: {e}"))?;
         let raw = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-        fs::write(dir.join("hadron_config.json"), raw)
+        fs::write(dir.join(config_file_name()), raw)
             .map_err(|e| format!("No se pudo guardar configuración: {e}"))?;
         if let Some(ws) = cfg.workspace_dir.as_deref() {
             if !ws.trim().is_empty() {
-                let _ = fs::write(dir.join("workspace_path.txt"), ws.trim().as_bytes());
+                let _ = fs::write(dir.join(workspace_pointer_file_name()), ws.trim().as_bytes());
             }
         }
         Ok(())
@@ -104,7 +105,7 @@ impl WorkspaceStorage {
                 .path()
                 .app_data_dir()
                 .unwrap_or_else(|_| PathBuf::from("."));
-            return base.join("GestionInmobiliaria_Datos");
+            return base.join(default_workspace_folder_name());
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
@@ -113,7 +114,7 @@ impl WorkspaceStorage {
                 .or_else(|| app.path().app_data_dir().ok())
                 .or_else(dirs::data_local_dir)
                 .unwrap_or_else(|| PathBuf::from("."));
-            base.join("GestionInmobiliaria_Datos")
+            base.join(default_workspace_folder_name())
         }
     }
 
@@ -162,6 +163,10 @@ impl WorkspaceStorage {
         st.init_sqlite()?;
         let _ = st.ensure_pre_upgrade_snapshot();
         Ok(st)
+    }
+
+    pub fn notes_dir(&self) -> PathBuf {
+        self.root.join("notas")
     }
 
     fn connect(&self) -> Result<Connection, String> {

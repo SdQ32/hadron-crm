@@ -116,4 +116,27 @@
   } else {
     attachPhoneGuards();
   }
+
+  /**
+   * Cierre seguro al hacer clic en el fondo (backdrop) de una ventana flotante.
+   * Solo cierra el modal si el gesto inició (`pointerdown`) Y terminó (`click`)
+   * directamente sobre el backdrop, evitando cierres accidentales al seleccionar texto
+   * o estirar un cuadro de texto (textarea) y soltar el mouse fuera de la ventana.
+   */
+  window.bindSafeBackdropClose = function bindSafeBackdropClose(backdropEl, onClose) {
+    if (!backdropEl || typeof onClose !== 'function') return;
+    let startedOnBackdrop = false;
+    backdropEl.addEventListener('pointerdown', (e) => {
+      startedOnBackdrop = (e.target === backdropEl);
+    });
+    backdropEl.addEventListener('click', (e) => {
+      if (startedOnBackdrop && e.target === backdropEl) {
+        startedOnBackdrop = false;
+        onClose();
+      } else {
+        startedOnBackdrop = false;
+      }
+    });
+  };
+
 })();
