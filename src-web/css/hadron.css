@@ -267,14 +267,15 @@
   line-height: 16px;
 }
 @keyframes hadronChronoFlashAnim {
-  0%   { background-color: rgba(10, 132, 255, 0.28); box-shadow: 0 0 0 1px rgba(10, 132, 255, 0.7); }
-  70%  { background-color: rgba(10, 132, 255, 0.14); box-shadow: 0 0 0 1px rgba(10, 132, 255, 0.35); }
+  0%   { background-color: rgba(10, 132, 255, 0.28); box-shadow: inset 0 0 0 1px rgba(10, 132, 255, 0.8); }
+  70%  { background-color: rgba(10, 132, 255, 0.14); box-shadow: inset 0 0 0 1px rgba(10, 132, 255, 0.4); }
   100% { background-color: transparent; box-shadow: none; }
 }
 .hadron-chrono-flash {
+  box-sizing: border-box;
   border-radius: 10px;
   padding: 6px;
-  margin: -6px;
+  margin: 0;
   animation: hadronChronoFlashAnim 2.2s ease-out forwards;
 }
 

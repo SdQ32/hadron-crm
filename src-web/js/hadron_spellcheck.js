@@ -236,6 +236,70 @@
     hello hi thanks thank you please regards best morning afternoon evening confirm confirmed pending completed active draft report document file backup
     export import folder category categories text spellcheck dictionary error errors fix version stable nightly release installer download window system user
     click select focus keyboard arrow enter escape open close tab tabs panel slide sidebar layout grid table chart graph list item items filter sort
+
+    dorm dorms apto apta aptos aptas depto deptos dto dtos dpto dptos amb ambs mts sup cub semicub descub coch hab habs
+    pb pa uf ph av avda bv bvard blvd esq nro num usd ars exp api tgi assa epe bcra uva cuit cuil dni cbu cvu iva iibb afip arca
+    cocir cucicba ficha ref cod tel cel wsp wpp hs hrs min seg aprox incl excl cta ctas finan antig refac recic estren inmed
+    disp cons prop cli inq com hon gtos esc bol res pos sum gym bbq ac aa calef rad dvh pvc led wifi cctv porcel ceram
+    plac vest lav balc terr pat jard pil quinch parr int ext
+
+    rosario funes roldan fisherton pichincha echesortu alberdi arroyito baigorria granadero casilda carcarana lorenzo nicolas
+    perez soldini alvear esther ibalucea ricardone timbues cordoba mendoza buenos aires santa fe parana rafaela venado tuerto
+    palermo belgrano recoleta caballito orono pellegrini corrientes mitre sarmiento riobamba cerrito ituzaingo dorrego moreno
+    balcarce catamarca salta jujuy tucuman urquiza rioja san juan luis lourdes abasto sexta martin tablada saladillo suizo
+    arroyo seco pueblo puerto general argentina uruguay chile brasil paraguay espana italia
+    maria jose carlos diego lucas matias santiago federico sebastian alejandro fernando gabriel daniel pablo rodrigo gonzalo
+    ignacio facundo agustin tomas franco bruno nicolas javier sergio gustavo marcelo eduardo ricardo roberto jorge luis alberto
+    miguel angel pedro raul hector oscar ruben hugo victor claudio cristian ezequiel maximiliano leandro damian esteban adrian
+    laura paula carolina andrea florencia camila sofia valentina lucia martina victoria julieta agustina micaela romina veronica
+    natalia silvina patricia claudia marcela monica graciela susana alicia ana elena rosa silvia mariana valeria cecilia daniela
+    gisela soledad belen rocio milagros lorena vanesa cintia sabrina karina liliana beatriz norma marta mirta olga teresa
+
+    soy eres sos es somos son era eras eramos eran fui fuiste fue fuimos fueron sere seras sera seremos seran seria serias seriamos serian sea seas seamos sean fuera fueras fueramos fueran fuese fueses sido siendo
+    estoy estas esta estamos estan estaba estabas estabamos estaban estuve estuviste estuvo estuvimos estuvieron estare estaras estara estaremos estaran estaria estarias estariamos estarian este estes estemos esten estuviera estuvieras estuviese estado estando
+    tengo tienes tenes tiene tenemos tienen tenia tenias teniamos tenian tuve tuviste tuvo tuvimos tuvieron tendre tendras tendra tendremos tendran tendria tendrias tendriamos tendrian tenga tengas tengamos tengan tuviera tuvieras tuviese tenido teniendo
+    hago haces hace hacemos hacen hacia hacias haciamos hacian hice hiciste hizo hicimos hicieron hare haras hara haremos haran haria harias hariamos harian haga hagas hagamos hagan hiciera hicieras hiciese hecho haciendo
+    puedo puedes podes puede podemos pueden podia podias podiamos podian pude pudiste pudo pudimos pudieron podre podras podra podremos podran podria podrias podriamos podrian pueda puedas podamos puedan pudiera pudieras pudiese podido pudiendo
+    quiero quieres queres quiere queremos quieren queria querias queriamos querian quise quisiste quiso quisimos quisieron querre querras querra querremos querran querria querrias querriamos querrian quiera quieras queramos quieran quisiera quisieras quisiese querido queriendo
+    voy vas va vamos van iba ibas ibamos iban ire iras ira iremos iran iria irias iriamos irian vaya vayas vayamos vayan ido yendo
+    veo ves ve vemos ven veia veias veiamos veian vi viste vio vimos vieron vere veras vera veremos veran veria verias veriamos verian vea veas veamos vean viera vieras viese visto viendo
+    doy das da damos dan daba dabas dabamos daban di diste dio dimos dieron dare daras dara daremos daran daria darias dariamos darian de des demos den diera dieras diese dado dando
+    vengo vienes venis viene venimos vienen venia venias veniamos venian vine viniste vino vinimos vinieron vendre vendras vendra vendremos vendran vendria vendrias vendriamos vendrian venga vengas vengamos vengan viniera vinieras viniese venido viniendo
+    digo dices decis dice decimos dicen decia decias deciamos decian dije dijiste dijo dijimos dijeron dire diras dira diremos diran diria dirias diriamos dirian diga digas digamos digan dijera dijeras dijese dicho diciendo
+    pongo pones pone ponemos ponen ponia ponias poniamos ponian puse pusiste puso pusimos pusieron pondre pondras pondra pondremos pondran pondria pondrias pondriamos pondrian ponga pongas pongamos pongan pusiera pusieras pusiese puesto poniendo
+    salgo sales salis sale salimos salen salia salias saliamos salian sali saliste salio salimos salieron saldre saldras saldra saldremos saldran saldria saldrias saldriamos saldrian salga salgas salgamos salgan saliera salieras saliese salido saliendo
+    se sabes sabe sabemos saben sabia sabias sabiamos sabian supe supiste supo supimos supieron sabre sabras sabra sabremos sabran sabria sabrias sabriamos sabrian sepa sepas sepamos sepan supiera supieras supiese sabido sabiendo
+    traigo traes trae traemos traen traia traias traiamos traian traje trajiste trajo trajimos trajeron traere traeras traera traeremos traeran traeria traerias traeriamos traerian traiga traigas traigamos traigan trajera trajeras trajese traido trayendo
+    he has ha hay hemos han habia habias habiamos habian hubo habre habras habra habremos habran habria habrias habriamos habrian haya hayas hayamos hayan hubiera hubieras hubieramos hubieran hubiese habido habiendo
+    cuenta cuentan cuento cuentas cuente cuenten encuentra encuentran encuentro encuentras encuentre encuentren muestra muestran muestro muestras muestre muestren
+    vuelve vuelven vuelvo vuelves vuelva vuelvan mueve mueven muevo mueves mueva muevan duerme duermen duermo duermes duerma duerman
+    siente sienten siento sientes sienta sientan pide piden pido pides pida pidan sigue siguen sigo sigues siga sigan sirve sirven sirvo sirves sirva sirvan
+    elige eligen elijo eliges elija elijan mide miden mido mides mida midan cierra cierran cierro cierras cierre cierren
+    empieza empiezan empiezo empiezas empiece empiecen comienza comienzan comienzo comienzas comience comiencen piensa piensan pienso piensas piense piensen
+    entiende entienden entiendo entiendes entienda entiendan pierde pierden pierdo pierdes pierda pierdan defiende defienden atiende atienden extiende extienden
+    recuerda recuerdan recuerdo recuerdas recuerde recuerden renueva renuevan cuesta cuestan prueba prueban aprueba aprueban comprueba comprueban
+    construye construyen incluye incluyen distribuye distribuyen contribuye contribuyen constituye constituyen concluye concluyen excluye excluyen sustituye sustituyen
+    dispone disponen dispongo disponga dispongan propone proponen supone suponen impone imponen expone exponen compone componen repone reponen
+    mantiene mantienen mantengo mantenga contiene contienen obtiene obtienen sostiene sostienen detiene detienen conviene convienen proviene provienen
+    ofrece ofrecen ofrezco ofrezca ofrece pertenece pertenecen permanece permanecen aparece aparecen desaparece desaparecen crece crecen establece establecen
+    reconoce reconocen desconoce desconocen merece merecen produce producen produzco produzca introduce introducen conduce conducen traduce traducen reduce reducen
+    posee poseen consta constan brinda brindan destaca destacan ubica ubican accede acceden ingresa ingresan egresan comunica comunican conecta conectan
+    presenta presentan permite permiten otorga otorgan garantiza garantizan asegura aseguran combina combinan integra integran completa completan
+    mejora mejoran amplia amplian supera superan alcanza alcanzan desarrolla desarrollan equipa equipan amobla amoblan amoblado amoblada amoblados amobladas
+    ilumina iluminan ventila ventilan climatiza climatizan pinta pintan refacciona refaccionan recicla reciclan termina terminan finaliza finalizan
+    estrena estrenan reserva reservan vende venden alquila alquilan escritura escrituran habilita habilitan autoriza autorizan aprueba aprueban
+    certifica certifican instala instalan incorpora incorporan proyecta proyectan divide dividen separa separan une unen integra integran
+    luminoso luminosa luminosos luminosas espacioso espaciosa espaciosos espaciosas funcional funcionales moderno moderna modernos modernas
+    excelente excelentes impecable impecables amplio amplia amplios amplias comodo comoda comodos comodas calido calida calidos calidas
+    reciclado reciclada reciclados recicladas estrenar refaccionar remodelado remodelada remodelados remodeladas equipado equipada equipados equipadas
+    ventilado ventilada ventilados ventiladas iluminado iluminada iluminados iluminadas climatizado climatizada arbolado arbolada parquizado parquizada
+    semipiso semipisos contrafrente
+
+    comedor living toilette porcelanato ceramico granito marmol parquet flotante aberturas aluminio pvc vidrio doble dvh
+    contactar agendar asesorar negociar remodelar subdividir parcelar lotear parquizar climatizar amoblar
+    abl cloacas asfalto pavimento solarium pergola loft penthouse chalet cabana chacra consultorio
+    cruzada cruzado integrado integrada equipado equipada amoblado amoblada cubierto cubierta semicubierto semicubierta descubierto descubierta
+ balcones terrazas patios jardines cocheras bauleras vestidores placares lavaderos quinchos parrilleros
   `;
 
   // Tabla de correcciones frecuentes (solo errores reales de tipeo en ES/EN)
@@ -318,28 +382,120 @@
     if (el) el.textContent = String(getCustomDict().length);
   }
 
+  // Caché ligera de nombres propios provenientes del CRM activo (clientes, propietarios, barrios, localidades)
+  let _crmProperCache = null;
+  let _crmProperTs = 0;
+  function getCrmProperSet() {
+    const now = Date.now();
+    if (_crmProperCache && (now - _crmProperTs) < 5000) return _crmProperCache;
+    const set = new Set();
+    try {
+      const st = window.HadronApp && window.HadronApp.state;
+      const addTokens = (val) => {
+        if (!val) return;
+        String(val).split(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü]+/).forEach(tok => {
+          if (tok && tok.length >= 3) set.add(stripAccents(tok.toLowerCase()));
+        });
+      };
+      if (st) {
+        (st.clients || []).forEach(c => { addTokens(c.name); addTokens(c.location); });
+        (st.properties || []).forEach(p => {
+          addTokens(p.ownerName);
+          addTokens(p.neighborhood);
+          addTokens(p.location);
+          addTokens(p.address);
+        });
+        (st.inquiries || []).forEach(i => { addTokens(i.clientName); addTokens(i.name); addTokens(i.zone); });
+      }
+    } catch (_) {}
+    _crmProperCache = set;
+    _crmProperTs = now;
+    return set;
+  }
+
+  function hasVerbInfinitive(stem) {
+    if (!stem || stem.length < 2) return false;
+    if (BASE_SET.has(stem + 'ar') || BASE_SET.has(stem + 'er') || BASE_SET.has(stem + 'ir')) return true;
+    // Cambios ortográficos del español: qu->c (ubique->ubicar), gu->g (pague->pagar), c->z (realice->realizar), g->j (elija->elegir)
+    if (stem.endsWith('qu') && BASE_SET.has(stem.slice(0, -2) + 'car')) return true;
+    if (stem.endsWith('gu') && BASE_SET.has(stem.slice(0, -2) + 'gar')) return true;
+    if (stem.endsWith('c') && BASE_SET.has(stem.slice(0, -1) + 'zar')) return true;
+    if (stem.endsWith('j') && (BASE_SET.has(stem.slice(0, -1) + 'ger') || BASE_SET.has(stem.slice(0, -1) + 'gir'))) return true;
+    if (stem.endsWith('g') && BASE_SET.has(stem.slice(0, -1) + 'guir')) return true;
+    if (stem.endsWith('z') && (BASE_SET.has(stem.slice(0, -1) + 'cer') || BASE_SET.has(stem.slice(0, -1) + 'cir'))) return true;
+    return false;
+  }
+
   function hasBaseStem(stem) {
-    if (!stem || stem.length < 3) return false;
+    if (!stem || stem.length < 2) return false;
+    if (hasVerbInfinitive(stem)) return true;
+    if (stem.length < 3) return false;
     if (
       BASE_SET.has(stem) ||
       BASE_SET.has(stem + 'o') ||
       BASE_SET.has(stem + 'a') ||
-      BASE_SET.has(stem + 'e') ||
-      BASE_SET.has(stem + 'ar') ||
-      BASE_SET.has(stem + 'er') ||
-      BASE_SET.has(stem + 'ir')
+      BASE_SET.has(stem + 'e')
     ) return true;
     // Adjetivos femeninos en -a antes de -mente (ej. rapidamente -> rapido)
     if (stem.endsWith('a') && BASE_SET.has(stem.slice(0, -1) + 'o')) return true;
     return false;
   }
 
+  function checkNormalizedWord(noAcc) {
+    if (!noAcc || noAcc.length <= 2) return true;
+    if (BASE_SET.has(noAcc)) return true;
+    if (getCrmProperSet().has(noAcc)) return true;
+
+    // Plural terminado en -ces -> -z (ej. veces, lapices, capaces)
+    if (noAcc.length > 4 && noAcc.endsWith('ces')) {
+      if (BASE_SET.has(noAcc.slice(0, -3) + 'z')) return true;
+    }
+
+    // Desinencias verbales regulares completas (-ar, -er, -ir) + tiempos compuestos/subjuntivo/voseo
+    const verbEndings = [
+      'aremos', 'eremos', 'iremos', 'ariamos', 'eriamos', 'iriamos',
+      'abamos', 'iamos', 'aramos', 'ieramos', 'asemos', 'iesemos',
+      'arian', 'erian', 'irian', 'arias', 'erias', 'irias',
+      'aran', 'eran', 'iran', 'aras', 'eras', 'iras',
+      'aria', 'eria', 'iria', 'aron', 'ieron', 'ando', 'iendo', 'yendo',
+      'ados', 'adas', 'idos', 'idas', 'ado', 'ada', 'ido', 'ida',
+      'aban', 'abas', 'aba', 'ian', 'ias', 'ia',
+      'amos', 'emos', 'imos', 'aste', 'iste', 'ais', 'eis',
+      'ara', 'era', 'ira', 'are', 'ere', 'ire', 'ase', 'iese', 'iera', 'ieran', 'ieras',
+      'an', 'en', 'as', 'es', 'is', 'io', 'a', 'e', 'o', 'i'
+    ];
+    for (const end of verbEndings) {
+      if (noAcc.length >= end.length + 2 && noAcc.endsWith(end)) {
+        const stem = noAcc.slice(0, -end.length);
+        if (hasVerbInfinitive(stem)) return true;
+      }
+    }
+
+    // Reglas morfológicas nominales, adjetivales y adverbiales ES/EN
+    const nounAdjSuffixes = [
+      'amientos', 'imientos', 'amiento', 'imiento', 'aciones', 'iciones', 'acion', 'icion',
+      'mente', 'idades', 'idad', 'dades', 'dad', 'ismos', 'ismo', 'istas', 'ista',
+      'isimos', 'isimas', 'isimo', 'isima', 'adores', 'adoras', 'ador', 'adora',
+      'itos', 'itas', 'ito', 'ita', 'ciones', 'siones', 'cion', 'sion',
+      'es', 's', 'os', 'as', 'a', 'o', 'e',
+      'ing', 'ed', 'er', 'ly'
+    ];
+    for (const suf of nounAdjSuffixes) {
+      if (noAcc.length > suf.length + 2 && noAcc.endsWith(suf)) {
+        const stem = noAcc.slice(0, -suf.length);
+        if (hasBaseStem(stem)) return true;
+      }
+    }
+    return false;
+  }
+
   function isKnownWord(word) {
     if (!word || word.length <= 2) return true;
     if (/^\d+$/.test(word)) return true;
-    // Ignorar siglas/códigos en mayúsculas o nombres propios capitalizados (ej. Rosario, Oroño, RAIZ)
-    if (/^[A-ZÁÉÍÓÚÑ]{2,}$/.test(word)) return true;
-    if (/^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+$/.test(word)) return true;
+    // Ignorar siglas/acronimos en mayusculas o mixtos con numeros (ej. PH, USD, API, TGI, 24HS, M2, DVH)
+    if (/^[A-ZÁÉÍÓÚÑÜ0-9]{2,}$/.test(word)) return true;
+    // Ignorar nombres propios capitalizados (ej. Rosario, Funes, Oroño, Pellegrini, Juan, González)
+    if (/^[A-ZÁÉÍÓÚÑÜ][a-záéíóúñü]+$/.test(word)) return true;
 
     const low = word.toLowerCase();
     if (COMMON_TYPOS[low]) return false;
@@ -348,30 +504,14 @@
     if (custom.includes(low)) return true;
 
     const noAcc = stripAccents(low);
-    if (BASE_SET.has(low) || BASE_SET.has(noAcc)) return true;
+    if (BASE_SET.has(low) || checkNormalizedWord(noAcc)) return true;
 
-    // Plural terminado en -ces -> -z (ej. veces, lapices, capaces)
-    if (noAcc.length > 4 && noAcc.endsWith('ces')) {
-      if (BASE_SET.has(noAcc.slice(0, -3) + 'z')) return true;
-    }
-
-    // Reglas morfológicas ES/EN (plurales, género, conjugaciones verbales regulares, adverbios y derivados)
-    const suffixes = [
-      'amientos', 'imientos', 'amiento', 'imiento', 'aciones', 'iciones', 'acion', 'icion',
-      'mente', 'idades', 'idad', 'dades', 'dad', 'ismos', 'ismo', 'istas', 'ista',
-      'isimos', 'isimas', 'isimo', 'isima', 'adores', 'adoras', 'ador', 'adora',
-      'iamos', 'abamos', 'arian', 'erian', 'irian', 'arias', 'erias', 'irias',
-      'aran', 'eran', 'iran', 'aria', 'eria', 'iria', 'aron', 'ieron', 'ando', 'iendo',
-      'ados', 'adas', 'idos', 'idas', 'ado', 'ada', 'ido', 'ida',
-      'aban', 'abas', 'aba', 'ian', 'ias', 'ia', 'amos', 'emos', 'imos',
-      'itos', 'itas', 'ito', 'ita', 'ciones', 'siones', 'cion', 'sion',
-      'es', 's', 'an', 'en', 'as', 'os', 'a', 'o', 'e',
-      'ing', 'ed', 'er', 'ly'
-    ];
-    for (const suf of suffixes) {
-      if (noAcc.length > suf.length + 2 && noAcc.endsWith(suf)) {
-        const stem = noAcc.slice(0, -suf.length);
-        if (hasBaseStem(stem)) return true;
+    // Pronombres enclíticos unidos al verbo (ej. ubicarse, encontrándose, contactarnos, mostrarle, alquilarse)
+    const enclitics = ['selo', 'sela', 'selos', 'selas', 'noslo', 'nosla', 'nos', 'los', 'las', 'les', 'se', 'me', 'te', 'le', 'lo', 'la'];
+    for (const enc of enclitics) {
+      if (noAcc.length > enc.length + 3 && noAcc.endsWith(enc)) {
+        const base = noAcc.slice(0, -enc.length);
+        if (checkNormalizedWord(base)) return true;
       }
     }
     return false;
@@ -434,11 +574,14 @@
 
   function findMisspelledInText(text) {
     if (!isEnabled() || !text) return [];
+    const cleanText = String(text)
+      .replace(/\b(?:https?:\/\/|www\.)[^\s<>"'`)]+/gi, ' ')
+      .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, ' ');
     const found = [];
     const seen = new Set();
     const re = /[A-Za-zÁÉÍÓÚáéíóúÑñÜü]{3,}/g;
     let m;
-    while ((m = re.exec(text)) !== null) {
+    while ((m = re.exec(cleanText)) !== null) {
       const w = m[0];
       const low = w.toLowerCase();
       if (!seen.has(low) && !isKnownWord(w)) {

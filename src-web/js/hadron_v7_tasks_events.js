@@ -1218,10 +1218,10 @@
           const items = eventsByDay[d];
           const isPastDate = d < today;
           return `
-            <div data-chrono-day="${esc(d)}" class="space-y-1.5 transition-all ${isPastDate ? 'hadron-past-activity' : ''}">
-              <div class="text-[11px] font-mono-code font-bold ${isPastDate ? 'text-[#8e8e93]' : 'text-[#64d2ff]'} border-b border-white/10 pb-1 flex items-center justify-between">
-                <span>${esc(fmtDateNice(d))}</span>
-                ${isPastDate ? '<span class="text-[9px] font-sans font-normal uppercase tracking-wider text-[#636366]">Pasado</span>' : ''}
+            <div data-chrono-day="${esc(d)}" class="space-y-1.5 min-w-0 max-w-full overflow-hidden transition-all ${isPastDate ? 'hadron-past-activity' : ''}">
+              <div class="text-[11px] font-mono-code font-bold ${isPastDate ? 'text-[#8e8e93]' : 'text-[#64d2ff]'} border-b border-white/10 pb-1 flex items-center justify-between gap-2 min-w-0">
+                <span class="truncate">${esc(fmtDateNice(d))}</span>
+                ${isPastDate ? '<span class="text-[9px] font-sans font-normal uppercase tracking-wider text-[#636366] shrink-0">Pasado</span>' : ''}
               </div>
               ${items.map(ev => {
                 const linkCode = ev.propCode || (ev.props && ev.props[0]) || '';
@@ -1235,12 +1235,12 @@
                 const timeTxt = ev.timeRange || ev.time || '';
                 const isPastItem = !isPastDate && d === today && ev.time && ev.time < nowHHMM;
                 return `
-                  <div ${isEditable ? `data-chrono-edit="${esc(ev.taskId)}"` : ''} ${styleAttr} class="p-2 rounded-lg bg-black/30 border border-white/5 text-xs space-y-0.5 ${isEditable ? 'cursor-pointer hover:border-[#0a84ff]/60' : ''} ${isPastItem ? 'hadron-past-activity' : ''}">
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="font-semibold ${tagCol} ${ev.done ? 'line-through opacity-60' : ''}">${ev.kind === 'event' ? '📅 ' : ''}${esc(ev.title)}</span>
-                      ${timeTxt ? `<span class="text-[10px] font-mono-code text-[#d1d1d6] shrink-0">${esc(timeTxt)}</span>` : ''}
+                  <div ${isEditable ? `data-chrono-edit="${esc(ev.taskId)}"` : ''} ${styleAttr} class="p-2 rounded-lg bg-black/30 border border-white/5 text-xs space-y-0.5 min-w-0 max-w-full overflow-hidden ${isEditable ? 'cursor-pointer hover:border-[#0a84ff]/60' : ''} ${isPastItem ? 'hadron-past-activity' : ''}">
+                    <div class="flex items-start justify-between gap-2 min-w-0">
+                      <span class="font-semibold break-words min-w-0 flex-1 leading-snug ${tagCol} ${ev.done ? 'line-through opacity-60' : ''}">${ev.kind === 'event' ? '📅 ' : ''}${esc(ev.title)}</span>
+                      ${timeTxt ? `<span class="text-[10px] font-mono-code text-[#d1d1d6] shrink-0 whitespace-nowrap">${esc(timeTxt)}</span>` : ''}
                     </div>
-                    ${linkCode ? `<button type="button" data-jump-prop="${esc(linkCode)}" class="text-[10px] text-[#64d2ff] hover:underline">${esc(window.HadronV5.getPropertyLabel(linkCode))} →</button>` : ''}
+                    ${linkCode ? `<button type="button" data-jump-prop="${esc(linkCode)}" class="block max-w-full truncate text-left text-[10px] text-[#64d2ff] hover:underline">${esc(window.HadronV5.getPropertyLabel(linkCode))} →</button>` : ''}
                   </div>`;
               }).join('')}
             </div>`;

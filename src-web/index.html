@@ -612,13 +612,6 @@
     <!-- ===================================================================== -->
     <section id="sectionCalendario" class="hidden space-y-4">
       <div id="workspaceCalendar" class="cu-card overflow-hidden">
-        <aside id="calendarChronoAside" class="p-4 space-y-3 flex flex-col bg-black/20">
-          <div class="border-b border-white/10 pb-2 flex items-center gap-1.5">
-            <h3 id="calendarChronoTitle" class="text-xs font-semibold text-white">Cronología del Mes</h3>
-            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Clic en un día para centrar la cronología. Doble clic en una casilla para crear una tarea o evento ese día.">?</button>
-          </div>
-          <div id="calendarChronoList" class="overflow-y-auto flex-1 space-y-3 pr-1"></div>
-        </aside>
         <div id="calendarMainPane" class="p-4 space-y-3 min-w-0">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
@@ -639,6 +632,13 @@
           </div>
           <div id="calendarGridBody" class="grid grid-cols-7 gap-1.5"></div>
         </div>
+        <aside id="calendarChronoAside" class="p-4 space-y-3 flex flex-col bg-black/20 min-w-0 overflow-hidden">
+          <div class="border-b border-white/10 pb-2 flex items-center gap-1.5">
+            <h3 id="calendarChronoTitle" class="text-xs font-semibold text-white">Cronología del Mes</h3>
+            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Clic en un día para centrar la cronología. Doble clic en una casilla para crear una tarea o evento ese día.">?</button>
+          </div>
+          <div id="calendarChronoList" class="overflow-y-auto overflow-x-hidden flex-1 space-y-3 pr-1 min-w-0"></div>
+        </aside>
       </div>
     </section>
 
@@ -724,27 +724,33 @@
             </select>
           </div>
         </div>
-        <form id="formAddInquiry" class="cu-elevated p-4 grid grid-cols-1 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
-          <input id="inqDate" type="date" class="cu-input px-2.5 py-1.5 text-xs" />
-          <input id="inqName" type="text" list="dlClients" required placeholder="Cliente o nombre nuevo *" class="cu-input px-2.5 py-1.5 text-xs" />
-          <input id="inqPhone" type="text" placeholder="Teléfono" class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
-          <select id="inqChannel" class="cu-input px-2 py-1.5 text-xs">
-            <option value="WhatsApp">WhatsApp</option><option value="Facebook Marketplace">Facebook Marketplace</option><option value="Llamada">Llamada</option><option value="Sitio Web Propio">Sitio Web Propio</option><option value="Cartel">Cartel</option><option value="Instagram">Instagram</option><option value="Referido">Referido</option>
-          </select>
-          <input id="inqPropCode" type="text" list="dlProperties" placeholder="Propiedad (RAIZ-...)" class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
-          <select id="inqBusinessType" class="cu-input px-2 py-1.5 text-xs">
-            <option value="Compra">Negocio: Compra</option><option value="Alquiler">Negocio: Alquiler</option><option value="Alquiler Temporario">Alq. Temporario</option><option value="Tasación / Venta">Tasación / Venta</option><option value="Inversión">Inversión</option>
-          </select>
-          <select id="inqTag" class="cu-input px-2 py-1.5 text-xs">
-            <option value="POT">POT (Potencial)</option><option value="C">C (Comprador)</option><option value="BDD">BDD (Base Datos)</option>
-          </select>
-          <select id="inqLoyalty" class="cu-input px-2 py-1.5 text-xs">
-            <option value="En Proceso">Fidelizado: En Proceso</option><option value="Sí">Fidelizado: Sí</option><option value="Sin Respuesta">Sin Respuesta</option><option value="No">No</option>
-          </select>
-          <select id="inqCurrency" class="cu-input px-2 py-1.5 text-xs"><option value="USD">Presupuesto USD</option><option value="ARS">Presupuesto ARS</option></select>
-          <input id="inqBudget" type="number" min="0" placeholder="Presupuesto máx." class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
-          <input id="inqNotes" type="text" placeholder="Qué busca (ej. terreno +15m frente)..." class="cu-input px-2.5 py-1.5 text-xs sm:col-span-2" />
-          <button type="submit" class="cu-btn-primary px-3 py-1.5 text-xs font-semibold">+ Registrar Consulta</button>
+        <form id="formAddInquiry" class="cu-elevated p-4 grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+          <div class="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2.5 content-start">
+            <input id="inqDate" type="date" class="cu-input px-2.5 py-1.5 text-xs" />
+            <input id="inqName" type="text" list="dlClients" required placeholder="Cliente o nombre nuevo *" class="cu-input px-2.5 py-1.5 text-xs sm:col-span-2" />
+            <input id="inqPhone" type="text" placeholder="Teléfono" class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
+            <select id="inqChannel" class="cu-input px-2 py-1.5 text-xs">
+              <option value="WhatsApp">WhatsApp</option><option value="Facebook Marketplace">Facebook Marketplace</option><option value="Llamada">Llamada</option><option value="Sitio Web Propio">Sitio Web Propio</option><option value="Cartel">Cartel</option><option value="Instagram">Instagram</option><option value="Referido">Referido</option>
+            </select>
+            <input id="inqPropCode" type="text" list="dlProperties" placeholder="Propiedad (RAIZ-...)" class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
+            <select id="inqBusinessType" class="cu-input px-2 py-1.5 text-xs">
+              <option value="Compra">Negocio: Compra</option><option value="Alquiler">Negocio: Alquiler</option><option value="Alquiler Temporario">Alq. Temporario</option><option value="Tasación / Venta">Tasación / Venta</option><option value="Inversión">Inversión</option>
+            </select>
+            <select id="inqTag" class="cu-input px-2 py-1.5 text-xs">
+              <option value="POT">POT (Potencial)</option><option value="C">C (Comprador)</option><option value="BDD">BDD (Base Datos)</option>
+            </select>
+            <select id="inqLoyalty" class="cu-input px-2 py-1.5 text-xs">
+              <option value="En Proceso">Fidelizado: En Proceso</option><option value="Sí">Fidelizado: Sí</option><option value="Sin Respuesta">Sin Respuesta</option><option value="No">No</option>
+            </select>
+            <div class="flex gap-1.5">
+              <select id="inqCurrency" class="cu-input px-1.5 py-1.5 text-xs w-20 shrink-0"><option value="USD">USD</option><option value="ARS">ARS</option></select>
+              <input id="inqBudget" type="number" min="0" placeholder="Presup. máx." class="cu-input px-2 py-1.5 text-xs font-mono-code flex-1 min-w-0" />
+            </div>
+          </div>
+          <div class="lg:col-span-4 flex flex-col gap-2">
+            <textarea id="inqNotes" rows="3" placeholder="Detalle de búsqueda, requisitos, zona, observaciones..." class="cu-input w-full flex-1 min-h-[78px] resize-y px-3 py-2 text-xs leading-relaxed"></textarea>
+            <button type="submit" class="cu-btn-primary w-full px-3 py-2 text-xs font-semibold">+ Registrar Consulta</button>
+          </div>
         </form>
         <div class="overflow-x-auto">
           <table class="w-full text-xs text-left border-collapse">
@@ -1468,25 +1474,30 @@
 
   <!-- MODAL FLOTANTE: VER Y EDITAR CONSULTA -->
   <div id="inquiryDetailModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
-    <form id="formEditInquiry" class="cu-card shadow-2xl max-w-xl w-full p-6 space-y-4 my-auto">
+    <form id="formEditInquiry" class="cu-card shadow-2xl max-w-4xl w-full p-6 space-y-4 my-auto">
       <div class="flex items-center justify-between border-b border-white/10 pb-3">
         <h3 class="text-sm font-semibold text-white">Detalle y Edición de Consulta</h3>
         <button id="btnCloseInqModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div><label class="block text-[11px] text-[#98989d] mb-1">Fecha</label><input id="edInqDate" type="date" class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
-        <div class="sm:col-span-2"><label class="block text-[11px] text-[#98989d] mb-1">Nombre y Apellido</label><input id="edInqName" type="text" required class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
-        <div><label class="block text-[11px] text-[#98989d] mb-1">Teléfono</label><input id="edInqPhone" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
-        <div><label class="block text-[11px] text-[#98989d] mb-1">E-mail</label><input id="edInqEmail" type="email" class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
-        <div><label class="block text-[11px] text-[#98989d] mb-1">Medio</label><select id="edInqChannel" class="cu-input w-full px-2 py-1.5 text-xs"><option value="WhatsApp">WhatsApp</option><option value="Facebook Marketplace">Facebook Marketplace</option><option value="Llamada">Llamada</option><option value="Sitio Web Propio">Sitio Web Propio</option><option value="Cartel">Cartel</option><option value="Instagram">Instagram</option><option value="Referido">Referido</option></select></div>
-        <div><label class="block text-[11px] text-[#98989d] mb-1">Propiedad consultada</label><input id="edInqPropCode" type="text" list="dlProperties" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
-        <div><label class="block text-[11px] text-[#98989d] mb-1">Tipo de búsqueda / negocio</label><select id="edInqBusinessType" class="cu-input w-full px-2 py-1.5 text-xs"><option value="Compra">Compra</option><option value="Alquiler">Alquiler</option><option value="Alquiler Temporario">Alquiler Temporario</option><option value="Tasación / Venta">Tasación / Venta</option><option value="Inversión">Inversión</option></select></div>
-        <div><label class="block text-[11px] text-[#98989d] mb-1">Tag / Fidelizado</label><div class="flex gap-1"><select id="edInqTag" class="cu-input w-1/2 px-1.5 py-1.5 text-xs"><option value="POT">POT</option><option value="C">C</option><option value="BDD">BDD</option></select><select id="edInqLoyalty" class="cu-input w-1/2 px-1.5 py-1.5 text-xs"><option value="En Proceso">En Proceso</option><option value="Sí">Sí</option><option value="Sin Respuesta">Sin Resp.</option><option value="No">No</option></select></div></div>
-        <div><label class="block text-[11px] text-[#98989d] mb-1">Moneda</label><select id="edInqCurrency" class="cu-input w-full px-2 py-1.5 text-xs"><option value="USD">USD</option><option value="ARS">ARS ($)</option></select></div>
-        <div class="sm:col-span-2"><label class="block text-[11px] text-[#98989d] mb-1">Presupuesto máximo</label><input id="edInqBudget" type="number" min="0" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
-        <div class="sm:col-span-3"><label class="block text-[11px] text-[#98989d] mb-1">Cliente vinculado (opcional — un cliente puede tener varias búsquedas)</label><select id="edInqClientId" class="cu-input w-full px-2.5 py-1.5 text-xs"><option value="">Sin vincular a un cliente</option></select></div>
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3 content-start">
+          <div><label class="block text-[11px] text-[#98989d] mb-1">Fecha</label><input id="edInqDate" type="date" class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
+          <div class="sm:col-span-2"><label class="block text-[11px] text-[#98989d] mb-1">Nombre y Apellido</label><input id="edInqName" type="text" required class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
+          <div><label class="block text-[11px] text-[#98989d] mb-1">Teléfono</label><input id="edInqPhone" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
+          <div><label class="block text-[11px] text-[#98989d] mb-1">E-mail</label><input id="edInqEmail" type="email" class="cu-input w-full px-2.5 py-1.5 text-xs" /></div>
+          <div><label class="block text-[11px] text-[#98989d] mb-1">Medio</label><select id="edInqChannel" class="cu-input w-full px-2 py-1.5 text-xs"><option value="WhatsApp">WhatsApp</option><option value="Facebook Marketplace">Facebook Marketplace</option><option value="Llamada">Llamada</option><option value="Sitio Web Propio">Sitio Web Propio</option><option value="Cartel">Cartel</option><option value="Instagram">Instagram</option><option value="Referido">Referido</option></select></div>
+          <div><label class="block text-[11px] text-[#98989d] mb-1">Propiedad consultada</label><input id="edInqPropCode" type="text" list="dlProperties" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
+          <div><label class="block text-[11px] text-[#98989d] mb-1">Tipo de búsqueda / negocio</label><select id="edInqBusinessType" class="cu-input w-full px-2 py-1.5 text-xs"><option value="Compra">Compra</option><option value="Alquiler">Alquiler</option><option value="Alquiler Temporario">Alquiler Temporario</option><option value="Tasación / Venta">Tasación / Venta</option><option value="Inversión">Inversión</option></select></div>
+          <div><label class="block text-[11px] text-[#98989d] mb-1">Tag / Fidelizado</label><div class="flex gap-1"><select id="edInqTag" class="cu-input w-1/2 px-1.5 py-1.5 text-xs"><option value="POT">POT</option><option value="C">C</option><option value="BDD">BDD</option></select><select id="edInqLoyalty" class="cu-input w-1/2 px-1.5 py-1.5 text-xs"><option value="En Proceso">En Proceso</option><option value="Sí">Sí</option><option value="Sin Respuesta">Sin Resp.</option><option value="No">No</option></select></div></div>
+          <div><label class="block text-[11px] text-[#98989d] mb-1">Moneda</label><select id="edInqCurrency" class="cu-input w-full px-2 py-1.5 text-xs"><option value="USD">USD</option><option value="ARS">ARS ($)</option></select></div>
+          <div class="sm:col-span-2"><label class="block text-[11px] text-[#98989d] mb-1">Presupuesto máximo</label><input id="edInqBudget" type="number" min="0" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" /></div>
+          <div class="sm:col-span-3"><label class="block text-[11px] text-[#98989d] mb-1">Cliente vinculado (opcional — un cliente puede tener varias búsquedas)</label><select id="edInqClientId" class="cu-input w-full px-2.5 py-1.5 text-xs"><option value="">Sin vincular a un cliente</option></select></div>
+        </div>
+        <div class="lg:col-span-5 flex flex-col">
+          <label class="block text-[11px] text-[#98989d] mb-1">Notas y requerimientos completos</label>
+          <textarea id="edInqNotes" rows="10" class="cu-input w-full flex-1 min-h-[210px] resize-y px-3 py-2 text-xs leading-relaxed"></textarea>
+        </div>
       </div>
-      <div><label class="block text-[11px] text-[#98989d] mb-1">Notas y requerimientos completos</label><textarea id="edInqNotes" rows="3" class="cu-input w-full px-3 py-1.5 text-xs"></textarea></div>
       <div class="space-y-1.5">
         <div class="text-[11px] font-semibold text-[#30d158] uppercase tracking-wider">Coincidencias con tu cartera (clic para ver o quitar)</div>
         <div id="edInqMatchesBox" class="space-y-1.5 max-h-40 overflow-y-auto"></div>
@@ -2108,7 +2119,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.1</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.2</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>
@@ -2126,6 +2137,7 @@
   <script src="./js/hadron_options_tabs.js"></script>
   <script src="./js/hadron_v120_sig_map.js"></script>
   <script src="./js/hadron_spellcheck.js"></script>
+  <script src="./js/hadron_linkify.js"></script>
   <script src="./js/hadron_command_palette.js"></script>
   <script src="./js/hadron_android_ux.js"></script>
 </body>

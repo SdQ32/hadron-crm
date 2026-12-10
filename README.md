@@ -1,8 +1,8 @@
-# HADRON CRM — Gestor Inmobiliario Local-First Multiplataforma (v1.3.1)
+# HADRON CRM — Gestor Inmobiliario Local-First Multiplataforma (v1.3.2)
 
 **HADRON** es un CRM inmobiliario 100% local (*local-first*), gratuito y de código abierto diseñado para corredores y estudios inmobiliarios. Funciona sin servidores externos obligatorios en **Windows**, **macOS**, **Linux** y **Android**, guardando toda tu cartera en SQLite local (modo WAL) con respaldos portables `.ZIP` verificados con SHA-256.
 
-## Características principales (v1.3.1)
+## Características principales (v1.3.2)
 - **Cartera Local, Mapa SIG y Ficha Completa:** propiedades, factores técnicos (*Apto Crédito*, estado, antigüedad, orientación, barrio/zona), Mapa SIG interactivo integrado en *Datos*, galería de fotos, PDF Compartido A4 (Ley 13.154), PDF de Exposición y exportaciones Excel ejecutivas.
 - **Búsqueda Contextual y Geo-Espacial (`Ctrl+K`):** paleta global de comandos y búsqueda inteligente BM25 + cálculo de distancia Haversine en kilómetros (ej. *"casa a 5 kilómetros de Tiro Suizo"* o *"depto cerca de Pichincha"*).
 - **Notas Markdown Interconectadas:** editor con Live Preview línea por línea, pestañas múltiples estilo navegador, categorías con íconos personalizables, vínculos bidireccionales `[[...]]` con el CRM, creación rápida sin salir de la nota y corrector ortográfico offline ES/EN con diccionario personal.

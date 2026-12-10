@@ -1,5 +1,15 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.2] — 2026-12-10 (Estable — Workspace Diferido, Cronología Derecha, Categorías Drag & Drop, Corrector Verbal y Enlaces Globales)
+
+### Solucionado y Mejorado
+- **Creación diferida de `GestionInmobiliaria_Datos`:** Se protegieron `cmd_notes_list`, `cmd_get_logs` y `cmd_save_state` para no crear carpetas en disco antes de que el usuario elija su ubicación inicial; al seleccionar una carpeta destino en `cmd_pick_folder`, se crea `GestionInmobiliaria_Datos` dentro de ella (o se abre directamente si ya es un workspace existente).
+- **Calendario + Cronología acoplada a la derecha sin desfasajes:** Se ubicó la Cronología acoplada al lado derecho del Calendario (manteniendo el apilado inferior en pantallas angostas), se eliminó el `margin: -6px` de `.hadron-chrono-flash` que desbordaba el resaltado fuera de la barra y se ajustaron las tarjetas con `overflow-x-hidden` y `break-words` para eliminar la barra de scroll horizontal.
+- **Reordenamiento Drag & Drop de Categorías en Notas:** Ahora se pueden arrastrar las categorías para subirlas o bajarlas con persistencia inmediata, manteniendo **Todas las notas** fija en la parte superior.
+- **Corrector ortográfico (Verbos, Acrónimos y Nombres Propios):** Se integró un motor morfológico completo para conjugaciones verbales regulares, irregulares, voseo rioplatense, cambios ortográficos y pronombres enclíticos (`ubicarse`, `contactarnos`, etc.), se incorporaron abreviaciones del rubro inmobiliario (`dorm`, `apto`, `depto`, `m2`, `tgi`, `api`, `dvh`, etc.), nombres propios/localidades (incluyendo detección dinámica desde clientes y propiedades del CRM) y filtrado de URLs/emails.
+- **Detección global de enlaces al navegador del sistema (`hadron_linkify.js`):** Conversión automática de URLs (`https://`, `http://`, `www.`) en hipervínculos clicables y chips de enlace debajo de campos de texto largo, abriendo siempre en el navegador predeterminado del sistema vía `tauri-plugin-opener` (Windows, macOS, Linux y Android).
+- **Consultas y Matching / Edición de Consulta:** Se reubicó el bloque de detalle de búsqueda y notas a la columna derecha (como `<textarea>` amplio y redimensionable) tanto en el alta de consultas como en el modal de detalle y edición.
+
 ## [1.3.1] — 2026-12-09 (Estable — Parche de UX, Corrector, Exportador de Notas y Ctrl+K)
 
 ### Solucionado y Mejorado

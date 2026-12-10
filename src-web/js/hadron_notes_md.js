@@ -784,21 +784,24 @@
         : 'text-[#d1d1d6] hover:bg-white/5';
 
       box.innerHTML = `
-        <button type="button" data-cat-filter="ALL" class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs transition ${itemCls(this.activeCategory === 'ALL')}">
+        <button type="button" data-cat-filter="ALL" class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs transition mb-1 border-b border-white/10 ${itemCls(this.activeCategory === 'ALL')}">
           <span class="truncate">📚 Todas las notas</span>
           <span class="text-[10px] font-mono-code text-[#8e8e93]">${total}</span>
         </button>
-        ${this.categories.map(c => {
+        <div id="notesDraggableCats" class="space-y-0.5">
+        ${this.categories.map((c, idx) => {
           const canDelete = String(c.name || '').toLowerCase() !== 'general';
           return `
-            <div class="group flex items-center gap-1 rounded-lg transition ${itemCls(this.activeCategory === c.name)}">
-              <button type="button" data-cat-filter="${esc(c.name)}" class="flex-1 min-w-0 flex items-center justify-between px-2 py-1.5 text-xs text-left">
+            <div draggable="true" data-cat-drag-idx="${idx}" class="group flex items-center gap-0.5 rounded-lg border border-transparent transition cursor-grab active:cursor-grabbing ${itemCls(this.activeCategory === c.name)}">
+              <span class="pl-1.5 text-[10px] text-[#636366] group-hover:text-[#aeaeb2] select-none shrink-0" title="Arrastrá para reordenar">⋮⋮</span>
+              <button type="button" data-cat-filter="${esc(c.name)}" class="flex-1 min-w-0 flex items-center justify-between px-1.5 py-1.5 text-xs text-left">
                 <span class="truncate">${esc(c.icon || '📁')} ${esc(c.name)}</span>
                 <span class="text-[10px] font-mono-code text-[#8e8e93] ml-1">${countFor(c.name)}</span>
               </button>
               ${canDelete ? `<button type="button" data-del-cat="${esc(c.name)}" class="opacity-0 group-hover:opacity-100 px-1.5 py-1 text-[11px] text-[#98989d] hover:text-[#ff453a] transition" title="Eliminar categoría">×</button>` : ''}
             </div>`;
-        }).join('')}`;
+        }).join('')}
+        </div>`;
 
       box.querySelectorAll('[data-cat-filter]').forEach(b => b.addEventListener('click', () => {
         this.activeCategory = b.dataset.catFilter;
@@ -810,6 +813,51 @@
         e.stopPropagation();
         this.openDeleteCategoryModal(b.dataset.delCat);
       }));
+
+      // Drag-and-drop para reordenar categorías (manteniendo "Todas las notas" fija arriba)
+      let dragFromIdx = null;
+      const dragRows = box.querySelectorAll('[data-cat-drag-idx]');
+      dragRows.forEach((row) => {
+        row.addEventListener('dragstart', (e) => {
+          dragFromIdx = Number(row.dataset.catDragIdx);
+          row.classList.add('opacity-50');
+          if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', String(dragFromIdx));
+          }
+        });
+        row.addEventListener('dragover', (e) => {
+          if (dragFromIdx === null) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+          row.classList.add('border-t-[#0a84ff]', 'bg-[#0a84ff]/15');
+        });
+        row.addEventListener('dragleave', () => {
+          row.classList.remove('border-t-[#0a84ff]', 'bg-[#0a84ff]/15');
+        });
+        row.addEventListener('drop', async (e) => {
+          e.preventDefault();
+          row.classList.remove('border-t-[#0a84ff]', 'bg-[#0a84ff]/15');
+          const toIdx = Number(row.dataset.catDragIdx);
+          if (dragFromIdx === null || Number.isNaN(toIdx) || dragFromIdx === toIdx) return;
+          const [moved] = this.categories.splice(dragFromIdx, 1);
+          if (!moved) return;
+          this.categories.splice(toIdx, 0, moved);
+          dragFromIdx = null;
+          this.renderCategoriesSidebar();
+          try {
+            await fetch('/api/notes/categories', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ categories: this.categories })
+            });
+          } catch (_) {}
+        });
+        row.addEventListener('dragend', () => {
+          dragFromIdx = null;
+          dragRows.forEach((r) => r.classList.remove('opacity-50', 'border-t-[#0a84ff]', 'bg-[#0a84ff]/15'));
+        });
+      });
 
       const sel = document.getElementById('noteCategorySelect');
       if (sel) {
