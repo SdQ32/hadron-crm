@@ -740,7 +740,7 @@ mod tests {
         let mut archive = zip::ZipArchive::new(file).expect("read exported zip");
         let mut names: Vec<String> = Vec::new();
         for i in 0..archive.len() {
-            names.push(archive.by_index(i).unwrap().name().to_string());
+            names.push(archive.by_index(i).unwrap().name().unwrap().to_string());
         }
         assert!(names.iter().any(|n| n == "INDICE_NOTAS.md"));
         assert!(names.iter().any(|n| n == "_categories.json"));
