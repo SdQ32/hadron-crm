@@ -1020,24 +1020,62 @@
           if (tr.endDate) addEv(String(tr.endDate).slice(0, 10), { kind: 'prop', title: `Fin comercialización: ${p.address}`, propCode: p.code });
         });
 
+        // T-09: Asignación determinista de carriles (lanes) para eventos multidia sin cortar altura entre casillas
+        const multiSpanMap = new Map();
+        for (let day = 1; day <= daysInMonth; day++) {
+          const iso = `${this.calYear}-${pad2(this.calMonth + 1)}-${pad2(day)}`;
+          (eventsByDay[iso] || []).forEach(ev => {
+            if (ev.kind === 'event' && ev.spanTotal > 1) {
+              const key = `${ev.taskId}|${ev.spanTotal}|${ev.title}`;
+              if (!multiSpanMap.has(key)) {
+                multiSpanMap.set(key, { key, startDay: day, endDay: day, spanTotal: ev.spanTotal });
+              } else {
+                const entry = multiSpanMap.get(key);
+                if (day < entry.startDay) entry.startDay = day;
+                if (day > entry.endDay) entry.endDay = day;
+              }
+            }
+          });
+        }
+        const sortedSpans = Array.from(multiSpanMap.values()).sort((a, b) =>
+          a.startDay - b.startDay || b.spanTotal - a.spanTotal
+        );
+        const laneOccupancy = []; // laneOccupancy[lane] = Set of occupied day numbers
+        const spanLaneByKey = new Map();
+        sortedSpans.forEach(sp => {
+          let assigned = -1;
+          for (let l = 0; l < laneOccupancy.length; l++) {
+            let free = true;
+            for (let d = sp.startDay; d <= sp.endDay; d++) {
+              if (laneOccupancy[l].has(d)) { free = false; break; }
+            }
+            if (free) { assigned = l; break; }
+          }
+          if (assigned === -1) {
+            assigned = laneOccupancy.length;
+            laneOccupancy.push(new Set());
+          }
+          for (let d = sp.startDay; d <= sp.endDay; d++) laneOccupancy[assigned].add(d);
+          spanLaneByKey.set(sp.key, assigned);
+        });
+
         const cells = [];
-        for (let i = 0; i < startOffset; i++) cells.push('<div class="min-h-[92px] rounded-xl bg-black/20 border border-white/5"></div>');
+        for (let i = 0; i < startOffset; i++) cells.push('<div class="hadron-cal-day-cell rounded-xl bg-black/20 border border-white/5"></div>');
 
         const prioBadge = (p) => p === 'Alta' ? 'bg-[#ff453a]/25 text-[#ff6961]' : (p === 'Media' ? 'bg-[#ff9f0a]/25 text-[#ff9f0a]' : 'bg-[#30d158]/20 text-[#30d158]');
 
         for (let day = 1; day <= daysInMonth; day++) {
           const iso = `${this.calYear}-${pad2(this.calMonth + 1)}-${pad2(day)}`;
           const evs = eventsByDay[iso] || [];
-          // Put multi-day events first so continuous horizontal bars align across days
-          const calItems = evs
-            .filter(e => e.kind === 'event' || e.kind === 'task')
-            .sort((a, b) => (b.spanTotal || 0) - (a.spanTotal || 0));
+          const multiEvents = evs.filter(e => e.kind === 'event' && e.spanTotal > 1);
+          const singleItems = evs.filter(e => (e.kind === 'event' && (e.spanTotal || 1) <= 1) || e.kind === 'task');
           const inqsDay = evs.filter(e => e.kind === 'inquiry').length;
           const agDay = evs.filter(e => e.kind === 'agenda').length;
           const isToday = iso === today;
           const isSel = iso === this.selectedDayIso;
 
           const renderPill = (item) => {
+            if (!item) return '<div class="hadron-cal-lane-slot"></div>';
             if (item.kind === 'event') {
               const c = item.color;
               const isMulti = item.spanTotal > 1;
@@ -1046,24 +1084,42 @@
               if (isMulti) {
                 if (item.spanIndex === 0) {
                   shapeCls = 'rounded-l rounded-r-none -mr-1.5 pl-1.5 pr-1 border-r-0';
-                  label = `${item.title} (1/${item.spanTotal})`;
+                  label = `${item.title}`;
                 } else if (item.spanIndex === item.spanTotal - 1) {
                   shapeCls = 'rounded-r rounded-l-none -ml-1.5 pl-1 pr-1.5 border-l-0';
-                  label = `↳ ${item.title} (${item.spanTotal}/${item.spanTotal})`;
+                  label = `↳ ${item.title}`;
                 } else {
                   shapeCls = 'rounded-none -mx-1.5 px-1 border-x-0';
-                  label = `↔ ${item.title} (${item.spanIndex + 1}/${item.spanTotal})`;
+                  label = `↔ ${item.title}`;
                 }
               }
-              return `<div data-cal-edit="${esc(item.taskId)}" class="text-[9.5px] py-0.5 truncate font-medium ${shapeCls} ${item.passed ? 'opacity-55' : ''}" style="background:${c.pillBg};color:${c.pillTxt};border:1px solid ${c.pillBorder}">${esc(label)}</div>`;
+              return `<div data-cal-edit="${esc(item.taskId)}" class="hadron-cal-lane-slot text-[9.5px] py-0.5 truncate font-medium ${shapeCls} ${item.passed ? 'opacity-55' : ''}" style="background:${c.pillBg};color:${c.pillTxt};border:1px solid ${c.pillBorder}">${esc(label)}</div>`;
             }
-            // Task pill
             if (item.color) {
               const c = item.color;
-              return `<div data-cal-edit="${esc(item.taskId)}" class="text-[9.5px] px-1 py-0.5 rounded truncate ${item.done ? 'line-through opacity-50' : ''}" style="background:${c.pillBg};color:${c.pillTxt};border-left:2px solid ${c.hex}">${esc(item.title)}</div>`;
+              return `<div data-cal-edit="${esc(item.taskId)}" class="hadron-cal-lane-slot text-[9.5px] px-1 py-0.5 rounded truncate ${item.done ? 'line-through opacity-50' : ''}" style="background:${c.pillBg};color:${c.pillTxt};border-left:2px solid ${c.hex}">${esc(item.title)}</div>`;
             }
-            return `<div data-cal-edit="${esc(item.taskId)}" class="text-[9.5px] px-1 py-0.5 rounded truncate ${prioBadge(item.priority)} ${item.done ? 'line-through opacity-50' : ''}">${esc(item.title)}</div>`;
+            return `<div data-cal-edit="${esc(item.taskId)}" class="hadron-cal-lane-slot text-[9.5px] px-1 py-0.5 rounded truncate ${prioBadge(item.priority)} ${item.done ? 'line-through opacity-50' : ''}">${esc(item.title)}</div>`;
           };
+
+          // Construir carriles alineados: primero los multidia en su carril fijo, luego los eventos/tareas del día en huecos o debajo
+          const slots = [];
+          let maxMultiLane = -1;
+          multiEvents.forEach(ev => {
+            const key = `${ev.taskId}|${ev.spanTotal}|${ev.title}`;
+            const ln = spanLaneByKey.get(key) ?? 0;
+            slots[ln] = ev;
+            if (ln > maxMultiLane) maxMultiLane = ln;
+          });
+          // Ubicar tareas/eventos de un solo día debajo de los multidia existentes (o en espacios libres inferiores)
+          let nextSinglePos = maxMultiLane + 1;
+          singleItems.forEach(it => {
+            slots[nextSinglePos++] = it;
+          });
+          const MAX_VISIBLE_SLOTS = 4;
+          const visibleSlots = slots.slice(0, MAX_VISIBLE_SLOTS);
+          const hiddenCount = slots.slice(MAX_VISIBLE_SLOTS).filter(Boolean).length;
+          const calItems = [...multiEvents, ...singleItems];
 
           const dotsHtml = [
             ...calItems.slice(0, 4).map(it => {
@@ -1079,8 +1135,8 @@
           cells.push({
             count: evs.length,
             html: `
-            <div data-cal-day="${iso}" role="button" tabindex="0" class="hadron-cal-day-cell ${pastCls} text-left p-1.5 rounded-xl border transition-all flex flex-col justify-between cursor-pointer ${isSel ? 'bg-[#0a84ff]/20 border-[#0a84ff]' : (isToday ? 'bg-[#2c2c2e] border-[#0a84ff]/60' : (isPastDay ? 'bg-[#141416] border-white/5 hover:bg-[#1e1e21]' : 'bg-[#1c1c1e] border-white/10 hover:bg-[#242426]'))}">
-              <div class="flex items-center justify-between w-full gap-0.5">
+            <div data-cal-day="${iso}" role="button" tabindex="0" title="Clic para centrar cronología · Doble clic para nueva tarea/evento" class="hadron-cal-day-cell ${pastCls} text-left p-1.5 border transition-all flex flex-col justify-start cursor-pointer ${isSel ? 'bg-[#0a84ff]/20 border-[#0a84ff]' : (isToday ? 'bg-[#2c2c2e] border-[#0a84ff]/60' : (isPastDay ? 'bg-[#141416] border-white/5 hover:bg-[#1e1e21]' : 'bg-[#1c1c1e] border-white/10 hover:bg-[#242426]'))}">
+              <div class="flex items-center justify-between w-full gap-0.5 shrink-0">
                 <span class="text-[11px] font-mono-code font-bold ${isToday ? 'text-[#64d2ff]' : (isPastDay ? 'text-[#636366]' : 'text-[#d1d1d6]')}">${day}</span>
                 <div class="flex gap-0.5 shrink-0">
                   ${inqsDay ? `<span class="text-[8.5px] px-1 rounded bg-[#30d158]/20 text-[#30d158]" title="Consultas">${inqsDay}C</span>` : ''}
@@ -1088,40 +1144,73 @@
                 </div>
               </div>
               <div class="hadron-cal-desktop-tasks space-y-0.5 w-full mt-1">
-                ${calItems.slice(0, 3).map(renderPill).join('')}
-                ${calItems.length > 3 ? `<div class="text-[9px] text-[#98989d]">+${calItems.length - 3} más</div>` : ''}
+                ${visibleSlots.map(s => renderPill(s)).join('')}
+                ${hiddenCount > 0 ? `<div class="text-[9px] text-[#98989d] pt-0.5">+${hiddenCount} más</div>` : ''}
               </div>
-              <div class="hadron-cal-mobile-dots">${dotsHtml}</div>
+              <div class="hadron-cal-mobile-dots mt-auto">${dotsHtml}</div>
             </div>`
           });
         }
 
-        const normCells = cells.map(c => (typeof c === 'string' ? { html: c.replace('min-h-[92px]', 'hadron-cal-day-cell'), count: 0 } : c));
+        const normCells = cells.map(c => (typeof c === 'string' ? { html: c, count: 0 } : c));
         while (normCells.length % 7 !== 0) {
-          normCells.push({ html: '<div class="hadron-cal-day-cell rounded-xl bg-black/15 border border-white/5"></div>', count: 0 });
+          normCells.push({ html: '<div class="hadron-cal-day-cell bg-black/15 border border-white/5"></div>', count: 0 });
         }
         grid.classList.remove('hadron-cal-weeks-container');
         grid.classList.add('hadron-cal-grid-flat');
         grid.innerHTML = normCells.map(c => c.html).join('');
-        grid.querySelectorAll('[data-cal-day]').forEach(cell => cell.addEventListener('click', (e) => {
-          const editEl = e.target.closest('[data-cal-edit]');
-          if (editEl) {
-            e.stopPropagation();
-            self.openTaskEditor(editEl.dataset.calEdit);
-            return;
-          }
-          this.selectedDayIso = (this.selectedDayIso === cell.dataset.calDay) ? null : cell.dataset.calDay;
-          this.renderCalendar();
-        }));
 
-        // Chronological right column
+        // T-07: Clic simple centra y resalta el día en la cronología SIN ocultar los demás días
+        grid.querySelectorAll('[data-cal-day]').forEach(cell => {
+          cell.addEventListener('click', (e) => {
+            const editEl = e.target.closest('[data-cal-edit]');
+            if (editEl) {
+              e.stopPropagation();
+              self.openTaskEditor(editEl.dataset.calEdit);
+              return;
+            }
+            const dayIso = cell.dataset.calDay;
+            this.selectedDayIso = dayIso;
+            grid.querySelectorAll('[data-cal-day]').forEach(c => {
+              const active = c.dataset.calDay === dayIso;
+              c.classList.toggle('bg-[#0a84ff]/20', active);
+              c.classList.toggle('border-[#0a84ff]', active);
+            });
+            const targetBlock = chronoEl.querySelector(`[data-chrono-day="${dayIso}"]`);
+            if (targetBlock) {
+              targetBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              targetBlock.classList.remove('hadron-chrono-flash');
+              void targetBlock.offsetWidth;
+              targetBlock.classList.add('hadron-chrono-flash');
+            } else {
+              self.app?.toast?.(`Sin eventos registrados el ${fmtDateNice(dayIso)} (doble clic para crear)`, 'info');
+            }
+          });
+
+          // T-08: Doble clic en casilla del calendario abre el modal de nueva tarea/evento en ese día
+          cell.addEventListener('dblclick', (e) => {
+            if (e.target.closest('[data-cal-edit]')) return;
+            e.preventDefault();
+            const dayIso = cell.dataset.calDay;
+            document.getElementById('btnOpenNewTaskModal')?.click();
+            setTimeout(() => {
+              const dl = document.getElementById('mtDeadline');
+              const endAt = document.getElementById('mtEndAt');
+              if (dl) dl.value = `${dayIso}T09:00`;
+              if (endAt) endAt.value = `${dayIso}T10:00`;
+              document.getElementById('mtTitle')?.focus();
+            }, 60);
+          });
+        });
+
+        // Cronología mensual completa (nunca oculta otros días al seleccionar un día)
         const monthPrefix = `${this.calYear}-${pad2(this.calMonth + 1)}`;
         const sortedDays = Object.keys(eventsByDay)
-          .filter(d => this.selectedDayIso ? d === this.selectedDayIso : d.startsWith(monthPrefix))
+          .filter(d => d.startsWith(monthPrefix))
           .sort();
 
         const hdrEl = document.getElementById('calendarChronoTitle');
-        if (hdrEl) hdrEl.textContent = this.selectedDayIso ? `Cronología del ${fmtDateNice(this.selectedDayIso)}` : `Cronología de ${monthNames[this.calMonth]}`;
+        if (hdrEl) hdrEl.textContent = `Cronología de ${monthNames[this.calMonth]}`;
 
         const nowChrono = new Date();
         const nowHHMM = `${pad2(nowChrono.getHours())}:${pad2(nowChrono.getMinutes())}`;
@@ -1129,7 +1218,7 @@
           const items = eventsByDay[d];
           const isPastDate = d < today;
           return `
-            <div class="space-y-1.5 ${isPastDate ? 'hadron-past-activity' : ''}">
+            <div data-chrono-day="${esc(d)}" class="space-y-1.5 transition-all ${isPastDate ? 'hadron-past-activity' : ''}">
               <div class="text-[11px] font-mono-code font-bold ${isPastDate ? 'text-[#8e8e93]' : 'text-[#64d2ff]'} border-b border-white/10 pb-1 flex items-center justify-between">
                 <span>${esc(fmtDateNice(d))}</span>
                 ${isPastDate ? '<span class="text-[9px] font-sans font-normal uppercase tracking-wider text-[#636366]">Pasado</span>' : ''}
@@ -1155,7 +1244,7 @@
                   </div>`;
               }).join('')}
             </div>`;
-        }).join('') : '<p class="text-xs text-[#98989d] text-center py-8">Sin eventos registrados para este período.</p>';
+        }).join('') : '<p class="text-xs text-[#98989d] text-center py-8">Sin eventos registrados para este mes.</p>';
 
         chronoEl.querySelectorAll('[data-jump-prop]').forEach(b => b.addEventListener('click', (e) => {
           e.stopPropagation();

@@ -611,8 +611,8 @@
     <!-- MAIN TAB: CALENDARIO (VISTA MENSUAL Y CRONOLOGÍA)                     -->
     <!-- ===================================================================== -->
     <section id="sectionCalendario" class="hidden space-y-4">
-      <div id="workspaceCalendar" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div class="lg:col-span-8 cu-card p-4 space-y-3">
+      <div id="workspaceCalendar" class="grid grid-cols-1 lg:grid-cols-10 gap-4 items-start">
+        <div class="lg:col-span-7 cu-card p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <button id="btnCalPrev" type="button" class="cu-btn-secondary px-2.5 py-1 text-xs">‹</button>
@@ -632,10 +632,10 @@
           </div>
           <div id="calendarGridBody" class="grid grid-cols-7 gap-1.5"></div>
         </div>
-        <aside class="lg:col-span-4 cu-card p-4 space-y-3 max-h-[660px] flex flex-col">
+        <aside class="lg:col-span-3 cu-card p-4 space-y-3 max-h-[820px] flex flex-col">
           <div class="border-b border-white/10 pb-2 flex items-center gap-1.5">
             <h3 id="calendarChronoTitle" class="text-xs font-semibold text-white">Cronología del Mes</h3>
-            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Hacé clic en un día del calendario para filtrar o ver el mes completo.">?</button>
+            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Clic en un día para centrar la cronología. Doble clic en una casilla para crear una tarea o evento ese día.">?</button>
           </div>
           <div id="calendarChronoList" class="overflow-y-auto flex-1 space-y-3 pr-1"></div>
         </aside>
@@ -787,9 +787,10 @@
             <option value="Seguimientos">Seguimientos</option>
             <option value="Comercialización">Comercialización</option>
           </select>
-          <select id="wkActionType" class="cu-input px-2.5 py-1.5 text-xs sm:col-span-2"></select>
-          <input id="wkActionTag" type="text" list="dlClients" placeholder="Etiqueta / Cliente / Origen" class="cu-input px-2.5 py-1.5 text-xs" />
-          <input id="wkActionNotes" type="text" placeholder="Detalle opcional..." class="cu-input px-2.5 py-1.5 text-xs" />
+          <select id="wkActionType" class="cu-input px-2.5 py-1.5 text-xs"></select>
+          <input id="wkActionTag" type="text" list="dlAgendaEntities" placeholder="Vincular cliente, propiedad, consulta o nota..." class="cu-input px-2.5 py-1.5 text-xs sm:col-span-2" />
+          <datalist id="dlAgendaEntities"></datalist>
+          <input id="wkActionNotes" type="text" placeholder="Detalle breve de la acción..." class="cu-input px-2.5 py-1.5 text-xs" />
           <button type="submit" class="cu-btn-primary px-3 py-1.5 text-xs font-semibold">+ Registrar Acción</button>
         </form>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -2026,6 +2027,49 @@
     </div>
   </div>
 
+  <!-- MODAL: EDITAR ACCIÓN DE AGENDA SEMANAL -->
+  <div id="editWeekActionModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-[60] hidden items-center justify-center p-4">
+    <form id="formEditWeekAction" class="cu-card shadow-2xl max-w-md w-full p-5 space-y-3.5 border border-white/15">
+      <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+        <h3 class="text-sm font-semibold text-white">Editar acción de Agenda Semanal</h3>
+        <button id="btnCloseEditWeekAction" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-[11px] text-[#98989d] mb-1">Columna</label>
+          <select id="edWkCategory" class="cu-input w-full px-2.5 py-1.5 text-xs font-semibold">
+            <option value="Contactación">Contactación</option>
+            <option value="Seguimientos">Seguimientos</option>
+            <option value="Comercialización">Comercialización</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] text-[#98989d] mb-1">Fecha</label>
+          <input id="edWkDate" type="date" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-[11px] text-[#98989d] mb-1">Acción</label>
+        <select id="edWkActionType" class="cu-input w-full px-2.5 py-1.5 text-xs"></select>
+      </div>
+      <div>
+        <label class="block text-[11px] text-[#98989d] mb-1">Vínculo (Cliente / Propiedad / Consulta / Nota)</label>
+        <input id="edWkTag" type="text" list="dlAgendaEntities" placeholder="Vincular entidad..." class="cu-input w-full px-2.5 py-1.5 text-xs" />
+      </div>
+      <div>
+        <label class="block text-[11px] text-[#98989d] mb-1">Detalle breve</label>
+        <textarea id="edWkNotes" rows="2" placeholder="Detalle de la acción..." class="cu-input w-full px-2.5 py-1.5 text-xs"></textarea>
+      </div>
+      <div class="flex items-center justify-between pt-2 border-t border-white/10">
+        <button id="btnDeleteEditWeekAction" type="button" class="px-3 py-1.5 rounded-lg bg-[#ff453a]/15 hover:bg-[#ff453a]/25 text-[#ff6961] text-xs font-semibold">Eliminar</button>
+        <div class="flex gap-2">
+          <button id="btnCancelEditWeekAction" type="button" class="cu-btn-secondary px-3.5 py-1.5 text-xs">Cancelar</button>
+          <button type="submit" class="cu-btn-primary px-4 py-1.5 text-xs font-semibold">Guardar</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
   <div id="printReportSheet"></div>
   <script src="./js/hadron_constants.js"></script>
   <script src="./js/hadron_context_search.js"></script>
@@ -2040,7 +2084,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.0-nightly.11</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.0-nightly.12</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>

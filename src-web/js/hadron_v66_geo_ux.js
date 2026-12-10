@@ -443,10 +443,13 @@
           this.agendaSelectedWeek = curW.weekStart;
         }
         const activeW = weeks.find(w => w.weekStart === this.agendaSelectedWeek) || weeks[0];
-        if (hiddenDate) hiddenDate.value = activeW.weekStart;
-        if (lbl) lbl.textContent = activeW.label;
+        if (!this.agendaSelectedDay || this.agendaSelectedDay < activeW.weekStart || this.agendaSelectedDay > activeW.weekEnd) {
+          this.agendaSelectedDay = (today >= activeW.weekStart && today <= activeW.weekEnd) ? today : activeW.weekStart;
+        }
+        if (hiddenDate) hiddenDate.value = this.agendaSelectedDay;
+        if (lbl) lbl.textContent = `${activeW.label} · Día: ${fmtHadronDate(this.agendaSelectedDay)}`;
 
-        // Render compact Cupertino Month Calendar grouped by selectable Week Rows
+        // Render compact Cupertino Month Calendar grouped by selectable Week Rows with inline clickable Day selector
         const wkActivities = self.app.state.weekly_activity || [];
         const inquiries = self.app.state.inquiries || [];
 
@@ -461,15 +464,30 @@
             const actCnt = (wkObj && Array.isArray(wkObj.actions) ? wkObj.actions.length : 0) +
               inquiries.filter(i => { const d = String(i.date || '').slice(0, 10); return d >= w.weekStart && d <= w.weekEnd; }).length;
             return `
-              <button type="button" data-wk-row="${w.weekStart}" class="w-full grid grid-cols-9 gap-1 items-center py-1.5 px-1 rounded-lg text-[11px] font-mono-code transition-all ${isSel ? 'bg-[#0a84ff]/25 border border-[#0a84ff] text-white font-bold shadow-sm' : 'hover:bg-white/10 border border-transparent text-[#d1d1d6]'}">
-                <span class="text-[10px] ${isSel ? 'text-[#64d2ff]' : 'text-[#8e8e93]'}">S${w.num}</span>
-                ${w.days.map(d => `<span class="py-0.5 rounded ${d.iso === today ? 'bg-[#30d158]/30 text-[#30d158] font-bold' : ''} ${d.inMonth ? '' : 'opacity-35'}">${d.dayNum}</span>`).join('')}
-                <span class="text-[10px] px-1 rounded ${actCnt > 0 ? 'bg-[#30d158]/20 text-[#30d158]' : 'text-[#6e6e73]'}">${actCnt}</span>
-              </button>`;
+              <div data-wk-row="${w.weekStart}" class="w-full grid grid-cols-9 gap-1 items-center py-1 px-1 rounded-lg text-[11px] font-mono-code transition-all cursor-pointer ${isSel ? 'bg-[#0a84ff]/20 border border-[#0a84ff]/70 text-white shadow-sm' : 'hover:bg-white/10 border border-transparent text-[#d1d1d6]'}">
+                <span class="text-[10px] text-center font-bold ${isSel ? 'text-[#64d2ff]' : 'text-[#8e8e93]'}">S${w.num}</span>
+                ${w.days.map(d => {
+                  const isDaySel = d.iso === this.agendaSelectedDay;
+                  const isDayToday = d.iso === today;
+                  const cls = isDaySel
+                    ? 'bg-[#0a84ff] text-white font-bold shadow'
+                    : (isDayToday ? 'bg-[#30d158]/30 text-[#30d158] font-bold hover:bg-[#30d158]/45' : 'hover:bg-white/15');
+                  return `<button type="button" data-wk-day="${d.iso}" data-wk-parent="${w.weekStart}" title="Seleccionar día ${fmtHadronDate(d.iso)}" class="py-0.5 rounded text-center transition ${cls} ${d.inMonth ? '' : 'opacity-35'}">${d.dayNum}</button>`;
+                }).join('')}
+                <span class="text-[10px] text-center px-1 rounded ${actCnt > 0 ? 'bg-[#30d158]/20 text-[#30d158]' : 'text-[#6e6e73]'}">${actCnt}</span>
+              </div>`;
           }).join('')}`;
 
-        box.querySelectorAll('[data-wk-row]').forEach(b => b.addEventListener('click', () => {
-          this.agendaSelectedWeek = b.dataset.wkRow;
+        box.querySelectorAll('[data-wk-day]').forEach(btn => btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.agendaSelectedWeek = btn.dataset.wkParent;
+          this.agendaSelectedDay = btn.dataset.wkDay;
+          this.renderWeeklyMonthSelector();
+          if (window.HadronV5) window.HadronV5.renderWeeklyAgenda();
+        }));
+        box.querySelectorAll('[data-wk-row]').forEach(row => row.addEventListener('click', () => {
+          this.agendaSelectedWeek = row.dataset.wkRow;
+          this.agendaSelectedDay = row.dataset.wkRow;
           this.renderWeeklyMonthSelector();
           if (window.HadronV5) window.HadronV5.renderWeeklyAgenda();
         }));

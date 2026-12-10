@@ -1,5 +1,12 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.0-nightly.12] — Sprint AF (Calendario Continuo 70/30, Carriles Multidia y CRM Semanal Editable)
+- **Calendario más alto y proporción 7/10 — 3/10:** celdas más altas (`132px`) para mostrar cómodamente 3+ eventos/tareas por día y cronología ensanchada al 30% del ancho.
+- **Carriles continuos (*lane layout*) para eventos multidia:** cada evento de varios días mantiene siempre la misma altura visual horizontal entre casillas, ordenándose por encima de tareas puntuales sin perder continuidad.
+- **Navegación fluida en Calendario:** clic simple en un día centra y resalta suavemente ese día en la cronología sin ocultar el resto del mes; doble clic en cualquier casilla abre el modal de nueva tarea/evento precargado con esa fecha.
+- **Agenda semanal integrada y editable:** selector de día embebido dentro de cada fila semanal, campo de vinculación unificado (clientes, propiedades, consultas o notas), detalle breve y edición completa al hacer clic sobre cualquier acción de *Contactación*, *Seguimientos* o *Comercialización*.
+- **Íconos por medio de consulta:** badges visuales con ícono y color según canal de ingreso (WhatsApp, ZonaProp, Argenprop, MercadoLibre, Instagram, Web, Teléfono, Email, Oficina, Referido) en *Consultas y Búsquedas* y en la Agenda Semanal.
+
 ## [1.3.0-nightly.11] — Sprint AE (Confirmación Interna, HUD en Esquina y Recordatorio Diario 7 Días)
 - **Confirmación segura en modal interno para Notas y Categorías:** se reemplazó `window.confirm()` por `#hadronConfirmModal` (`window.HadronConfirm`), evitando cualquier eliminación prematura antes de la confirmación explícita y manteniendo la estética de HADRON.
 - **Reubicación de Condiciones clave y Factores técnicos:** el bloque de *Apto Crédito*, *Estado*, *Antigüedad*, *Orientación* y *Barrio/Zona* ahora se ubica entre *Superficies y medidas / Características* y *Servicios detallados* en la pestaña *Datos*.

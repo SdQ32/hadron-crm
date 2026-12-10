@@ -713,7 +713,7 @@
             <tr data-open-inq="${esc(inq.id)}" class="hover:bg-white/10 cursor-pointer transition-colors">
               <td class="py-2 px-2 font-mono-code text-[#98989d]">${esc(inq.date || '—')}</td>
               <td class="py-2 px-2 font-semibold text-white">${esc(inq.name)}<div class="text-[10px] font-mono-code text-[#98989d]">${esc(inq.phone || '')} ${inq.email ? '· ' + esc(inq.email) : ''}</div></td>
-              <td class="py-2 px-2">${esc(inq.channel)} <span class="ml-1 px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono-code">${esc(inq.leadTag || 'POT')}</span><div class="text-[10px] text-[#64d2ff]">${esc(inq.businessType || 'Compra')} · ${esc(inq.loyaltyStatus || '')}</div></td>
+              <td class="py-2 px-2">${window.HadronChannelBadge(inq.channel)} <span class="ml-1 px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono-code">${esc(inq.leadTag || 'POT')}</span><div class="text-[10px] text-[#64d2ff]">${esc(inq.businessType || 'Compra')} · ${esc(inq.loyaltyStatus || '')}</div></td>
               <td class="py-2 px-2">${inq.propertyCode ? `<button type="button" data-jump-prop="${esc(inq.propertyCode)}" class="font-mono-code text-[#64d2ff] hover:underline font-semibold">${esc(inq.propertyCode)} →</button>` : '<span class="text-[#98989d]">Búsqueda abierta</span>'}<div class="text-[11px] text-[#aeaeb2] line-clamp-2">${esc(inq.notes || '')}</div></td>
               <td class="py-2 px-2 text-right font-mono-code">${budget > 0 ? (inq.currency === 'ARS' ? '$ ' : 'U$D ') + budget.toLocaleString('es-AR') : '—'}</td>
               <td class="py-2 px-2">${matches.length ? `<span class="px-2 py-0.5 rounded-full bg-[#30d158]/20 text-[#30d158] font-semibold">${matches.length} coincidencia(s)</span>` : '<span class="text-[#98989d]">—</span>'}</td>
@@ -1580,6 +1580,25 @@
           </div>`;
         setTimeout(() => window.print(), 160);
       });
+
+      
+      window.HadronChannelBadge = function (channel) {
+        const raw = String(channel || 'Otro').trim();
+        const low = raw.toLowerCase();
+        let icon = '📌', bg = 'bg-white/10', txt = 'text-[#d1d1d6]';
+        if (low.includes('whatsapp') || low.includes('wsp')) { icon = '💬'; bg = 'bg-[#30d158]/20'; txt = 'text-[#30d158]'; }
+        else if (low.includes('zonaprop')) { icon = '🟠'; bg = 'bg-[#ff9f0a]/20'; txt = 'text-[#ff9f0a]'; }
+        else if (low.includes('argenprop')) { icon = '🔵'; bg = 'bg-[#0a84ff]/20'; txt = 'text-[#64d2ff]'; }
+        else if (low.includes('mercadolibre') || low.includes('meli')) { icon = '🟡'; bg = 'bg-[#ffd60a]/20'; txt = 'text-[#ffd60a]'; }
+        else if (low.includes('instagram') || low.includes('ig')) { icon = '📸'; bg = 'bg-[#ff375f]/20'; txt = 'text-[#ff6961]'; }
+        else if (low.includes('facebook') || low.includes('fb')) { icon = '📘'; bg = 'bg-[#0a84ff]/20'; txt = 'text-[#64d2ff]'; }
+        else if (low.includes('web') || low.includes('sitio') || low.includes('portal')) { icon = '🌐'; bg = 'bg-[#64d2ff]/20'; txt = 'text-[#64d2ff]'; }
+        else if (low.includes('tel') || low.includes('llamad')) { icon = '📞'; bg = 'bg-[#bf5af2]/20'; txt = 'text-[#d8b4fe]'; }
+        else if (low.includes('mail') || low.includes('correo')) { icon = '✉️'; bg = 'bg-white/15'; txt = 'text-white'; }
+        else if (low.includes('oficina') || low.includes('presencial') || low.includes('guardia')) { icon = '🏢'; bg = 'bg-[#5ac8fa]/20'; txt = 'text-[#64d2ff]'; }
+        else if (low.includes('refer') || low.includes('colega') || low.includes('conocid')) { icon = '🤝'; bg = 'bg-[#30d158]/20'; txt = 'text-[#30d158]'; }
+        return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md ${bg} ${txt} text-[11px] font-medium"><span>${icon}</span><span>${esc(raw)}</span></span>`;
+      };
 
       window.HadronApp = { state, esc, toast, markDirty, renderAll, renderCrm, computeMetrics, switchMainTab };
       if (window.HadronV5) window.HadronV5.init(window.HadronApp);

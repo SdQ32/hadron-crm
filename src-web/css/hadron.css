@@ -255,3 +255,25 @@
 #hadronStatusHud:hover {
   opacity: 1 !important;
 }
+
+/* Sprint AF: Calendario más alto (mínimo 3 eventos/tareas) + destello en cronología */
+@media (min-width: 1024px) {
+  .hadron-cal-grid-flat .hadron-cal-day-cell {
+    min-height: 132px !important;
+  }
+}
+.hadron-cal-lane-slot {
+  height: 20px;
+  line-height: 16px;
+}
+@keyframes hadronChronoFlashAnim {
+  0%   { background-color: rgba(10, 132, 255, 0.28); box-shadow: 0 0 0 1px rgba(10, 132, 255, 0.7); }
+  70%  { background-color: rgba(10, 132, 255, 0.14); box-shadow: 0 0 0 1px rgba(10, 132, 255, 0.35); }
+  100% { background-color: transparent; box-shadow: none; }
+}
+.hadron-chrono-flash {
+  border-radius: 10px;
+  padding: 6px;
+  margin: -6px;
+  animation: hadronChronoFlashAnim 2.2s ease-out forwards;
+}

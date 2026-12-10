@@ -838,31 +838,58 @@
         return d && d >= info.weekStart && d <= info.weekEnd;
       });
 
+      // Poblar datalist unificado de Clientes, Propiedades, Consultas y Notas para vincular en Agenda Semanal
+      const dlEnt = document.getElementById('dlAgendaEntities');
+      if (dlEnt) {
+        const opts = [];
+        (this.app.state.clients || []).forEach(c => { if (c.name) opts.push(`Cliente: ${c.name}`); });
+        (this.app.state.properties || []).forEach(p => { opts.push(`Propiedad: ${p.code || ''} · ${p.address || p.title || ''}`.trim()); });
+        (this.app.state.inquiries || []).forEach(i => { opts.push(`Consulta: ${i.name || i.title || ''} (${i.channel || ''})`.trim()); });
+        const notesList = (window.HadronNotes && Array.isArray(window.HadronNotes.notes)) ? window.HadronNotes.notes : [];
+        notesList.forEach(n => { if (n.title) opts.push(`Nota: ${n.title}`); });
+        dlEnt.innerHTML = opts.slice(0, 250).map(v => `<option value="${esc(v)}"></option>`).join('');
+      }
+
+      const chanIcon = (ch) => window.HadronChannelBadge ? window.HadronChannelBadge(ch) : esc(ch || '');
+
       const renderCol = (elId, cat, extraInqs = []) => {
         const el = document.getElementById(elId);
         if (!el) return;
         const rows = actions.filter(a => a.category === cat).map(a => `
-          <div class="p-2.5 rounded-xl bg-black/30 border border-white/5 flex items-start justify-between gap-2">
+          <div data-edit-act="${esc(a.id)}" title="Clic para editar esta acción" class="p-2.5 rounded-xl bg-black/30 hover:bg-white/[0.06] border border-white/5 hover:border-[#0a84ff]/50 flex items-start justify-between gap-2 cursor-pointer transition">
             <div class="min-w-0">
               <div class="text-xs font-semibold text-white">${esc(a.action)}</div>
-              <div class="text-[11px] text-[#64d2ff]">${a.tag ? '@' + esc(a.tag) : 'Sin etiqueta'} <span class="text-[#8e8e93]">· ${esc(a.date || '')}</span></div>
+              <div class="text-[11px] text-[#64d2ff] truncate">${a.tag ? esc(a.tag) : 'Sin vínculo'} <span class="text-[#8e8e93]">· ${esc(a.date || '')}</span></div>
               ${a.notes ? `<div class="text-[10px] text-[#98989d] mt-0.5">${esc(a.notes)}</div>` : ''}
             </div>
-            <button type="button" data-del-act="${esc(a.id)}" class="text-[#ff453a] text-xs font-bold">×</button>
+            <button type="button" data-del-act="${esc(a.id)}" class="text-[#ff453a] text-xs font-bold px-1 shrink-0" title="Eliminar acción">×</button>
           </div>`);
         extraInqs.forEach(inq => {
           rows.push(`
-            <div class="p-2.5 rounded-xl bg-[#30d158]/10 border border-[#30d158]/25">
-              <div class="text-[11px] font-semibold text-[#30d158]">Consulta · ${esc(inq.channel || '')}</div>
+            <div data-open-wk-inq="${esc(inq.id)}" class="p-2.5 rounded-xl bg-[#30d158]/10 hover:bg-[#30d158]/15 border border-[#30d158]/25 cursor-pointer transition">
+              <div class="text-[11px] font-semibold text-[#30d158] flex items-center gap-1.5"><span>Consulta</span>${chanIcon(inq.channel || '')}</div>
               <div class="text-xs text-white">${esc(inq.name)} ${inq.propertyCode ? `<button type="button" data-jump-prop="${esc(inq.propertyCode)}" class="font-mono-code text-[#64d2ff] hover:underline">(${esc(this.getPropertyLabel(inq.propertyCode))})</button>` : ''}</div>
               <div class="text-[10px] text-[#98989d]">${esc(inq.date)} · ${esc(inq.businessType || 'Compra')}</div>
             </div>`);
         });
         el.innerHTML = rows.length ? rows.join('') : '<p class="text-[11px] text-[#8e8e93] py-4 text-center">Sin acciones esta semana.</p>';
-        el.querySelectorAll('[data-del-act]').forEach(b => b.addEventListener('click', () => {
+        el.querySelectorAll('[data-del-act]').forEach(b => b.addEventListener('click', (e) => {
+          e.stopPropagation();
           if (wk && Array.isArray(wk.actions)) { wk.actions = wk.actions.filter(x => x.id !== b.dataset.delAct); this.app.markDirty(); this.renderWeeklyAgenda(); this.renderRightRail(); }
         }));
-        el.querySelectorAll('[data-jump-prop]').forEach(b => b.addEventListener('click', () => this.jumpToPropertyByCode(b.dataset.jumpProp)));
+        el.querySelectorAll('[data-edit-act]').forEach(card => card.addEventListener('click', () => {
+          if (wk && Array.isArray(wk.actions)) {
+            const act = wk.actions.find(x => x.id === card.dataset.editAct);
+            if (act) this.openEditWeekActionModal(wk, act);
+          }
+        }));
+        el.querySelectorAll('[data-open-wk-inq]').forEach(card => card.addEventListener('click', () => {
+          if (typeof this.openInquiryModal === 'function') this.openInquiryModal(card.dataset.openWkInq);
+        }));
+        el.querySelectorAll('[data-jump-prop]').forEach(b => b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.jumpToPropertyByCode(b.dataset.jumpProp);
+        }));
       };
 
       renderCol('wkColContactacion', 'Contactación');
@@ -872,6 +899,77 @@
       setTxt('wkCountC', actions.filter(a => a.category === 'Contactación').length);
       setTxt('wkCountS', actions.filter(a => a.category === 'Seguimientos').length);
       setTxt('wkCountM', actions.filter(a => a.category === 'Comercialización').length + wkInqs.length);
+    },
+
+    openEditWeekActionModal(wk, act) {
+      const modal = document.getElementById('editWeekActionModal');
+      const form = document.getElementById('formEditWeekAction');
+      const catEl = document.getElementById('edWkCategory');
+      const actEl = document.getElementById('edWkActionType');
+      const dateEl = document.getElementById('edWkDate');
+      const tagEl = document.getElementById('edWkTag');
+      const notesEl = document.getElementById('edWkNotes');
+      if (!modal || !form || !catEl || !actEl) return;
+
+      const populateTypes = (cat, selectedVal) => {
+        const opts = (typeof WEEKLY_ACTIONS !== 'undefined' && WEEKLY_ACTIONS[cat]) ? WEEKLY_ACTIONS[cat] : [selectedVal || 'Acción'];
+        actEl.innerHTML = opts.map(o => `<option value="${this.app.esc(o)}">${this.app.esc(o)}</option>`).join('');
+        if (selectedVal && !opts.includes(selectedVal)) {
+          actEl.innerHTML += `<option value="${this.app.esc(selectedVal)}">${this.app.esc(selectedVal)}</option>`;
+        }
+        if (selectedVal) actEl.value = selectedVal;
+      };
+
+      catEl.value = act.category || 'Contactación';
+      populateTypes(catEl.value, act.action);
+      if (dateEl) dateEl.value = act.date || wk.weekStart || '';
+      if (tagEl) tagEl.value = act.tag || '';
+      if (notesEl) notesEl.value = act.notes || '';
+
+      this._editingWkCtx = { wk, act };
+
+      if (!this._editWkBound) {
+        this._editWkBound = true;
+        const closeEd = () => {
+          modal.classList.add('hidden');
+          modal.classList.remove('flex');
+          this._editingWkCtx = null;
+        };
+        catEl.addEventListener('change', () => populateTypes(catEl.value, ''));
+        document.getElementById('btnCloseEditWeekAction')?.addEventListener('click', closeEd);
+        document.getElementById('btnCancelEditWeekAction')?.addEventListener('click', closeEd);
+        modal.addEventListener('mousedown', (e) => { if (e.target === modal) closeEd(); });
+        document.getElementById('btnDeleteEditWeekAction')?.addEventListener('click', () => {
+          const ctx = this._editingWkCtx;
+          if (!ctx) return;
+          ctx.wk.actions = (ctx.wk.actions || []).filter(x => x.id !== ctx.act.id);
+          this.app.markDirty();
+          this.renderWeeklyAgenda();
+          this.renderRightRail();
+          if (window.HadronV6 && window.HadronV6.renderCalendar) window.HadronV6.renderCalendar();
+          closeEd();
+          this.app.toast('Acción eliminada.', 'info');
+        });
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const ctx = this._editingWkCtx;
+          if (!ctx) return;
+          ctx.act.category = catEl.value;
+          ctx.act.action = actEl.value;
+          ctx.act.date = dateEl?.value || ctx.act.date;
+          ctx.act.tag = (tagEl?.value || '').trim();
+          ctx.act.notes = (notesEl?.value || '').trim();
+          this.app.markDirty();
+          this.renderWeeklyAgenda();
+          this.renderRightRail();
+          if (window.HadronV6 && window.HadronV6.renderCalendar) window.HadronV6.renderCalendar();
+          closeEd();
+          this.app.toast('Acción actualizada.', 'success');
+        });
+      }
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
     },
 
     bindMultiPropClients() {
