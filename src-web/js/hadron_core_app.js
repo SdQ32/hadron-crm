@@ -264,6 +264,42 @@
       window.addEventListener('resize', updateMainNavUnderline);
       setTimeout(() => { updateMainNavUnderline(); showStatusHud(3200); }, 180);
 
+      // Columna derecha (Proyecto de Negocios + Tareas): auto-oculta en Notas y Calendario, colapsable manualmente en cualquier vista
+      const railHiddenByTab = { propiedades: false, crm: false, archivos: false, notas: true, calendario: true };
+      function applyRightRailVisibility(tab) {
+        const rail = document.getElementById('rightRailColumn');
+        const btn = document.getElementById('btnToggleRightRail');
+        if (!rail) return;
+        const shouldHide = Boolean(railHiddenByTab[tab]);
+        rail.classList.toggle('hidden', shouldHide);
+        if (btn) {
+          btn.setAttribute('aria-pressed', String(!shouldHide));
+          btn.classList.toggle('text-[#0a84ff]', !shouldHide);
+          btn.classList.toggle('border-[#0a84ff]/40', !shouldHide);
+        }
+      }
+      document.getElementById('btnToggleRightRail')?.addEventListener('click', () => {
+        const curTab = state.mainTab || 'propiedades';
+        railHiddenByTab[curTab] = !railHiddenByTab[curTab];
+        applyRightRailVisibility(curTab);
+      });
+
+      // Menú contextual (⋮) de acciones secundarias en ficha de propiedad
+      const propMoreBtn = document.getElementById('btnPropMoreMenu');
+      const propMoreDrop = document.getElementById('propMoreDropdown');
+      if (propMoreBtn && propMoreDrop) {
+        propMoreBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          propMoreDrop.classList.toggle('hidden');
+        });
+        propMoreDrop.addEventListener('click', () => propMoreDrop.classList.add('hidden'));
+        document.addEventListener('click', (e) => {
+          if (!propMoreDrop.classList.contains('hidden') && !propMoreDrop.contains(e.target) && e.target !== propMoreBtn) {
+            propMoreDrop.classList.add('hidden');
+          }
+        });
+      }
+
       function switchMainTab(tab) {
         if (tab === 'subida' || tab === 'exportaciones') tab = 'archivos';
         state.mainTab = tab;
@@ -275,12 +311,14 @@
         document.getElementById('sectionArchivos').classList.toggle('hidden', tab !== 'archivos');
         const secNotas = document.getElementById('sectionNotas');
         if (secNotas) secNotas.classList.toggle('hidden', tab !== 'notas');
+        applyRightRailVisibility(tab);
         if (tab === 'calendario' && window.HadronV6 && window.HadronV6.renderCalendar) window.HadronV6.renderCalendar();
         if (tab === 'crm') renderCrm();
         if (tab === 'archivos') refreshLogs();
         if (tab === 'propiedades') renderInspector();
         if (tab === 'notas' && window.HadronNotes) window.HadronNotes.refresh();
       }
+      applyRightRailVisibility(state.mainTab || 'propiedades');
       document.querySelectorAll('.main-tab-btn').forEach(b => b.addEventListener('click', () => switchMainTab(b.dataset.mainTab)));
 
       function switchCrmTab(tab) {

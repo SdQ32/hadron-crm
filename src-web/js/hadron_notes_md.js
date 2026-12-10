@@ -1014,8 +1014,8 @@
       const qLabel = query.trim();
       const quickCreates = [
         { kind: 'create_prop', id: qLabel, label: `+ Crear nueva Propiedad${qLabel ? `: "${qLabel}"` : ''}`, sub: 'Abre el formulario de nueva propiedad' },
-        { kind: 'create_client', id: qLabel, label: `+ Crear nuevo Cliente${qLabel ? `: "${qLabel}"` : ''}`, sub: 'Ir a CRM → Clientes' },
-        { kind: 'create_inquiry', id: qLabel, label: '+ Crear nueva Consulta/Búsqueda', sub: 'Ir a CRM → Consultas y Búsquedas' },
+        { kind: 'create_client', id: qLabel, label: `+ Crear nuevo Cliente${qLabel ? `: "${qLabel}"` : ''}`, sub: 'Crear rápido sin salir de Notas y vincular' },
+        { kind: 'create_inquiry', id: qLabel, label: `+ Crear nueva Consulta/Búsqueda${qLabel ? `: "${qLabel}"` : ''}`, sub: 'Crear rápido sin salir de Notas y vincular' },
         { kind: 'create_task', id: qLabel, label: `+ Crear nueva Tarea o Evento${qLabel ? `: "${qLabel}"` : ''}`, sub: 'Abre el modal de Tareas y Eventos' },
         { kind: 'create_note', id: qLabel, label: `+ Crear nueva Nota vinculada${qLabel ? `: "${qLabel}"` : ''}`, sub: 'Crea un archivo .md y lo enlaza' }
       ];
@@ -1106,12 +1106,13 @@
         if (note) this.renderLinks(note);
         if (it.kind === 'create_prop') document.getElementById('btnOpenNewProp')?.click();
         else if (it.kind === 'create_task') document.getElementById('btnOpenNewTaskModal')?.click();
-        else if (it.kind === 'create_client') {
-          document.querySelector('[data-main-tab="crm"]')?.click();
-          document.querySelector('[data-crm-tab="clientes"]')?.click();
-        } else if (it.kind === 'create_inquiry') {
-          document.querySelector('[data-main-tab="crm"]')?.click();
-          document.querySelector('[data-crm-tab="consultas"]')?.click();
+        else if (it.kind === 'create_client' || it.kind === 'create_inquiry') {
+          const lineIdx = (textarea.dataset && textarea.dataset.liveInput !== undefined)
+            ? Number(textarea.dataset.liveInput)
+            : null;
+          this.openQuickCreateModal(it.kind === 'create_client' ? 'client' : 'inquiry', it.id || '', {
+            before, after, lineIdx, noteId: note ? note.id : null
+          });
         }
         return;
       }
@@ -1162,6 +1163,127 @@
           this.createNewNote(label || id);
         }
       }
+    },
+
+    openQuickCreateModal(mode, prefill, ctx) {
+      const modal = document.getElementById('noteQuickCreateModal');
+      if (!modal) return;
+      this._quickCreateCtx = { mode, ...(ctx || {}) };
+      const titleEl = document.getElementById('nqcModalTitle');
+      const boxClient = document.getElementById('nqcClientFields');
+      const boxInq = document.getElementById('nqcInquiryFields');
+      if (mode === 'client') {
+        if (titleEl) titleEl.textContent = 'Nuevo Cliente (sin salir de Notas)';
+        boxClient?.classList.remove('hidden');
+        boxInq?.classList.add('hidden');
+        const nameInp = document.getElementById('nqcClientName');
+        if (nameInp) nameInp.value = prefill || '';
+        const ph = document.getElementById('nqcClientPhone'); if (ph) ph.value = '';
+        const em = document.getElementById('nqcClientEmail'); if (em) em.value = '';
+        const no = document.getElementById('nqcClientNotes'); if (no) no.value = '';
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        requestAnimationFrame(() => nameInp?.focus());
+      } else {
+        if (titleEl) titleEl.textContent = 'Nueva Consulta / Búsqueda (sin salir de Notas)';
+        boxClient?.classList.add('hidden');
+        boxInq?.classList.remove('hidden');
+        const tInp = document.getElementById('nqcInqTitle');
+        if (tInp) tInp.value = prefill || '';
+        const cl = document.getElementById('nqcInqClient'); if (cl) cl.value = '';
+        const zo = document.getElementById('nqcInqZone'); if (zo) zo.value = '';
+        const bu = document.getElementById('nqcInqBudget'); if (bu) bu.value = '';
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        requestAnimationFrame(() => tInp?.focus());
+      }
+      this._bindQuickCreateEvents();
+    },
+
+    closeQuickCreateModal() {
+      const modal = document.getElementById('noteQuickCreateModal');
+      if (!modal) return;
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      this._quickCreateCtx = null;
+    },
+
+    _bindQuickCreateEvents() {
+      if (this._qcBound) return;
+      this._qcBound = true;
+      const modal = document.getElementById('noteQuickCreateModal');
+      const form = document.getElementById('formNoteQuickCreate');
+      document.getElementById('btnCloseNoteQuickCreate')?.addEventListener('click', () => this.closeQuickCreateModal());
+      document.getElementById('btnCancelNoteQuickCreate')?.addEventListener('click', () => this.closeQuickCreateModal());
+      modal?.addEventListener('mousedown', (e) => { if (e.target === modal) this.closeQuickCreateModal(); });
+      form?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const ctx = this._quickCreateCtx;
+        if (!ctx) return;
+        const app = window.HadronApp;
+        const st = app && app.state ? app.state : null;
+        if (!st) return;
+
+        let token = '';
+        if (ctx.mode === 'client') {
+          const name = (document.getElementById('nqcClientName')?.value || '').trim();
+          if (!name) { app.toast?.('Ingresá un nombre para el cliente', true); return; }
+          const newClient = {
+            id: `cl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            name,
+            phone: (document.getElementById('nqcClientPhone')?.value || '').trim(),
+            email: (document.getElementById('nqcClientEmail')?.value || '').trim(),
+            type: document.getElementById('nqcClientType')?.value || 'Comprador',
+            notes: (document.getElementById('nqcClientNotes')?.value || '').trim(),
+            createdAt: new Date().toISOString()
+          };
+          if (!Array.isArray(st.clients)) st.clients = [];
+          st.clients.unshift(newClient);
+          token = `[[client:${newClient.id}|${newClient.name}]]`;
+          app.toast?.(`Cliente "${newClient.name}" creado y vinculado en la nota`);
+        } else {
+          const title = (document.getElementById('nqcInqTitle')?.value || '').trim();
+          if (!title) { app.toast?.('Ingresá un título o referencia para la consulta', true); return; }
+          const newInq = {
+            id: `inq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            title,
+            clientName: (document.getElementById('nqcInqClient')?.value || '').trim(),
+            operationType: document.getElementById('nqcInqOp')?.value || 'Venta',
+            propertyType: document.getElementById('nqcInqPropType')?.value || 'Departamento',
+            zone: (document.getElementById('nqcInqZone')?.value || '').trim(),
+            budgetUsd: Number(document.getElementById('nqcInqBudget')?.value || 0) || 0,
+            status: 'Activa',
+            createdAt: new Date().toISOString()
+          };
+          if (!Array.isArray(st.inquiries)) st.inquiries = [];
+          st.inquiries.unshift(newInq);
+          token = `[[inquiry:${newInq.id}|${newInq.title}]]`;
+          app.toast?.(`Consulta "${newInq.title}" creada y vinculada en la nota`);
+        }
+
+        app.markDirty?.(true);
+        app.renderCrm?.();
+
+        // Insertar el token automáticamente en la línea activa de la nota sin salir de Notas
+        const note = this.notes.find((n) => n.id === ctx.noteId) || this.getActiveNote();
+        if (note && token) {
+          if (ctx.lineIdx !== null && ctx.lineIdx !== undefined && Number.isFinite(ctx.lineIdx)) {
+            const lines = String(note.body || '').replace(/\r\n/g, '\n').split('\n');
+            lines[ctx.lineIdx] = `${ctx.before || ''}${token}${ctx.after || ''}`;
+            note.body = lines.join('\n');
+            this.liveEditLine = ctx.lineIdx;
+          } else {
+            note.body = `${ctx.before || ''}${token}${ctx.after || ''}`;
+          }
+          const rawTa = document.getElementById('noteBodyInput');
+          if (rawTa) rawTa.value = note.body;
+          this.renderLivePreviewLines?.(note);
+          this.updateWordCount?.(note);
+          this.renderLinks?.(note);
+          await this.saveActiveNote?.();
+        }
+        this.closeQuickCreateModal();
+      });
     }
   };
 })();

@@ -330,7 +330,7 @@
     }
 
     // 2. Condiciones clave + Factores técnicos (Estado, Antigüedad, Orientación, Barrio/Zona) en pestaña Datos (#tabData)
-    const tabData = document.getElementById('tabData');
+    const tabData = document.getElementById('tabDatos') || document.getElementById('tabData');
     if (tabData && !document.getElementById('hadronRelevanciaFlags')) {
       const flagsBox = document.createElement('div');
       flagsBox.id = 'hadronRelevanciaFlags';
@@ -447,39 +447,59 @@
       });
     }
 
-    // 3. Bloque SIG Mapa en pestaña Publicación (#tabMarketplace)
-    const tabPub = document.getElementById('tabMarketplace');
-    if (tabPub && !document.getElementById('hadronSigMapBox')) {
+    // 3. Bloque SIG Mapa integrado en pestaña Datos (#tabDatos) justo debajo de Dirección y Localidad
+    const tabMapHost = document.getElementById('tabDatos') || document.getElementById('tabMarketplace');
+    if (tabMapHost && !document.getElementById('hadronSigMapBox')) {
       const mapBox = document.createElement('div');
       mapBox.id = 'hadronSigMapBox';
       mapBox.className = 'cu-elevated p-3.5 rounded-xl space-y-2.5 border border-white/10';
       mapBox.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div class="text-xs font-bold text-white">🗺️ Mapa SIG y Georreferenciación</div>
-            <div class="text-[11px] text-[#98989d]">Arrastrá el marcador o hacé clic en el mapa para corregir la ubicación exacta.</div>
+          <div class="flex items-center gap-2 min-w-0">
+            <button id="btnToggleSigMap" type="button" class="w-6 h-6 rounded-lg bg-white/5 hover:bg-white/15 text-[#d1d1d6] flex items-center justify-center text-xs transition shrink-0" title="Expandir o contraer Mapa SIG">▾</button>
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-white">🗺️ Mapa SIG y Georreferenciación</div>
+              <div class="text-[11px] text-[#98989d] truncate">Arrastrá el marcador o hacé clic en el mapa para corregir la ubicación exacta.</div>
+            </div>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <button id="btnSigGeocode" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-semibold">📍 Ubicar por dirección</button>
             <button id="btnSigSaveCoords" type="button" class="cu-btn-green px-2.5 py-1 text-[11px] font-semibold">💾 Guardar ubicación</button>
           </div>
         </div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <div>
-            <label class="block text-[10px] text-[#98989d] mb-0.5">Latitud</label>
-            <input id="fLat" type="number" step="0.000001" placeholder="-32.947716" class="cu-input w-full px-2 py-1 text-xs font-mono-code" />
+        <div id="hadronSigMapBody" class="space-y-2.5">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div>
+              <label class="block text-[10px] text-[#98989d] mb-0.5">Latitud</label>
+              <input id="fLat" type="number" step="0.000001" placeholder="-32.947716" class="cu-input w-full px-2 py-1 text-xs font-mono-code" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-[#98989d] mb-0.5">Longitud</label>
+              <input id="fLng" type="number" step="0.000001" placeholder="-60.640858" class="cu-input w-full px-2 py-1 text-xs font-mono-code" />
+            </div>
+            <div class="col-span-2 flex items-end">
+              <span id="sigStatusText" class="text-[11px] text-[#64d2ff] truncate">Sin coordenadas asignadas</span>
+            </div>
           </div>
-          <div>
-            <label class="block text-[10px] text-[#98989d] mb-0.5">Longitud</label>
-            <input id="fLng" type="number" step="0.000001" placeholder="-60.640858" class="cu-input w-full px-2 py-1 text-xs font-mono-code" />
-          </div>
-          <div class="col-span-2 flex items-end">
-            <span id="sigStatusText" class="text-[11px] text-[#64d2ff] truncate">Sin coordenadas asignadas</span>
-          </div>
+          <div id="hadronLeafletMap" style="height:240px;width:100%;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:#141416;z-index:1;"></div>
         </div>
-        <div id="hadronLeafletMap" style="height:260px;width:100%;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:#141416;z-index:1;"></div>
       `;
-      tabPub.appendChild(mapBox);
+      const addrInput = document.getElementById('fAddress');
+      const addrRow = addrInput ? addrInput.closest('.grid') : null;
+      if (addrRow && addrRow.parentElement === tabMapHost) {
+        addrRow.insertAdjacentElement('afterend', mapBox);
+      } else {
+        tabMapHost.appendChild(mapBox);
+      }
+      const toggleBtn = document.getElementById('btnToggleSigMap');
+      const mapBody = document.getElementById('hadronSigMapBody');
+      if (toggleBtn && mapBody) {
+        toggleBtn.addEventListener('click', () => {
+          const collapsed = mapBody.classList.toggle('hidden');
+          toggleBtn.textContent = collapsed ? '▸' : '▾';
+          if (!collapsed) setTimeout(() => syncFieldsFromSelectedProp(true), 70);
+        });
+      }
 
       const latInp = document.getElementById('fLat');
       const lngInp = document.getElementById('fLng');
@@ -751,10 +771,10 @@
     injectNewPropertyFields();
     document.addEventListener('click', (e) => {
       if (!e.target || !e.target.closest) return;
-      if (e.target.closest('[data-tab="marketplace"]')) {
-        setTimeout(() => syncFieldsFromSelectedProp(true), 70);
-      } else if (e.target.closest('#propertyList') || e.target.closest('[data-tab="data"]')) {
-        setTimeout(() => syncFieldsFromSelectedProp(true), 70);
+      if (e.target.closest('[data-tab="datos"]') || e.target.closest('[data-tab="marketplace"]')) {
+        setTimeout(() => syncFieldsFromSelectedProp(true), 80);
+      } else if (e.target.closest('#propertyList')) {
+        setTimeout(() => syncFieldsFromSelectedProp(true), 80);
       }
     });
     // Si el usuario cambia dirección o localidad y la propiedad no tiene pin manual, re-geocodificar al salir del campo

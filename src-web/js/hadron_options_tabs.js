@@ -1,9 +1,10 @@
 /**
  * src-web/js/hadron_options_tabs.js
- * HADRON v1.2.0-nightly.2 — Organiza la ventana de Opciones en 3 pestañas temáticas compactas:
- *  - Sistema y Preferencias (Carpeta, Guardado, Gemini, Matrícula PDF Compartido, Sonido)
- *  - Apariencia y Temas (SOLO selector de temas y tipografía empresarial)
- *  - Compresión y Respaldos (Optimizador y Backups .ZIP)
+ * HADRON v1.3.0-nightly.10 — Organiza la ventana de Opciones en 4 pestañas por frecuencia de uso:
+ *  1. General y Uso Diario (Live Preview, Autoguardado, Sonido y Alertas, Guardar ahora)
+ *  2. Identidad e Integraciones (Matrícula PDF Ley 13.154, Gemini IA, Dominio, Carpeta local)
+ *  3. Apariencia (Temas visuales y tipografía)
+ *  4. Respaldos y Mantenimiento (Backups .ZIP, Restauración, Recuperación selectiva y Compresión)
  */
 (function () {
   'use strict';
@@ -15,61 +16,71 @@
     if (!card) return;
     modal.dataset.hadronTabbed = '1';
 
-    card.classList.add('max-h-[82dvh]', 'flex', 'flex-col', 'overflow-hidden');
-    card.style.maxHeight = '82dvh';
+    card.classList.add('max-h-[84dvh]', 'flex', 'flex-col', 'overflow-hidden');
+    card.style.maxHeight = '84dvh';
 
     const header = card.firstElementChild;
-    const blocks = Array.from(card.children).slice(1);
+    const footer = document.getElementById('optionsModalFooter');
+    const blocks = Array.from(card.children).slice(1).filter((el) => el !== footer);
 
     const tabBar = document.createElement('div');
     tabBar.id = 'hadronOptionsTabBar';
     tabBar.className = 'cu-segmented inline-flex flex-wrap gap-1 text-xs font-semibold shrink-0';
     tabBar.innerHTML = `
-      <button type="button" class="cu-seg-btn active px-3 py-1.5" data-opt-tab="sistema">⚙️ Sistema y Preferencias</button>
-      <button type="button" class="cu-seg-btn px-3 py-1.5" data-opt-tab="apariencia">🎨 Apariencia y Temas</button>
-      <button type="button" class="cu-seg-btn px-3 py-1.5" data-opt-tab="respaldos">💾 Compresión y Respaldos</button>
+      <button type="button" class="cu-seg-btn active px-3 py-1.5" data-opt-tab="general">⚡ General</button>
+      <button type="button" class="cu-seg-btn px-3 py-1.5" data-opt-tab="identidad">🪪 Identidad e IA</button>
+      <button type="button" class="cu-seg-btn px-3 py-1.5" data-opt-tab="apariencia">🎨 Apariencia</button>
+      <button type="button" class="cu-seg-btn px-3 py-1.5" data-opt-tab="respaldos">💾 Respaldos</button>
     `;
 
     const bodyWrap = document.createElement('div');
     bodyWrap.id = 'hadronOptionsScrollBody';
     bodyWrap.className = 'overflow-y-auto flex-1 pr-1 space-y-3 min-h-0';
 
-    const paneSistema = document.createElement('div');
-    paneSistema.dataset.optPane = 'sistema';
-    paneSistema.className = 'space-y-3';
+    const panes = {
+      general: document.createElement('div'),
+      identidad: document.createElement('div'),
+      apariencia: document.createElement('div'),
+      respaldos: document.createElement('div')
+    };
 
-    const paneApariencia = document.createElement('div');
-    paneApariencia.dataset.optPane = 'apariencia';
-    paneApariencia.className = 'hidden space-y-3';
-
-    const paneRespaldos = document.createElement('div');
-    paneRespaldos.dataset.optPane = 'respaldos';
-    paneRespaldos.className = 'hidden space-y-3';
-
-    bodyWrap.appendChild(paneSistema);
-    bodyWrap.appendChild(paneApariencia);
-    bodyWrap.appendChild(paneRespaldos);
+    Object.entries(panes).forEach(([key, pane]) => {
+      pane.dataset.optPane = key;
+      pane.className = key === 'general' ? 'space-y-3' : 'hidden space-y-3';
+      bodyWrap.appendChild(pane);
+    });
 
     const classifyNode = (node) => {
-      if (!node || node.nodeType !== 1) return paneSistema;
-      // 1. Sistema y Preferencias: Carpeta, Guardado, Gemini, Matrícula PDF, Sonido
+      if (!node || node.nodeType !== 1) return panes.general;
+      const explicitGroup = node.dataset ? node.dataset.optGroup : '';
+      if (explicitGroup && panes[explicitGroup]) return panes[explicitGroup];
+
+      // 1. General y Uso Diario (Live Preview, Autoguardado, Sonido, Guardar ahora)
       if (
         node.id === 'hadronSoundOptionsBox' ||
-        node.querySelector('#workspacePathLabel') ||
-        node.querySelector('#cfgBaseUrl') ||
-        node.querySelector('#cfgApiKey') ||
-        node.querySelector('#cfgBrokerAgency')
+        node.querySelector('#optNotesLivePreview') ||
+        node.querySelector('#cfgAutosave') ||
+        node.querySelector('#btnSaveNow')
       ) {
-        return paneSistema;
+        return panes.general;
       }
-      // 2. Compresión y Respaldos
+      // 2. Identidad e Integraciones (Matrícula PDF, Gemini IA, Dominio, Carpeta local)
+      if (
+        node.querySelector('#cfgBrokerAgency') ||
+        node.querySelector('#cfgApiKey') ||
+        node.querySelector('#cfgBaseUrl') ||
+        node.querySelector('#workspacePathLabel')
+      ) {
+        return panes.identidad;
+      }
+      // 3. Respaldos y Mantenimiento (Backups .ZIP y Compresión)
       if (
         node.querySelector('#btnOptimizeStorage') ||
         node.querySelector('#btnOptBackupExport')
       ) {
-        return paneRespaldos;
+        return panes.respaldos;
       }
-      // 3. Apariencia y Temas (SOLO temas y tipografía)
+      // 4. Apariencia (Temas y tipografía)
       const id = (node.id || '').toLowerCase();
       const txt = (node.textContent || '').toLowerCase();
       if (
@@ -78,23 +89,25 @@
         node.querySelector('#hadronFontSelect') ||
         txt.includes('temas visuales') || txt.includes('tipografía')
       ) {
-        return paneApariencia;
+        return panes.apariencia;
       }
-      return paneSistema;
+      return panes.general;
     };
 
     blocks.forEach((b) => classifyNode(b).appendChild(b));
 
-    // Reubicar paneles inyectados dinámicamente (temas, tipografía, sonido)
-    const sweepAppearanceNodes = () => {
+    const sweepDynamicNodes = () => {
       ['hadronThemeConfigBox', 'hadronThemeSettingsBlock', 'hadronFontSettingsBlock'].forEach((id) => {
         const el = document.getElementById(id);
-        if (el && el.parentElement !== paneApariencia) paneApariencia.appendChild(el);
+        if (el && el.parentElement !== panes.apariencia) panes.apariencia.appendChild(el);
       });
-      paneSistema.querySelectorAll('#cfgThemeSelect, #cfgFontSelect').forEach((sel) => {
+      const soundBox = document.getElementById('hadronSoundOptionsBox');
+      if (soundBox && soundBox.parentElement !== panes.general) panes.general.appendChild(soundBox);
+
+      bodyWrap.querySelectorAll('#cfgThemeSelect, #cfgFontSelect').forEach((sel) => {
         const wrap = sel.closest('#hadronThemeConfigBox, .cu-elevated');
         if (wrap && !wrap.querySelector('#cfgApiKey') && !wrap.querySelector('#cfgBaseUrl')) {
-          paneApariencia.appendChild(wrap);
+          panes.apariencia.appendChild(wrap);
         }
       });
     };
@@ -103,16 +116,16 @@
       for (const m of muts) {
         m.addedNodes.forEach((node) => {
           if (node.nodeType !== 1) return;
-          if (node === tabBar || node === bodyWrap || node === header) return;
+          if (node === tabBar || node === bodyWrap || node === header || node === footer) return;
           classifyNode(node).appendChild(node);
         });
       }
-      sweepAppearanceNodes();
+      sweepDynamicNodes();
     });
     obs.observe(card, { childList: true });
-    setTimeout(sweepAppearanceNodes, 150);
-    setTimeout(sweepAppearanceNodes, 600);
-    document.getElementById('btnOpenOptions')?.addEventListener('click', () => setTimeout(sweepAppearanceNodes, 40));
+    setTimeout(sweepDynamicNodes, 150);
+    setTimeout(sweepDynamicNodes, 600);
+    document.getElementById('btnOpenOptions')?.addEventListener('click', () => setTimeout(sweepDynamicNodes, 40));
 
     header.insertAdjacentElement('afterend', tabBar);
     tabBar.insertAdjacentElement('afterend', bodyWrap);
@@ -121,8 +134,8 @@
       btn.addEventListener('click', () => {
         const target = btn.dataset.optTab;
         tabBar.querySelectorAll('[data-opt-tab]').forEach((b) => b.classList.toggle('active', b === btn));
-        [paneSistema, paneApariencia, paneRespaldos].forEach((p) => {
-          p.classList.toggle('hidden', p.dataset.optPane !== target);
+        Object.entries(panes).forEach(([key, p]) => {
+          p.classList.toggle('hidden', key !== target);
         });
         bodyWrap.scrollTop = 0;
       });

@@ -1,5 +1,13 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.0-nightly.10] — Sprint AD (Arquitectura de Uso, HUD y Flujos Continuos)
+- **Paleta de Comandos y Búsqueda Global (`Ctrl+K` / `Cmd+K`):** nuevo módulo `hadron_command_palette.js` integrado con `HadronContextSearch` para saltar al instante a cualquier propiedad, cliente, consulta, nota, tarea o acción rápida desde cualquier vista.
+- **Creación rápida desde Notas (`[[...]]`) sin salir de la nota:** elegir `+ Crear nuevo Cliente` o `+ Crear nueva Consulta/Búsqueda` abre un modal compacto sobre Notas, guarda el registro e inserta automáticamente el vínculo `[[...]]` en la línea activa.
+- **Dirección y Mapa SIG integrados en *Datos*:** se corrigió el montaje de factores técnicos en `#tabDatos` y se ubicó el Mapa SIG colapsable directamente debajo de Dirección, Entre calles y Localidad.
+- **Panel lateral colapsable y sensible al contexto:** la columna derecha (*Proyecto de Negocios* y *Tareas*) ahora se oculta automáticamente en *Notas* (lienzo completo) y *Calendario* (evita duplicación), con botón manual en la barra superior para mostrarla u ocultarla en cualquier vista.
+- **Opciones reorganizadas en 4 pestañas por frecuencia de uso:** *General*, *Identidad e IA*, *Apariencia* y *Respaldos* (manteniendo los backups y restauraciones exclusivamente dentro de *Opciones*, separados de *Archivos y Exportaciones*), con pie fijo para *Aplicar cambios*.
+- **Jerarquía limpia en ficha de Propiedad:** acción primaria destacada (*PDF Compartido*), acceso rápido a *Sitio Web* y menú contextual `⋮` para acciones secundarias y destructivas (*PDF Exposición*, *Excel Cliente*, *Eliminar*).
+
 ## [1.3.0-nightly.9] — Sprint AC: HUD Minimalista, Live Preview Línea por Línea y Pulido Visual
 
 ### Mejorado y Rediseñado

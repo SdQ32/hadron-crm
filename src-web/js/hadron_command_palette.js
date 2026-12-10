@@ -1,0 +1,471 @@
+/**
+ * src-web/js/hadron_command_palette.js
+ * HADRON v1.3.0-nightly.10 — Paleta de Comandos y Búsqueda Global (Ctrl+K / Cmd+K)
+ * Integra HadronContextSearch (BM25 + sinónimos) sobre Propiedades, Clientes, Consultas,
+ * Notas, Tareas/Eventos y Acciones Rápidas sin perder el flujo de trabajo.
+ */
+(function () {
+  'use strict';
+
+  let isOpen = false;
+  let results = [];
+  let selectedIdx = 0;
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function getAppState() {
+    return window.HadronApp && window.HadronApp.state ? window.HadronApp.state : null;
+  }
+
+  function getQuickActions() {
+    return [
+      {
+        group: 'Acciones rápidas',
+        icon: '➕',
+        title: 'Nueva Propiedad',
+        sub: 'Abrir formulario de carga manual de propiedad',
+        keywords: 'crear nueva propiedad inmueble casa depto alta',
+        run: () => {
+          window.HadronApp?.switchMainTab('propiedades');
+          document.getElementById('btnOpenNewProp')?.click();
+        }
+      },
+      {
+        group: 'Acciones rápidas',
+        icon: '👤',
+        title: 'Nuevo Cliente (CRM)',
+        sub: 'Ir a CRM → Clientes para registrar un cliente',
+        keywords: 'crear nuevo cliente contacto propietario comprador',
+        run: () => {
+          document.querySelector('[data-main-tab="crm"]')?.click();
+          document.querySelector('[data-crm-tab="clientes"]')?.click();
+          setTimeout(() => document.getElementById('clName')?.focus(), 80);
+        }
+      },
+      {
+        group: 'Acciones rápidas',
+        icon: '🔎',
+        title: 'Nueva Consulta / Búsqueda',
+        sub: 'Ir a CRM → Consultas y Búsquedas',
+        keywords: 'crear nueva consulta busqueda pedido demanda',
+        run: () => {
+          document.querySelector('[data-main-tab="crm"]')?.click();
+          document.querySelector('[data-crm-tab="consultas"]')?.click();
+          setTimeout(() => document.getElementById('inqTitle')?.focus(), 80);
+        }
+      },
+      {
+        group: 'Acciones rápidas',
+        icon: '📝',
+        title: 'Nueva Nota Markdown',
+        sub: 'Crear una nueva nota en la categoría activa',
+        keywords: 'crear nueva nota apunte markdown escribir',
+        run: () => {
+          window.HadronApp?.switchMainTab('notas');
+          setTimeout(() => document.getElementById('btnNoteNew')?.click(), 90);
+        }
+      },
+      {
+        group: 'Acciones rápidas',
+        icon: '✅',
+        title: 'Nueva Tarea o Evento',
+        sub: 'Abrir el modal para agendar tarea o visita',
+        keywords: 'crear nueva tarea evento visita agenda recordatorio',
+        run: () => document.getElementById('btnOpenNewTaskModal')?.click()
+      },
+      {
+        group: 'Acciones rápidas',
+        icon: '💾',
+        title: 'Guardar cambios ahora',
+        sub: 'Persistir inmediatamente en base de datos local',
+        keywords: 'guardar save persistir base de datos',
+        run: () => document.getElementById('btnSaveNow')?.click()
+      },
+      {
+        group: 'Navegación',
+        icon: '🏢',
+        title: 'Ir a Propiedades',
+        sub: 'Catálogo, ficha, mapa SIG y seguimiento',
+        keywords: 'ir propiedades catalogo listado',
+        run: () => window.HadronApp?.switchMainTab('propiedades')
+      },
+      {
+        group: 'Navegación',
+        icon: '📅',
+        title: 'Ir a Calendario',
+        sub: 'Agenda mensual de visitas, vencimientos y tareas',
+        keywords: 'ir calendario agenda fechas mes',
+        run: () => window.HadronApp?.switchMainTab('calendario')
+      },
+      {
+        group: 'Navegación',
+        icon: '🤝',
+        title: 'Ir a CRM',
+        sub: 'Clientes, consultas, agenda comercial y speech',
+        keywords: 'ir crm clientes consultas',
+        run: () => window.HadronApp?.switchMainTab('crm')
+      },
+      {
+        group: 'Navegación',
+        icon: '📓',
+        title: 'Ir a Notas',
+        sub: 'Notas Markdown con vínculos bidireccionales',
+        keywords: 'ir notas markdown conocimiento',
+        run: () => window.HadronApp?.switchMainTab('notas')
+      },
+      {
+        group: 'Navegación',
+        icon: '📂',
+        title: 'Ir a Archivos y Exportaciones',
+        sub: 'Importar archivos, scrapers y exportaciones Excel/PDF',
+        keywords: 'ir archivos exportaciones importar subir',
+        run: () => window.HadronApp?.switchMainTab('archivos')
+      },
+      {
+        group: 'HUD y Sistema',
+        icon: '◫',
+        title: 'Mostrar / Ocultar Panel Lateral (Proyecto y Tareas)',
+        sub: 'Alternar la columna derecha en la vista actual',
+        keywords: 'panel lateral columna derecha tareas proyecto ocultar mostrar',
+        run: () => document.getElementById('btnToggleRightRail')?.click()
+      },
+      {
+        group: 'HUD y Sistema',
+        icon: '⚙️',
+        title: 'Abrir Opciones y Respaldos',
+        sub: 'Preferencias diarias, matrícula PDF, temas y backups',
+        keywords: 'opciones configuracion ajustes temas backups respaldos',
+        run: () => document.getElementById('btnOpenOptions')?.click()
+      }
+    ];
+  }
+
+  function buildResults(query) {
+    const q = String(query || '').trim();
+    const qLow = q.toLowerCase();
+    const state = getAppState();
+    const cs = window.HadronContextSearch;
+    const actions = getQuickActions();
+
+    if (!q) {
+      const recent = [];
+      if (state && Array.isArray(state.properties)) {
+        state.properties.slice(0, 4).forEach((p) => {
+          recent.push({
+            group: 'Propiedades recientes',
+            icon: '🏠',
+            title: `${p.code || 'SIN-COD'} · ${p.address || p.title || 'Sin dirección'}`,
+            sub: `${p.propertyType || ''} · ${p.operationType || ''} · ${p.location || ''}`.replace(/^ · | · $/g, ''),
+            run: () => {
+              if (window.HadronV5 && window.HadronV5.jumpToPropertyByCode) {
+                window.HadronV5.jumpToPropertyByCode(p.code || p.id);
+              } else {
+                state.selectedId = p.id;
+                state.viewMode = 'split';
+                window.HadronApp?.switchMainTab('propiedades');
+                window.HadronApp?.renderAll();
+              }
+            }
+          });
+        });
+      }
+      return [...actions.slice(0, 6), ...recent];
+    }
+
+    const out = [];
+
+    // 1. Acciones rápidas
+    const matchedActions = actions.filter((a) =>
+      a.title.toLowerCase().includes(qLow) ||
+      a.sub.toLowerCase().includes(qLow) ||
+      a.keywords.toLowerCase().includes(qLow)
+    );
+    matchedActions.slice(0, 4).forEach((a) => out.push(a));
+
+    // 2. Propiedades
+    if (state && Array.isArray(state.properties) && state.properties.length) {
+      let propMatches = [];
+      if (cs && cs.search) {
+        propMatches = cs.search(state.properties, q, [
+          { get: (p) => p.code || '', weight: 4.0 },
+          { get: (p) => p.address || '', weight: 3.5 },
+          { get: (p) => p.neighborhood || '', weight: 2.8 },
+          { get: (p) => p.location || '', weight: 2.5 },
+          { get: (p) => p.propertyType || '', weight: 2.2 },
+          { get: (p) => p.operationType || '', weight: 1.8 },
+          { get: (p) => p.ownerName || '', weight: 2.0 },
+          { get: (p) => p.title || '', weight: 1.8 }
+        ], { limit: 6 });
+      } else {
+        propMatches = state.properties.filter((p) =>
+          `${p.code} ${p.address} ${p.location} ${p.neighborhood} ${p.ownerName} ${p.title}`.toLowerCase().includes(qLow)
+        ).slice(0, 6);
+      }
+      propMatches.forEach((p) => {
+        out.push({
+          group: 'Propiedades',
+          icon: '🏠',
+          title: `${p.code || 'PROP'} · ${p.address || p.title || 'Sin dirección'}`,
+          sub: [p.propertyType, p.operationType, p.neighborhood || p.location, p.price].filter(Boolean).join(' · '),
+          run: () => {
+            if (window.HadronV5 && window.HadronV5.jumpToPropertyByCode) {
+              window.HadronV5.jumpToPropertyByCode(p.code || p.id);
+            } else {
+              state.selectedId = p.id;
+              state.viewMode = 'split';
+              window.HadronApp?.switchMainTab('propiedades');
+              window.HadronApp?.renderAll();
+            }
+          }
+        });
+      });
+    }
+
+    // 3. Clientes
+    if (state && Array.isArray(state.clients) && state.clients.length) {
+      let clMatches = [];
+      if (cs && cs.search) {
+        clMatches = cs.search(state.clients, q, [
+          { get: (c) => c.name || '', weight: 4.0 },
+          { get: (c) => c.phone || '', weight: 2.5 },
+          { get: (c) => c.email || '', weight: 2.0 },
+          { get: (c) => c.type || c.role || '', weight: 1.5 },
+          { get: (c) => c.notes || '', weight: 1.0 }
+        ], { limit: 5 });
+      } else {
+        clMatches = state.clients.filter((c) =>
+          `${c.name} ${c.phone} ${c.email} ${c.type}`.toLowerCase().includes(qLow)
+        ).slice(0, 5);
+      }
+      clMatches.forEach((c) => {
+        out.push({
+          group: 'Clientes',
+          icon: '👤',
+          title: c.name || 'Cliente sin nombre',
+          sub: [c.type || c.role, c.phone, c.email].filter(Boolean).join(' · ') || 'Cliente CRM',
+          run: () => {
+            if (window.HadronV65 && window.HadronV65.openClientEditor) {
+              window.HadronV65.openClientEditor(c.id);
+            } else {
+              window.HadronApp?.switchMainTab('crm');
+            }
+          }
+        });
+      });
+    }
+
+    // 4. Consultas / Búsquedas
+    if (state && Array.isArray(state.inquiries) && state.inquiries.length) {
+      const inqMatches = state.inquiries.filter((inq) =>
+        `${inq.title || ''} ${inq.clientName || ''} ${inq.zone || ''} ${inq.propertyType || ''} ${inq.notes || ''}`.toLowerCase().includes(qLow)
+      ).slice(0, 4);
+      inqMatches.forEach((inq) => {
+        out.push({
+          group: 'Consultas y Búsquedas',
+          icon: '🔎',
+          title: inq.title || inq.clientName || 'Consulta',
+          sub: [inq.clientName, inq.operationType, inq.propertyType, inq.zone].filter(Boolean).join(' · '),
+          run: () => {
+            if (window.HadronV5 && window.HadronV5.openInquiryModal) {
+              window.HadronV5.openInquiryModal(inq.id);
+            } else {
+              document.querySelector('[data-main-tab="crm"]')?.click();
+              document.querySelector('[data-crm-tab="consultas"]')?.click();
+            }
+          }
+        });
+      });
+    }
+
+    // 5. Notas Markdown
+    const notesList = window.HadronNotes && Array.isArray(window.HadronNotes.notes) ? window.HadronNotes.notes : [];
+    if (notesList.length) {
+      const noteMatches = notesList.filter((n) =>
+        `${n.title || ''} ${n.category || ''} ${n.body || ''}`.toLowerCase().includes(qLow)
+      ).slice(0, 5);
+      noteMatches.forEach((n) => {
+        out.push({
+          group: 'Notas',
+          icon: '📝',
+          title: n.title || n.filename || 'Nota',
+          sub: `Categoría: ${n.category || 'General'}`,
+          run: () => {
+            if (window.HadronNotes && window.HadronNotes.jumpToNote) {
+              window.HadronNotes.jumpToNote(n.id);
+            } else {
+              window.HadronApp?.switchMainTab('notas');
+            }
+          }
+        });
+      });
+    }
+
+    // 6. Tareas y Eventos
+    if (state && Array.isArray(state.tasks) && state.tasks.length) {
+      const taskMatches = state.tasks.filter((t) =>
+        `${t.title || ''} ${t.notes || ''} ${t.dueDate || ''}`.toLowerCase().includes(qLow)
+      ).slice(0, 4);
+      taskMatches.forEach((t) => {
+        out.push({
+          group: 'Tareas y Eventos',
+          icon: t.done ? '☑️' : '📌',
+          title: t.title || 'Tarea',
+          sub: [t.dueDate, t.dueTime, t.done ? 'Completada' : 'Pendiente'].filter(Boolean).join(' · '),
+          run: () => {
+            if (window.HadronV7Tasks && window.HadronV7Tasks.openTaskEditor) {
+              window.HadronV7Tasks.openTaskEditor(t.id);
+            } else if (window.HadronV65 && window.HadronV65.openTaskEditor) {
+              window.HadronV65.openTaskEditor(t.id);
+            }
+          }
+        });
+      });
+    }
+
+    return out.slice(0, 18);
+  }
+
+  function render() {
+    const listEl = document.getElementById('cmdPaletteResults');
+    if (!listEl) return;
+    if (!results.length) {
+      listEl.innerHTML = `<div class="px-4 py-8 text-center text-xs text-[#8e8e93]">No se encontraron coincidencias para tu búsqueda.</div>`;
+      return;
+    }
+    let lastGroup = '';
+    const html = [];
+    results.forEach((item, idx) => {
+      if (item.group !== lastGroup) {
+        lastGroup = item.group;
+        html.push(`<div class="px-3 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#8e8e93]">${esc(item.group)}</div>`);
+      }
+      const activeCls = idx === selectedIdx
+        ? 'bg-[#0a84ff]/25 text-white border-[#0a84ff]/40'
+        : 'text-[#e5e5ea] border-transparent hover:bg-white/[0.06]';
+      html.push(`
+        <button type="button" data-cmd-idx="${idx}" class="w-full text-left px-3 py-2 rounded-xl border flex items-center justify-between gap-3 transition ${activeCls}">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="text-sm shrink-0">${item.icon}</span>
+            <div class="min-w-0">
+              <div class="text-xs font-medium truncate">${esc(item.title)}</div>
+              ${item.sub ? `<div class="text-[10.5px] text-[#98989d] truncate">${esc(item.sub)}</div>` : ''}
+            </div>
+          </div>
+          ${idx === selectedIdx ? '<span class="text-[10px] font-mono-code text-[#64d2ff] shrink-0">↵</span>' : ''}
+        </button>
+      `);
+    });
+    listEl.innerHTML = html.join('');
+    listEl.querySelectorAll('[data-cmd-idx]').forEach((btn) => {
+      btn.addEventListener('mouseenter', () => {
+        selectedIdx = Number(btn.dataset.cmdIdx);
+        render();
+      });
+      btn.addEventListener('click', () => executeItem(Number(btn.dataset.cmdIdx)));
+    });
+    const activeBtn = listEl.querySelector(`[data-cmd-idx="${selectedIdx}"]`);
+    if (activeBtn && activeBtn.scrollIntoView) {
+      activeBtn.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function executeItem(idx) {
+    const item = results[idx];
+    if (!item) return;
+    closePalette();
+    try {
+      item.run();
+    } catch (e) {
+      console.error('[HadronCommandPalette] Error ejecutando acción:', e);
+    }
+  }
+
+  function openPalette() {
+    const modal = document.getElementById('hadronCommandPalette');
+    const inp = document.getElementById('cmdPaletteInput');
+    if (!modal || !inp) return;
+    isOpen = true;
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    inp.value = '';
+    selectedIdx = 0;
+    results = buildResults('');
+    render();
+    requestAnimationFrame(() => inp.focus());
+  }
+
+  function closePalette() {
+    const modal = document.getElementById('hadronCommandPalette');
+    if (!modal) return;
+    isOpen = false;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+
+  function init() {
+    const modal = document.getElementById('hadronCommandPalette');
+    const inp = document.getElementById('cmdPaletteInput');
+    const openBtn = document.getElementById('btnOpenCommandPalette');
+    const closeBtn = document.getElementById('btnCloseCommandPalette');
+    if (!modal || !inp) return;
+
+    openBtn?.addEventListener('click', openPalette);
+    closeBtn?.addEventListener('click', closePalette);
+    modal.addEventListener('mousedown', (e) => {
+      if (e.target === modal) closePalette();
+    });
+
+    inp.addEventListener('input', () => {
+      selectedIdx = 0;
+      results = buildResults(inp.value);
+      render();
+    });
+
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (results.length) {
+          selectedIdx = (selectedIdx + 1) % results.length;
+          render();
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (results.length) {
+          selectedIdx = (selectedIdx - 1 + results.length) % results.length;
+          render();
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        executeItem(selectedIdx);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closePalette();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
+        e.preventDefault();
+        if (isOpen) closePalette();
+        else openPalette();
+      } else if (e.key === 'Escape' && isOpen) {
+        e.preventDefault();
+        closePalette();
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+
+  window.HadronCommandPalette = { open: openPalette, close: closePalette };
+})();
