@@ -99,6 +99,13 @@
    * Renderiza una sola línea Markdown para Live Preview línea por línea.
    */
   function renderSingleLineHtml(ln) {
+    const rawHtml = _renderSingleLineCore(ln);
+    return (window.HadronSpellcheck && window.HadronSpellcheck.annotateHtml)
+      ? window.HadronSpellcheck.annotateHtml(rawHtml)
+      : rawHtml;
+  }
+
+  function _renderSingleLineCore(ln) {
     const trimmed = String(ln || '').trim();
     if (!trimmed) {
       return '<div class="min-h-[22px]">&nbsp;</div>';
@@ -1286,6 +1293,21 @@
         }
         this.closeQuickCreateModal();
       });
+    },
+
+    replaceMisspelledWord(oldWord, newWord) {
+      const note = this.getActiveNote();
+      if (!note || !oldWord || !newWord) return;
+      const escaped = String(oldWord).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`\\b${escaped}\\b`, 'i');
+      const updated = String(note.body || '').replace(re, newWord);
+      if (updated !== note.body) {
+        note.body = updated;
+        const rawTa = document.getElementById('noteBodyInput');
+        if (rawTa) rawTa.value = updated;
+        this.renderEditor();
+        this.saveActiveNote?.();
+      }
     }
   };
 })();

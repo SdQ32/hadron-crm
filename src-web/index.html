@@ -1668,6 +1668,15 @@
             <input id="optNotesLivePreview" type="checkbox" class="accent-[#0a84ff] w-4 h-4" checked />
             <span><strong>Live Preview en Notas:</strong> renderizar Markdown y botones clicables automáticamente al cambiar de línea</span>
           </label>
+          <div class="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+            <label class="inline-flex items-center gap-2 text-xs text-white cursor-pointer">
+              <input id="optSpellcheckEnabled" type="checkbox" class="accent-[#0a84ff] w-4 h-4" checked />
+              <span><strong>Corrector ortográfico offline (ES/EN):</strong> subrayado rojo en Notas y textos largos</span>
+            </label>
+            <button id="btnResetSpellDict" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-medium text-[#ff9f0a]">
+              Reiniciar diccionario (<span id="spellCustomDictCount">0</span>)
+            </button>
+          </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
             <div>
               <label class="block text-[11px] text-[#98989d] mb-1">Autoguardado automático (seg)</label>
@@ -2073,6 +2082,7 @@
   <div id="printReportSheet"></div>
   <script src="./js/hadron_constants.js"></script>
   <script src="./js/hadron_context_search.js"></script>
+  <script src="./js/hadron_geo_search.js"></script>
   <script src="./js/hadron_api_bridge.js"></script>
   <script src="./js/hadron_v5_modules.js"></script>
   <script src="./js/hadron_v6_calendar.js"></script>
@@ -2084,7 +2094,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.0-nightly.12</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.0-nightly.13</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>
@@ -2101,6 +2111,7 @@
   <script src="./js/hadron_v116_crm_ux.js"></script>
   <script src="./js/hadron_options_tabs.js"></script>
   <script src="./js/hadron_v120_sig_map.js"></script>
+  <script src="./js/hadron_spellcheck.js"></script>
   <script src="./js/hadron_command_palette.js"></script>
   <script src="./js/hadron_android_ux.js"></script>
 </body>

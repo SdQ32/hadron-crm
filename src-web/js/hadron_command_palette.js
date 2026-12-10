@@ -188,11 +188,26 @@
     );
     matchedActions.slice(0, 4).forEach((a) => out.push(a));
 
-    // 2. Propiedades
+    // 2. Propiedades (con soporte Geo-Espacial por km/barrios)
     if (state && Array.isArray(state.properties) && state.properties.length) {
+      let propPool = state.properties;
+      const geoIntent = window.HadronGeoSearch ? window.HadronGeoSearch.parseGeoQuery(q) : null;
+      let textQ = q;
+      if (geoIntent && window.HadronGeoSearch) {
+        const gRes = window.HadronGeoSearch.filterByRadius(propPool, geoIntent, () => {
+          const inp = document.getElementById('cmdPaletteInput');
+          if (inp && isOpen) inp.dispatchEvent(new Event('input'));
+        });
+        if (gRes) {
+          propPool = gRes.properties;
+          textQ = geoIntent.residual || '';
+        }
+      }
       let propMatches = [];
-      if (cs && cs.search) {
-        propMatches = cs.search(state.properties, q, [
+      if (!textQ && geoIntent) {
+        propMatches = propPool.slice(0, 8);
+      } else if (cs && cs.search) {
+        propMatches = cs.search(propPool, textQ, [
           { get: (p) => p.code || '', weight: 4.0 },
           { get: (p) => p.address || '', weight: 3.5 },
           { get: (p) => p.neighborhood || '', weight: 2.8 },
@@ -203,16 +218,17 @@
           { get: (p) => p.title || '', weight: 1.8 }
         ], { limit: 6 });
       } else {
-        propMatches = state.properties.filter((p) =>
-          `${p.code} ${p.address} ${p.location} ${p.neighborhood} ${p.ownerName} ${p.title}`.toLowerCase().includes(qLow)
+        propMatches = propPool.filter((p) =>
+          `${p.code} ${p.address} ${p.location} ${p.neighborhood} ${p.ownerName} ${p.title}`.toLowerCase().includes(textQ.toLowerCase())
         ).slice(0, 6);
       }
       propMatches.forEach((p) => {
+        const distBadge = (geoIntent && Number.isFinite(p._geoDistKm)) ? `📍 ${p._geoDistKm} km de ${p._geoAnchorLabel}` : '';
         out.push({
-          group: 'Propiedades',
+          group: geoIntent ? `Propiedades (≤ ${geoIntent.radiusKm} km de ${geoIntent.place})` : 'Propiedades',
           icon: '🏠',
           title: `${p.code || 'PROP'} · ${p.address || p.title || 'Sin dirección'}`,
-          sub: [p.propertyType, p.operationType, p.neighborhood || p.location, p.price].filter(Boolean).join(' · '),
+          sub: [distBadge, p.propertyType, p.operationType, p.neighborhood || p.location, p.price].filter(Boolean).join(' · '),
           run: () => {
             if (window.HadronV5 && window.HadronV5.jumpToPropertyByCode) {
               window.HadronV5.jumpToPropertyByCode(p.code || p.id);

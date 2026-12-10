@@ -277,3 +277,12 @@
   margin: -6px;
   animation: hadronChronoFlashAnim 2.2s ease-out forwards;
 }
+
+/* Sprint AG: Corrector ortográfico offline ES/EN (subrayado rojo ondulado) */
+.hadron-misspelled {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: #ff453a;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}

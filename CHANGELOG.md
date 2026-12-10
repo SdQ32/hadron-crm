@@ -1,5 +1,9 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.0-nightly.13] — Sprint AG (Búsqueda Geo-Espacial Avanzada y Corrector Ortográfico Offline ES/EN)
+- **Búsqueda Geo-Espacial por radio en kilómetros (`hadron_geo_search.js`):** nuevo motor en 3 capas integrado al buscador de Propiedades y a la Paleta Global (`Ctrl+K`) para entender consultas naturales como *"casa a 5 kilómetros de Tiro Suizo"* o *"depto a 8 cuadras de Pichincha"*, usando índice offline de ~75 barrios de Rosario/localidades de Santa Fe, cálculo exacto Haversine (km) y caché local con fallback Photon.
+- **Corrector Ortográfico Offline ES/EN (`hadron_spellcheck.js`):** actúa en Notas y campos de texto largo (descripciones, observaciones, speech), subrayando con línea roja ondulada las palabras mal escritas, mostrando popover de sugerencias al pasar el mouse y permitiendo sumar palabras al diccionario personal o reiniciarlo desde *Opciones → General*.
+
 ## [1.3.0-nightly.12] — Sprint AF (Calendario Continuo 70/30, Carriles Multidia y CRM Semanal Editable)
 - **Calendario más alto y proporción 7/10 — 3/10:** celdas más altas (`132px`) para mostrar cómodamente 3+ eventos/tareas por día y cronología ensanchada al 30% del ancho.
 - **Carriles continuos (*lane layout*) para eventos multidia:** cada evento de varios días mantiene siempre la misma altura visual horizontal entre casillas, ordenándose por encima de tareas puntuales sin perder continuidad.

@@ -202,12 +202,16 @@
     const trimmed = String(rawQuery || '').trim();
     if (!trimmed) return list;
 
-    const intent = parseQueryIntent(trimmed);
+    // Limpiar anotaciones previas de distancia
+    list.forEach(p => { if (p) { delete p._geoDistKm; delete p._geoAnchorLabel; } });
 
-    // Sprint Y: si está cargado HadronContextSearch (BM25 + Damerau-Levenshtein + sinónimos + geo),
-    // filtrar primero por intención numérica de precio/moneda y delegar el ranking textual al motor contextual.
+    // Sprint AG: Búsqueda Geo-Espacial Avanzada ("casa a 5 kilometros de tiro suizo", "cerca de pichincha")
+    const geoIntent = window.HadronGeoSearch ? window.HadronGeoSearch.parseGeoQuery(trimmed) : null;
+    const effectiveQuery = geoIntent ? (geoIntent.residual || '') : trimmed;
+    const intent = parseQueryIntent(effectiveQuery);
+
     if (window.HadronContextSearch) {
-      const priceFiltered = list.filter(p => {
+      let basePool = list.filter(p => {
         const eff = resolvePrice(p);
         if (intent.currency === 'USD' && eff.usd <= 0) return false;
         if (intent.currency === 'ARS' && eff.ars <= 0) return false;
@@ -218,15 +222,29 @@
         if (intent.minPrice !== null && (activePrice <= 0 || activePrice < intent.minPrice * 0.95)) return false;
         return true;
       });
+
+      if (geoIntent && window.HadronGeoSearch) {
+        const geoRes = window.HadronGeoSearch.filterByRadius(basePool, geoIntent, () => {
+          document.getElementById('searchInput')?.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        if (geoRes) {
+          basePool = geoRes.properties;
+        }
+      }
+
       const textQuery = intent.tokens.join(' ').trim();
-      if (!textQuery) return priceFiltered;
+      if (!textQuery) return basePool;
       const fieldSpecs = [
         { get: p => `${p.code || ''} ${p.address || ''} ${p.mpTitle || ''}`, weight: 3.2 },
-        { get: p => `${p.location || ''} ${p.betweenStreets || ''} ${p.propertyType || ''} ${p.operationType || ''} ${p.type || ''}`, weight: 2.5 },
+        { get: p => `${p.neighborhood || ''} ${p.location || ''} ${p.betweenStreets || ''} ${p.propertyType || ''} ${p.operationType || ''} ${p.type || ''}`, weight: 2.5 },
         { get: p => `${p.surfaces || ''} ${p.features || ''} ${p.services || ''} ${(p.tracking && p.tracking.owner) || ''}`, weight: 1.8 },
         { get: p => `${p.description || ''} ${p.postText || ''} ${(p.tracking && p.tracking.notes) || ''} ${(p.tracking && p.tracking.observations) || ''} ${p.price || ''}`, weight: 1.0 }
       ];
-      return window.HadronContextSearch.search(priceFiltered, textQuery, fieldSpecs);
+      const ranked = window.HadronContextSearch.search(basePool, textQuery, fieldSpecs);
+      if (geoIntent) {
+        ranked.sort((a, b) => (a._geoDistKm ?? 9999) - (b._geoDistKm ?? 9999));
+      }
+      return ranked;
     }
 
     const scored = [];
