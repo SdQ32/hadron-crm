@@ -1,5 +1,8 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.0-nightly.14] — Sprint AH (Pestañas Múltiples Estilo Navegador en Notas)
+- **Barra de pestañas múltiples en la parte superior de Notas:** abrí varias notas en simultáneo e intercambiá entre ellas en un clic (estilo navegador/Obsidian), con ícono de categoría, cierre individual (`×` o clic central del mouse), botón `+` para abrir nueva nota en pestaña y persistencia automática de pestañas abiertas entre sesiones.
+
 ## [1.3.0-nightly.13] — Sprint AG (Búsqueda Geo-Espacial Avanzada y Corrector Ortográfico Offline ES/EN)
 - **Búsqueda Geo-Espacial por radio en kilómetros (`hadron_geo_search.js`):** nuevo motor en 3 capas integrado al buscador de Propiedades y a la Paleta Global (`Ctrl+K`) para entender consultas naturales como *"casa a 5 kilómetros de Tiro Suizo"* o *"depto a 8 cuadras de Pichincha"*, usando índice offline de ~75 barrios de Rosario/localidades de Santa Fe, cálculo exacto Haversine (km) y caché local con fallback Photon.
 - **Corrector Ortográfico Offline ES/EN (`hadron_spellcheck.js`):** actúa en Notas y campos de texto largo (descripciones, observaciones, speech), subrayando con línea roja ondulada las palabras mal escritas, mostrando popover de sugerencias al pasar el mouse y permitiendo sumar palabras al diccionario personal o reiniciarlo desde *Opciones → General*.

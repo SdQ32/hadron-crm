@@ -155,6 +155,7 @@
     categories: [],
     activeCategory: 'ALL',
     activeNoteId: null,
+    openTabIds: [],
     readOnlyPreview: false, // false = Live Preview / Editable | true = Vista Previa no editable
     livePreviewEnabled: true,
     activeLineIdx: -1,
@@ -223,6 +224,7 @@
     bindUi() {
       // Nueva nota (botón "+" junto al buscador)
       document.getElementById('btnNewNote')?.addEventListener('click', () => this.createNewNote());
+      document.getElementById('btnNoteNewTab')?.addEventListener('click', () => this.createNewNote());
 
       // Importación .md desde Archivos y Exportaciones (siempre asigna categoría "General")
       document.getElementById('btnImportMdFromFiles')?.addEventListener('click', () => {
@@ -740,7 +742,9 @@
       });
       if (res.ok) {
         this.notes = this.notes.filter(n => n.id !== note.id);
-        this.activeNoteId = this.notes.length ? this.notes[0].id : null;
+        this.openTabIds = (this.openTabIds || []).filter(tid => tid !== note.id);
+        this._persistOpenTabs();
+        this.activeNoteId = this.openTabIds.length ? this.openTabIds[this.openTabIds.length - 1] : (this.notes.length ? this.notes[0].id : null);
         this.activeLineIdx = -1;
         this.renderAll();
         this.app?.toast('Nota eliminada.', 'info');
@@ -892,9 +896,15 @@
     },
 
     renderEditor() {
+      this._syncOpenTabs();
       const emptyEl = document.getElementById('notesEmptyState');
       const editorEl = document.getElementById('notesEditorWrap');
       const note = this.getActiveNote();
+      if (note && !this.openTabIds.includes(note.id)) {
+        this.openTabIds.push(note.id);
+        this._persistOpenTabs();
+      }
+      this.renderNoteTabs();
       if (!note) {
         emptyEl?.classList.remove('hidden');
         editorEl?.classList.add('hidden');
@@ -1308,6 +1318,88 @@
         this.renderEditor();
         this.saveActiveNote?.();
       }
+    },
+
+    _persistOpenTabs() {
+      try { localStorage.setItem('hadron_notes_open_tabs_v1', JSON.stringify(this.openTabIds || [])); } catch (_) {}
+    },
+
+    _syncOpenTabs() {
+      if (!this._tabsLoaded) {
+        this._tabsLoaded = true;
+        try {
+          const saved = JSON.parse(localStorage.getItem('hadron_notes_open_tabs_v1') || '[]');
+          if (Array.isArray(saved)) this.openTabIds = saved;
+        } catch (_) {}
+      }
+      const validIds = new Set((this.notes || []).map(n => n.id));
+      this.openTabIds = (this.openTabIds || []).filter((id, idx, arr) => validIds.has(id) && arr.indexOf(id) === idx);
+    },
+
+    closeNoteTab(tabId) {
+      const idx = (this.openTabIds || []).indexOf(tabId);
+      if (idx === -1) return;
+      this.openTabIds.splice(idx, 1);
+      this._persistOpenTabs();
+      if (this.activeNoteId === tabId) {
+        const nextId = this.openTabIds[idx] || this.openTabIds[idx - 1] || null;
+        this.activeNoteId = nextId;
+        this.activeLineIdx = -1;
+      }
+      this.renderNotesList();
+      this.renderEditor();
+    },
+
+    renderNoteTabs() {
+      const wrap = document.getElementById('noteTabsBarWrap');
+      const listEl = document.getElementById('noteTabsList');
+      if (!wrap || !listEl) return;
+      const openNotes = (this.openTabIds || [])
+        .map(id => (this.notes || []).find(n => n.id === id))
+        .filter(Boolean);
+
+      if (!openNotes.length && !(this.notes || []).length) {
+        wrap.classList.add('hidden');
+        return;
+      }
+      wrap.classList.remove('hidden');
+
+      listEl.innerHTML = openNotes.map(n => {
+        const active = n.id === this.activeNoteId;
+        const icon = typeof this.getCategoryIcon === 'function' ? this.getCategoryIcon(n.category || 'General') : '📝';
+        return `
+          <div data-note-tab="${esc(n.id)}" title="${esc(n.title || n.filename)}" class="hadron-note-tab ${active ? 'active' : ''} group flex items-center gap-1.5 px-2.5 py-1.5 text-xs cursor-pointer select-none border border-b-0 border-white/10">
+            <span class="text-[11px] shrink-0">${esc(icon)}</span>
+            <span class="truncate flex-1 font-medium">${esc(n.title || 'Sin título')}</span>
+            <button type="button" data-close-tab="${esc(n.id)}" title="Cerrar pestaña" class="w-4 h-4 rounded hover:bg-white/15 flex items-center justify-center text-[11px] leading-none shrink-0 ${active ? 'opacity-75 hover:opacity-100' : 'opacity-0 group-hover:opacity-75 hover:!opacity-100'} transition">×</button>
+          </div>`;
+      }).join('');
+
+      listEl.querySelectorAll('[data-note-tab]').forEach(tabEl => {
+        tabEl.addEventListener('click', (e) => {
+          if (e.target.closest('[data-close-tab]')) return;
+          const id = tabEl.dataset.noteTab;
+          if (id && id !== this.activeNoteId) {
+            this.activeNoteId = id;
+            this.activeLineIdx = -1;
+            this.renderNotesList();
+            this.renderEditor();
+          }
+        });
+        tabEl.addEventListener('auxclick', (e) => {
+          if (e.button === 1) {
+            e.preventDefault();
+            this.closeNoteTab(tabEl.dataset.noteTab);
+          }
+        });
+      });
+
+      listEl.querySelectorAll('[data-close-tab]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.closeNoteTab(btn.dataset.closeTab);
+        });
+      });
     }
   };
 })();

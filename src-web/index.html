@@ -1086,6 +1086,11 @@
 
         <!-- VENTANA CENTRAL DE NOTA (COLUMNA ÚNICA, CRECE HACIA ABAJO) -->
         <div class="flex-1 min-w-0 flex flex-col">
+          <!-- BARRA DE PESTAÑAS MÚLTIPLES ESTILO NAVEGADOR PARA MULTITASKING -->
+          <div id="noteTabsBarWrap" class="hidden flex items-end gap-1 px-2.5 pt-2 bg-black/30 border-b border-white/10 overflow-x-auto shrink-0">
+            <div id="noteTabsList" class="flex items-end gap-1 min-w-0"></div>
+            <button id="btnNoteNewTab" type="button" class="w-7 h-7 mb-1 shrink-0 rounded-lg hover:bg-white/10 text-[#98989d] hover:text-white flex items-center justify-center text-sm font-bold transition" title="Nueva nota en pestaña">+</button>
+          </div>
           <div id="notesEmptyState" class="p-12 text-center space-y-3 my-auto">
             <div class="text-3xl">📝</div>
             <h3 class="text-base font-semibold text-white">Tus Notas Interconectadas (.md)</h3>
@@ -2094,7 +2099,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.0-nightly.13</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.0-nightly.14</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>
