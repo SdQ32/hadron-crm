@@ -1,5 +1,10 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.0-nightly.16] — Auditorías 2 y 3 (Núcleo Frontend, Rendimiento y Privacidad)
+- **0 diálogos nativos del navegador (`alert`/`confirm`/`prompt`):** se reemplazaron los últimos 3 `alert()` restantes en `hadron_api_bridge.js` y `hadron_themes.js` por notificaciones *toast* internas coherentes con la estética de HADRON.
+- **Optimización de temporizadores en segundo plano:** se blindaron los intervalos del Mapa SIG (inactivo fuera de *Propiedades*) y del carrusel de *Proyecto de Negocios* (inactivo cuando el panel lateral está oculto) para evitar trabajo innecesario de CPU/DOM.
+- **Integridad estructural y privacidad verificadas:** 0 IDs duplicados en `index.html`, 23/23 módulos JS validados con `node --check` y 0 fugas de datos personales en todo el frontend.
+
 ## [1.3.0-nightly.15] — Auditoría 1 (Backend Rust, SQLite WAL y Pruebas Unitarias)
 - **Hardening de concurrencia SQLite (`storage.rs`):** se incorporaron `PRAGMA busy_timeout = 5000` y `PRAGMA temp_store = MEMORY` junto a `WAL`, `synchronous = NORMAL` y `foreign_keys = ON`, previniendo bloqueos `SQLITE_BUSY` durante operaciones concurrentes de autoguardado, backups y notas.
 - **Auditoría de seguridad de memoria y comandos:** verificados 0 `.unwrap()` en rutas de producción (6.617 líneas de Rust), 36/36 comandos `#[tauri::command]` registrados correctamente en `lib.rs` y 0 fugas de datos personales.

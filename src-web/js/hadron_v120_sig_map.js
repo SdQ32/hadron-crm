@@ -811,6 +811,7 @@
       });
     });
     setInterval(() => {
+      if (window.HadronApp && window.HadronApp.state && window.HadronApp.state.mainTab !== 'propiedades') return;
       const p = getSelectedProp();
       if (p && p.id !== currentPropId) syncFieldsFromSelectedProp(true);
     }, 450);

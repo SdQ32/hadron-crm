@@ -389,7 +389,7 @@
         overlay.remove();
         window.location.reload();
       } catch (err) {
-        alert('No se pudo inicializar la carpeta: ' + String(err));
+        window.HadronApp?.toast?.('No se pudo inicializar la carpeta: ' + String(err), 'error');
       }
     });
 
@@ -401,7 +401,7 @@
           window.location.reload();
         }
       } catch (err) {
-        alert('No se pudo abrir el selector de carpetas: ' + String(err));
+        window.HadronApp?.toast?.('No se pudo abrir el selector de carpetas: ' + String(err), 'error');
       }
     });
   }

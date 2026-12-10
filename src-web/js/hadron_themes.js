@@ -218,7 +218,7 @@
 
     document.getElementById('btnSaveCustomTheme').addEventListener('click', () => {
       const name = (document.getElementById('ctName').value || '').trim();
-      if (!name) return alert('Escribí un nombre para el tema.');
+      if (!name) { window.HadronApp?.toast?.('Escribí un nombre para el tema.', 'error'); return; }
       const mode = document.getElementById('ctMode').value || 'dark';
       const bg = document.getElementById('ctBg').value;
       const surface = document.getElementById('ctSurface').value;

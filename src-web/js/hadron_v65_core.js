@@ -169,6 +169,8 @@
 
       clearInterval(this.goalsTimer);
       this.goalsTimer = setInterval(() => {
+        const rail = document.getElementById('rightRailColumn');
+        if (rail && rail.classList.contains('hidden')) return;
         this.goalsPage = this.goalsPage === 0 ? 1 : 0;
         this.renderCarouselGoals(true);
       }, 60000);
