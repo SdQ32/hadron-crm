@@ -153,27 +153,22 @@
       const origRail = window.HadronV5.renderRightRail.bind(window.HadronV5);
 
       // Primera apertura del día: activar resumen semanal paginado si todavía no se vio hoy
-      const now = new Date();
-      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      this.briefPage = 0;
-      try {
-        const lastSeen = localStorage.getItem('hadron_daily_brief_date');
-        if (lastSeen !== todayKey) {
-          this.goalsPage = 2; // 2 = Resumen de tareas y eventos de la semana
-          localStorage.setItem('hadron_daily_brief_date', todayKey);
-        }
-      } catch (_) {}
+      this.goalsPage = 0;
+      this._dailyBriefChecked = false;
 
       window.HadronV5.renderRightRail = function () {
         origRail();
         self.renderCarouselGoals();
         if (window.HadronV6) window.HadronV6.renderFilteredTasks();
         self.bindTaskClickToEdit('#railTasksList');
+        if (!self._dailyBriefChecked) {
+          self._dailyBriefChecked = true;
+          setTimeout(() => self.maybeShowDailyUpcoming7DaysModal(), 650);
+        }
       };
 
       clearInterval(this.goalsTimer);
       this.goalsTimer = setInterval(() => {
-        if (this.goalsPage === 2) return; // No interrumpir lectura del resumen semanal
         this.goalsPage = this.goalsPage === 0 ? 1 : 0;
         this.renderCarouselGoals(true);
       }, 60000);
@@ -185,9 +180,7 @@
       const goals = window.HadronV5.getGoals();
       const { esc } = this.app;
 
-      // Si no hay metas configuradas pero es la primera apertura del día con tareas próximas, mostrar igual el resumen
-      const briefItems = this.getUpcomingWeekBriefItems();
-      if (!goals && this.goalsPage !== 2) return;
+      if (!goals) return;
 
       const wk = window.HadronV5.getCurrentWeekStats();
       const yrSales = window.HadronV5.getAnnualSalesStats(new Date().getFullYear());
@@ -243,42 +236,12 @@
           ${bigBar('Salario Mensual Prom.', Math.round(yrSales.avgMonthlySalaryUsd), salaryTarget, '#bf5af2', ' USD')}
         </div>`;
 
-      // Slide 2: Resumen diario paginado de tareas y eventos próximos en la semana (7 días)
-      const perPage = 3;
-      const totalPages = Math.max(1, Math.ceil(briefItems.length / perPage));
-      this.briefPage = Math.max(0, Math.min(this.briefPage || 0, totalPages - 1));
-      const slice = briefItems.slice(this.briefPage * perPage, (this.briefPage + 1) * perPage);
-      const prioDot = (p) => p === 'Alta' ? '#ff453a' : (p === 'Media' ? '#ff9f0a' : '#30d158');
-      const slide2 = `
-        <div class="flex flex-col justify-start h-full gap-1.5">
-          <div class="flex items-center justify-between shrink-0">
-            <span class="text-[11px] uppercase tracking-wider text-[#30d158] font-bold">Próximos 7 días (${briefItems.length})</span>
-            ${totalPages > 1 ? `
-              <div class="flex items-center gap-1">
-                <button type="button" data-brief-nav="-1" class="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] text-white font-bold" ${this.briefPage === 0 ? 'disabled style="opacity:0.35"' : ''}>◀</button>
-                <span class="text-[10px] font-mono-code text-[#d1d1d6]">${this.briefPage + 1}/${totalPages}</span>
-                <button type="button" data-brief-nav="1" class="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] text-white font-bold" ${this.briefPage >= totalPages - 1 ? 'disabled style="opacity:0.35"' : ''}>▶</button>
-              </div>` : ''}
-          </div>
-          <div class="space-y-1.5 flex-1 flex flex-col justify-start items-stretch">
-            ${slice.length ? slice.map(it => `
-              <button type="button" data-brief-task="${esc(it.id)}" class="w-full text-left px-2 py-1.5 rounded-lg bg-black/45 hover:bg-white/10 border border-white/10 transition-colors flex items-center justify-between gap-2">
-                <div class="min-w-0 flex items-center gap-1.5">
-                  <span style="width:7px;height:7px;border-radius:999px;background:${prioDot(it.priority)};flex-shrink:0"></span>
-                  <span class="text-[11px] text-white font-medium truncate">${esc(it.title)}</span>
-                </div>
-                <span class="text-[10px] font-mono-code text-[#64d2ff] shrink-0">${it.date.slice(5)}${it.time ? ' ' + it.time : ''}</span>
-              </button>`).join('') : '<div class="text-xs text-[#98989d] text-center py-3">Sin tareas ni eventos pendientes para los próximos 7 días.</div>'}
-          </div>
-        </div>`;
-
       const animCls = animate ? 'cu-sweep-in' : '';
-      const activeSlide = this.goalsPage === 2 ? slide2 : (this.goalsPage === 1 ? slide1 : slide0);
+      const activeSlide = this.goalsPage === 1 ? slide1 : slide0;
       goalsBody.innerHTML = `
         <div class="flex flex-col justify-between h-full min-h-[155px]">
-          <div class="flex-1 flex flex-col ${this.goalsPage === 2 ? 'justify-start' : 'justify-center'} ${animCls}">${activeSlide}</div>
+          <div class="flex-1 flex flex-col justify-center ${animCls}">${activeSlide}</div>
           <div class="flex items-center justify-center gap-2 pt-2 mt-1">
-            <button type="button" data-gpage="2" class="w-5 h-1.5 rounded-full transition-all ${this.goalsPage === 2 ? 'bg-[#30d158]' : 'bg-white/20 hover:bg-white/40'}" title="Resumen semanal (7 días)"></button>
             <button type="button" data-gpage="0" class="w-5 h-1.5 rounded-full transition-all ${this.goalsPage === 0 ? 'bg-[#0a84ff]' : 'bg-white/20 hover:bg-white/40'}" title="Metas semanales"></button>
             <button type="button" data-gpage="1" class="w-5 h-1.5 rounded-full transition-all ${this.goalsPage === 1 ? 'bg-[#ff9f0a]' : 'bg-white/20 hover:bg-white/40'}" title="Ventas anuales y salario"></button>
           </div>
@@ -288,13 +251,56 @@
         this.goalsPage = Number(b.dataset.gpage);
         this.renderCarouselGoals(true);
       }));
-      goalsBody.querySelectorAll('[data-brief-nav]').forEach(b => b.addEventListener('click', () => {
-        this.briefPage = Math.max(0, Math.min(totalPages - 1, (this.briefPage || 0) + Number(b.dataset.briefNav)));
-        this.renderCarouselGoals(false);
-      }));
-      goalsBody.querySelectorAll('[data-brief-task]').forEach(b => b.addEventListener('click', () => {
-        if (typeof this.openTaskEditor === 'function') this.openTaskEditor(b.dataset.briefTask);
-      }));
+    },
+
+    // Aviso diario único (primera apertura del día): modal estilo recordatorio de Próximos 7 días
+    maybeShowDailyUpcoming7DaysModal() {
+      const now = new Date();
+      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      try {
+        if (localStorage.getItem('hadron_daily_brief_date') === todayKey) return;
+      } catch (_) {}
+      const briefItems = this.getUpcomingWeekBriefItems();
+      try { localStorage.setItem('hadron_daily_brief_date', todayKey); } catch (_) {}
+      if (!briefItems.length) return;
+
+      const modal = document.getElementById('upcoming7DaysModal');
+      const list = document.getElementById('upcoming7DaysList');
+      const countEl = document.getElementById('upcoming7DaysCount');
+      if (!modal || !list) return;
+
+      const { esc } = this.app;
+      const prioDot = (p) => p === 'Alta' ? '#ff453a' : (p === 'Media' ? '#ff9f0a' : '#30d158');
+      if (countEl) countEl.textContent = String(briefItems.length);
+      list.innerHTML = briefItems.map((it) => `
+        <button type="button" data-u7-task="${esc(it.id)}" class="w-full text-left px-3 py-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 transition flex items-center justify-between gap-3">
+          <div class="min-w-0 flex items-center gap-2.5">
+            <span style="width:8px;height:8px;border-radius:999px;background:${prioDot(it.priority)};flex-shrink:0"></span>
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-white truncate">${esc(it.title)}</div>
+              ${it.priority ? `<div class="text-[10.5px] text-[#98989d]">Prioridad ${esc(it.priority)} · Clic para editar</div>` : ''}
+            </div>
+          </div>
+          <span class="text-[11px] font-mono-code text-[#64d2ff] shrink-0">${esc(it.date)}${it.time ? ' · ' + esc(it.time) : ''}</span>
+        </button>
+      `).join('');
+
+      const closeModal = () => {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      };
+      list.querySelectorAll('[data-u7-task]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          closeModal();
+          if (typeof this.openTaskEditor === 'function') this.openTaskEditor(btn.dataset.u7Task);
+        });
+      });
+      document.getElementById('btnCloseUpcoming7Days')?.addEventListener('click', closeModal, { once: true });
+      document.getElementById('btnCloseUpcoming7DaysBottom')?.addEventListener('click', closeModal, { once: true });
+      modal.addEventListener('mousedown', (e) => { if (e.target === modal) closeModal(); }, { once: true });
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
     },
 
     // 4. Tasks Editable on Click (from Rail, Calendar, or Chronology)

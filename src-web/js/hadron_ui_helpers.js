@@ -139,4 +139,55 @@
     });
   };
 
+
+  // Modal flotante interno de confirmación (reemplaza window.confirm nativo en WebView2/Tauri)
+  window.HadronConfirm = function (title, message, okLabel = 'Eliminar', isDanger = true) {
+    return new Promise((resolve) => {
+      const modal = document.getElementById('hadronConfirmModal');
+      const titleEl = document.getElementById('hadronConfirmTitle');
+      const msgEl = document.getElementById('hadronConfirmMessage');
+      const btnOk = document.getElementById('btnHadronConfirmOk');
+      const btnCancel = document.getElementById('btnHadronConfirmCancel');
+      const btnClose = document.getElementById('btnHadronConfirmClose');
+      if (!modal || !btnOk || !btnCancel) {
+        resolve(false);
+        return;
+      }
+      if (titleEl) titleEl.textContent = title || 'Confirmar acción';
+      if (msgEl) msgEl.textContent = message || '';
+      btnOk.textContent = okLabel || 'Confirmar';
+      btnOk.className = isDanger
+        ? 'px-4 py-1.5 rounded-lg bg-[#ff453a] hover:bg-[#ff5e54] text-white text-xs font-semibold transition'
+        : 'cu-btn-primary px-4 py-1.5 text-xs font-semibold';
+
+      let settled = false;
+      const finish = (val) => {
+        if (settled) return;
+        settled = true;
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        btnOk.removeEventListener('click', onOk);
+        btnCancel.removeEventListener('click', onCancel);
+        btnClose?.removeEventListener('click', onCancel);
+        modal.removeEventListener('mousedown', onBackdrop);
+        document.removeEventListener('keydown', onKey);
+        resolve(val);
+      };
+      const onOk = () => finish(true);
+      const onCancel = () => finish(false);
+      const onBackdrop = (e) => { if (e.target === modal) finish(false); };
+      const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); finish(false); } };
+
+      btnOk.addEventListener('click', onOk);
+      btnCancel.addEventListener('click', onCancel);
+      btnClose?.addEventListener('click', onCancel);
+      modal.addEventListener('mousedown', onBackdrop);
+      document.addEventListener('keydown', onKey);
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      requestAnimationFrame(() => btnCancel.focus());
+    });
+  };
+
 })();

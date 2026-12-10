@@ -1,5 +1,12 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.0-nightly.11] — Sprint AE (Confirmación Interna, HUD en Esquina y Recordatorio Diario 7 Días)
+- **Confirmación segura en modal interno para Notas y Categorías:** se reemplazó `window.confirm()` por `#hadronConfirmModal` (`window.HadronConfirm`), evitando cualquier eliminación prematura antes de la confirmación explícita y manteniendo la estética de HADRON.
+- **Reubicación de Condiciones clave y Factores técnicos:** el bloque de *Apto Crédito*, *Estado*, *Antigüedad*, *Orientación* y *Barrio/Zona* ahora se ubica entre *Superficies y medidas / Características* y *Servicios detallados* en la pestaña *Datos*.
+- **HUD de versión y guardado pegado a la esquina:** la píldora de estado ahora queda anclada en la esquina inferior izquierda (`bottom: 0; left: 0`).
+- **Persistencia global del panel lateral de Tareas y Eventos:** mostrar u ocultar la columna derecha se mantiene de forma uniforme al cambiar entre pestañas.
+- **Aviso diario de *Próximos 7 días*:** eliminado de la rotación de *Proyecto de Negocios* y convertido en modal estilo recordatorio con fondo difuminado, tareas clicables para editar y aparición automática una sola vez por día en la primera apertura.
+
 ## [1.3.0-nightly.10] — Sprint AD (Arquitectura de Uso, HUD y Flujos Continuos)
 - **Paleta de Comandos y Búsqueda Global (`Ctrl+K` / `Cmd+K`):** nuevo módulo `hadron_command_palette.js` integrado con `HadronContextSearch` para saltar al instante a cualquier propiedad, cliente, consulta, nota, tarea o acción rápida desde cualquier vista.
 - **Creación rápida desde Notas (`[[...]]`) sin salir de la nota:** elegir `+ Crear nuevo Cliente` o `+ Crear nueva Consulta/Búsqueda` abre un modal compacto sobre Notas, guarda el registro e inserta automáticamente el vínculo `[[...]]` en la línea activa.

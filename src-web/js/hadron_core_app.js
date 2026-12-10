@@ -264,24 +264,24 @@
       window.addEventListener('resize', updateMainNavUnderline);
       setTimeout(() => { updateMainNavUnderline(); showStatusHud(3200); }, 180);
 
-      // Columna derecha (Proyecto de Negocios + Tareas): auto-oculta en Notas y Calendario, colapsable manualmente en cualquier vista
-      const railHiddenByTab = { propiedades: false, crm: false, archivos: false, notas: true, calendario: true };
-      function applyRightRailVisibility(tab) {
+      // Columna derecha (Proyecto de Negocios + Tareas): estado global persistente al cambiar de pestañas
+      let rightRailHidden = false;
+      try { rightRailHidden = localStorage.getItem('hadron_right_rail_hidden') === '1'; } catch (_) {}
+      function applyRightRailVisibility() {
         const rail = document.getElementById('rightRailColumn');
         const btn = document.getElementById('btnToggleRightRail');
         if (!rail) return;
-        const shouldHide = Boolean(railHiddenByTab[tab]);
-        rail.classList.toggle('hidden', shouldHide);
+        rail.classList.toggle('hidden', rightRailHidden);
         if (btn) {
-          btn.setAttribute('aria-pressed', String(!shouldHide));
-          btn.classList.toggle('text-[#0a84ff]', !shouldHide);
-          btn.classList.toggle('border-[#0a84ff]/40', !shouldHide);
+          btn.setAttribute('aria-pressed', String(!rightRailHidden));
+          btn.classList.toggle('text-[#0a84ff]', !rightRailHidden);
+          btn.classList.toggle('border-[#0a84ff]/40', !rightRailHidden);
         }
       }
       document.getElementById('btnToggleRightRail')?.addEventListener('click', () => {
-        const curTab = state.mainTab || 'propiedades';
-        railHiddenByTab[curTab] = !railHiddenByTab[curTab];
-        applyRightRailVisibility(curTab);
+        rightRailHidden = !rightRailHidden;
+        try { localStorage.setItem('hadron_right_rail_hidden', rightRailHidden ? '1' : '0'); } catch (_) {}
+        applyRightRailVisibility();
       });
 
       // Menú contextual (⋮) de acciones secundarias en ficha de propiedad
@@ -311,14 +311,14 @@
         document.getElementById('sectionArchivos').classList.toggle('hidden', tab !== 'archivos');
         const secNotas = document.getElementById('sectionNotas');
         if (secNotas) secNotas.classList.toggle('hidden', tab !== 'notas');
-        applyRightRailVisibility(tab);
+        applyRightRailVisibility();
         if (tab === 'calendario' && window.HadronV6 && window.HadronV6.renderCalendar) window.HadronV6.renderCalendar();
         if (tab === 'crm') renderCrm();
         if (tab === 'archivos') refreshLogs();
         if (tab === 'propiedades') renderInspector();
         if (tab === 'notas' && window.HadronNotes) window.HadronNotes.refresh();
       }
-      applyRightRailVisibility(state.mainTab || 'propiedades');
+      applyRightRailVisibility();
       document.querySelectorAll('.main-tab-btn').forEach(b => b.addEventListener('click', () => switchMainTab(b.dataset.mainTab)));
 
       function switchCrmTab(tab) {

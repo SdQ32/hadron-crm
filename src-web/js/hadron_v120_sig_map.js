@@ -391,7 +391,19 @@
           </div>
         </div>
       `;
-      tabData.insertBefore(flagsBox, tabData.firstChild);
+      const surfEl = document.getElementById('fSurfaces') || document.getElementById('fFeatures');
+      const surfRow = surfEl ? surfEl.closest('.grid') : null;
+      if (surfRow && surfRow.parentElement === tabData) {
+        surfRow.insertAdjacentElement('afterend', flagsBox);
+      } else {
+        const srvEl = document.getElementById('fServices');
+        const srvWrap = srvEl ? srvEl.parentElement : null;
+        if (srvWrap && srvWrap.parentElement === tabData) {
+          tabData.insertBefore(flagsBox, srvWrap);
+        } else {
+          tabData.appendChild(flagsBox);
+        }
+      }
 
       document.getElementById('fAptCredit').addEventListener('change', (e) => {
         const p = getSelectedProp();

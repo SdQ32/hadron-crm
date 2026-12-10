@@ -307,7 +307,8 @@
       document.getElementById('btnDelCatDeleteAll')?.addEventListener('click', async () => {
         if (!this.pendingDeleteCategory) return;
         const cat = this.pendingDeleteCategory;
-        if (!confirm(`¿Eliminar definitivamente la categoría "${cat}" y TODAS las notas .md que contiene?`)) return;
+        const ok = await window.HadronConfirm("Eliminar categoría y notas", `¿Eliminar definitivamente la categoría "${cat}" y TODAS las notas .md que contiene? Esta acción no se puede deshacer.`, "Sí, eliminar todo", true);
+        if (!ok) return;
         await this.executeDeleteCategory(cat, 'delete_notes', 'General');
         closeDelCat();
       });
@@ -723,7 +724,8 @@
     async deleteActiveNote() {
       const note = this.getActiveNote();
       if (!note) return;
-      if (!confirm(`¿Eliminar definitivamente la nota "${note.title}" (${note.filename})?`)) return;
+      const ok = await window.HadronConfirm("Eliminar nota", `¿Eliminar definitivamente la nota "${note.title}" (${note.filename})?`, "Sí, eliminar nota", true);
+      if (!ok) return;
       const res = await fetch('/api/notes/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
