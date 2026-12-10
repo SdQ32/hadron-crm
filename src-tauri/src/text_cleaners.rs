@@ -786,11 +786,24 @@ mod tests {
     fn test_nightly_channel_isolation_names() {
         use crate::constants::{
             config_file_name, default_workspace_folder_name, is_nightly_build,
-            DEFAULT_WORKSPACE_DIR_NIGHTLY, CONFIG_FILE_NIGHTLY,
+            workspace_pointer_file_name, APP_VERSION, CONFIG_FILE_NIGHTLY, CONFIG_FILE_STABLE,
+            DEFAULT_WORKSPACE_DIR_NIGHTLY, DEFAULT_WORKSPACE_DIR_STABLE,
+            WORKSPACE_POINTER_NIGHTLY, WORKSPACE_POINTER_STABLE,
         };
-        assert!(is_nightly_build());
-        assert_eq!(default_workspace_folder_name(), DEFAULT_WORKSPACE_DIR_NIGHTLY);
-        assert_eq!(config_file_name(), CONFIG_FILE_NIGHTLY);
+        let expected_nightly = APP_VERSION.contains("-nightly");
+        assert_eq!(is_nightly_build(), expected_nightly);
+        if expected_nightly {
+            assert_eq!(default_workspace_folder_name(), DEFAULT_WORKSPACE_DIR_NIGHTLY);
+            assert_eq!(config_file_name(), CONFIG_FILE_NIGHTLY);
+            assert_eq!(workspace_pointer_file_name(), WORKSPACE_POINTER_NIGHTLY);
+        } else {
+            assert_eq!(default_workspace_folder_name(), DEFAULT_WORKSPACE_DIR_STABLE);
+            assert_eq!(config_file_name(), CONFIG_FILE_STABLE);
+            assert_eq!(workspace_pointer_file_name(), WORKSPACE_POINTER_STABLE);
+        }
+        assert_ne!(DEFAULT_WORKSPACE_DIR_NIGHTLY, DEFAULT_WORKSPACE_DIR_STABLE);
+        assert_ne!(CONFIG_FILE_NIGHTLY, CONFIG_FILE_STABLE);
+        assert_ne!(WORKSPACE_POINTER_NIGHTLY, WORKSPACE_POINTER_STABLE);
     }
 
     #[test]
