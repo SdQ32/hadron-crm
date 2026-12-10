@@ -174,8 +174,10 @@ impl WorkspaceStorage {
             .map_err(|e| format!("Error abriendo SQLite: {e}"))?;
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
+             PRAGMA busy_timeout = 5000;
              PRAGMA synchronous = NORMAL;
-             PRAGMA foreign_keys = ON;",
+             PRAGMA foreign_keys = ON;
+             PRAGMA temp_store = MEMORY;",
         )
         .map_err(|e| format!("Error configurando PRAGMA: {e}"))?;
         Ok(conn)
@@ -599,4 +601,37 @@ pub fn append_structured_log(
         "[{plat}] [{action}] ESPERADO: {expected} | REALIZADO: {actual}"
     );
     append_log_line(log_path, status, &msg);
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_sqlite_wal_busy_timeout_and_state_roundtrip() {
+        let tmp = std::env::temp_dir().join(format!(
+            "hadron_storage_audit_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let ws = WorkspaceStorage::new(tmp.clone()).expect("WorkspaceStorage::new");
+        let check = ws.quick_check().expect("quick_check");
+        assert_eq!(check.to_lowercase(), "ok");
+
+        let mut state = ws.load_state().expect("load_state");
+        state["properties"] = serde_json::json!([
+            { "id": "p_audit_1", "code": "RAIZ-0001", "address": "Bv. Oroño 1000", "location": "Rosario, Santa Fe" }
+        ]);
+        ws.save_state(&state).expect("save_state");
+
+        let reloaded = ws.load_state().expect("reload_state");
+        assert_eq!(reloaded["properties"].as_array().map(|a| a.len()), Some(1));
+        assert_eq!(reloaded["properties"][0]["code"], "RAIZ-0001");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

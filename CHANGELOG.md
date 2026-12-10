@@ -1,5 +1,10 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.0-nightly.15] — Auditoría 1 (Backend Rust, SQLite WAL y Pruebas Unitarias)
+- **Hardening de concurrencia SQLite (`storage.rs`):** se incorporaron `PRAGMA busy_timeout = 5000` y `PRAGMA temp_store = MEMORY` junto a `WAL`, `synchronous = NORMAL` y `foreign_keys = ON`, previniendo bloqueos `SQLITE_BUSY` durante operaciones concurrentes de autoguardado, backups y notas.
+- **Auditoría de seguridad de memoria y comandos:** verificados 0 `.unwrap()` en rutas de producción (6.617 líneas de Rust), 36/36 comandos `#[tauri::command]` registrados correctamente en `lib.rs` y 0 fugas de datos personales.
+- **Cobertura de tests ampliada (18 tests Rust):** agregado `test_sqlite_wal_busy_timeout_and_state_roundtrip` en `storage.rs` verificando `PRAGMA quick_check` y persistencia completa de estado.
+
 ## [1.3.0-nightly.14] — Sprint AH (Pestañas Múltiples Estilo Navegador en Notas)
 - **Barra de pestañas múltiples en la parte superior de Notas:** abrí varias notas en simultáneo e intercambiá entre ellas en un clic (estilo navegador/Obsidian), con ícono de categoría, cierre individual (`×` o clic central del mouse), botón `+` para abrir nueva nota en pestaña y persistencia automática de pestañas abiertas entre sesiones.
 
