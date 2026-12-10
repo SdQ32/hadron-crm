@@ -225,6 +225,23 @@
       // Nueva nota (botón "+" junto al buscador)
       document.getElementById('btnNewNote')?.addEventListener('click', () => this.createNewNote());
       document.getElementById('btnNoteNewTab')?.addEventListener('click', () => this.createNewNote());
+      const notesAside = document.getElementById('notesSidebarAside');
+      const toggleAsideBtn = document.getElementById('btnToggleNotesSidebar');
+      if (notesAside && toggleAsideBtn) {
+        let collapsed = false;
+        try { collapsed = localStorage.getItem('hadron_notes_sidebar_collapsed') === '1'; } catch (_) {}
+        const syncAside = () => {
+          notesAside.classList.toggle('hadron-notes-rail-collapsed', collapsed);
+          toggleAsideBtn.setAttribute('aria-pressed', String(!collapsed));
+          toggleAsideBtn.classList.toggle('text-[#0a84ff]', !collapsed);
+        };
+        syncAside();
+        toggleAsideBtn.addEventListener('click', () => {
+          collapsed = !collapsed;
+          try { localStorage.setItem('hadron_notes_sidebar_collapsed', collapsed ? '1' : '0'); } catch (_) {}
+          syncAside();
+        });
+      }
 
       // Importación .md desde Archivos y Exportaciones (siempre asigna categoría "General")
       document.getElementById('btnImportMdFromFiles')?.addEventListener('click', () => {

@@ -34,3 +34,12 @@ HADRON es un CRM inmobiliario **local-first**, multiplataforma y de código abie
 - **`nightly`:** rama de integración y pruebas. Cada tag `v*-nightly.*` compila **solo Windows** y publica un **Pre-release** en GitHub Releases.
 - **`main`:** rama estable de producción. Cada tag estable `vX.Y.Z` compila **4 plataformas** (Windows `.exe`, macOS `.dmg`, Linux `.AppImage` + `.deb`, Android `.apk`) y publica como **Latest**.
 - **`check-rust.yml`:** corre automáticamente en cada push a `main` o `nightly` ejecutando `cargo check`, `cargo test --lib` (7 pruebas de integridad/limpieza) y `node --check` sobre todos los scripts JS.
+
+
+## Inventario Modular v1.3.0 (Estable)
+- **Backend Rust (`src-tauri/src/`, 10 módulos, 36 comandos IPC, 18 tests unitarios):**
+  - `storage.rs` (SQLite WAL + `busy_timeout = 5000` + `temp_store = MEMORY`), `commands.rs`, `parser_media.rs`, `text_cleaners.rs`, `backups.rs` (ZIP + SHA-256 + recuperación selectiva), `notes.rs` (CRUD Markdown + categorías), `exports.rs`, `constants.rs`, `lib.rs`, `main.rs`.
+- **Frontend Vanilla (`src-web/js/`, 23 módulos):**
+  - Núcleo y puente: `hadron_core_app.js`, `hadron_api_bridge.js`, `hadron_constants.js`, `hadron_ui_helpers.js`, `hadron_options_tabs.js`, `hadron_themes.js`, `hadron_loading_fx.js`, `hadron_alerts_audio.js`, `hadron_android_ux.js`.
+  - Módulos de negocio: `hadron_v5_modules.js`, `hadron_v6_calendar.js`, `hadron_v65_core.js`, `hadron_v66_geo_ux.js`, `hadron_v7_tasks_events.js`, `hadron_v8_search.js`, `hadron_v8_shared_pdf.js`, `hadron_v116_crm_ux.js`, `hadron_v120_sig_map.js`.
+  - Inteligencia local y productividad (v1.3.0): `hadron_context_search.js` (BM25 + sinónimos), `hadron_geo_search.js` (radio en km Haversine + índice local Rosario/Santa Fe + caché Photon), `hadron_notes_md.js` (Live Preview línea por línea + pestañas múltiples + `[[...]]`), `hadron_spellcheck.js` (corrector offline ES/EN), `hadron_command_palette.js` (`Ctrl+K`).

@@ -1,5 +1,13 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.0] — Lanzamiento Estable Multiplataforma (2026-12-09)
+Lanzamiento estable consolidado de la serie `v1.3.0` (integrando los Sprints W–AH y las 4 Auditorías de Calidad):
+- **Notas Markdown estilo Obsidian:** Live Preview línea por línea, pestañas múltiples tipo navegador, categorías personalizables con borrado/migración segura, vínculos bidireccionales `[[...]]`, creación rápida de clientes/consultas sin salir de la nota y corrector ortográfico offline ES/EN con diccionario personal reiniciable.
+- **Búsqueda Inteligente y Geo-Espacial (`Ctrl+K`):** paleta global de comandos, motor contextual BM25 y búsqueda por distancia real en kilómetros (Haversine) con índice offline de barrios de Rosario y localidades de Santa Fe.
+- **Mapa SIG y Ficha Técnica:** Mapa SIG colapsable integrado en *Datos* junto a la dirección, extracción automática de factores técnicos (*Apto Crédito*, estado, antigüedad, orientación, barrio/zona) y menú contextual `⋮` en ficha de propiedad.
+- **Calendario Continuo 70/30 y CRM:** carriles continuos para eventos multidia, clic simple que centra la cronología sin ocultar el mes, doble clic para crear tareas/eventos, agenda semanal editable con selector de día embebido, badges por canal en consultas y aviso diario único de *Próximos 7 días*.
+- **HUD Minimalista y Estabilidad:** encabezado centrado con subrayado animado, píldora de estado en esquina inferior izquierda con auto-fade, *Opciones* en 4 pestañas por frecuencia de uso (manteniendo Respaldos estrictamente dentro de *Opciones*), SQLite WAL endurecido con `busy_timeout = 5000`, 0 diálogos nativos, 0 `.unwrap()` en producción Rust y 18 tests unitarios.
+
 ## [1.3.0-nightly.16] — Auditorías 2 y 3 (Núcleo Frontend, Rendimiento y Privacidad)
 - **0 diálogos nativos del navegador (`alert`/`confirm`/`prompt`):** se reemplazaron los últimos 3 `alert()` restantes en `hadron_api_bridge.js` y `hadron_themes.js` por notificaciones *toast* internas coherentes con la estética de HADRON.
 - **Optimización de temporizadores en segundo plano:** se blindaron los intervalos del Mapa SIG (inactivo fuera de *Propiedades*) y del carrusel de *Proyecto de Negocios* (inactivo cuando el panel lateral está oculto) para evitar trabajo innecesario de CPU/DOM.

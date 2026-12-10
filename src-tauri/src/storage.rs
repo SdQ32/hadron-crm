@@ -619,16 +619,16 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&tmp);
         let ws = WorkspaceStorage::new(tmp.clone()).expect("WorkspaceStorage::new");
-        let check = ws.quick_check().expect("quick_check");
-        assert_eq!(check.to_lowercase(), "ok");
+        let ok = ws.check_sqlite_integrity().expect("check_sqlite_integrity");
+        assert!(ok, "PRAGMA quick_check debe devolver true");
 
-        let mut state = ws.load_state().expect("load_state");
+        let mut state = ws.load_database().expect("load_database");
         state["properties"] = serde_json::json!([
             { "id": "p_audit_1", "code": "RAIZ-0001", "address": "Bv. Oroño 1000", "location": "Rosario, Santa Fe" }
         ]);
-        ws.save_state(&state).expect("save_state");
+        ws.save_database(&state).expect("save_database");
 
-        let reloaded = ws.load_state().expect("reload_state");
+        let reloaded = ws.load_database().expect("reload_database");
         assert_eq!(reloaded["properties"].as_array().map(|a| a.len()), Some(1));
         assert_eq!(reloaded["properties"][0]["code"], "RAIZ-0001");
 

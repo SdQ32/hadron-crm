@@ -271,7 +271,8 @@
         const rail = document.getElementById('rightRailColumn');
         const btn = document.getElementById('btnToggleRightRail');
         if (!rail) return;
-        rail.classList.toggle('hidden', rightRailHidden);
+        rail.classList.remove('hidden');
+        rail.classList.toggle('hadron-rail-collapsed', rightRailHidden);
         if (btn) {
           btn.setAttribute('aria-pressed', String(!rightRailHidden));
           btn.classList.toggle('text-[#0a84ff]', !rightRailHidden);

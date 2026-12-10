@@ -1,12 +1,14 @@
-# HADRON CRM — Gestor Inmobiliario Local-First Multiplataforma
+# HADRON CRM — Gestor Inmobiliario Local-First Multiplataforma (v1.3.0)
 
-**HADRON** es un CRM inmobiliario 100% local (*local-first*), gratuito y de código abierto diseñado para corredores y estudios inmobiliarios. Funciona sin servidores externos obligatorios en **Windows 11**, **macOS** y **Android**, guardando toda tu cartera en SQLite local con backups portables en `.ZIP`.
+**HADRON** es un CRM inmobiliario 100% local (*local-first*), gratuito y de código abierto diseñado para corredores y estudios inmobiliarios. Funciona sin servidores externos obligatorios en **Windows**, **macOS**, **Linux** y **Android**, guardando toda tu cartera en SQLite local (modo WAL) con respaldos portables `.ZIP` verificados con SHA-256.
 
-## Características principales
-- **Cartera Local y Ficha Completa:** propiedades, documentación, seguimiento de visitas web, galería de fotos, PDF Compartido A4 y exportaciones Excel ejecutivas.
-- **CRM y Calendario Integrado:** clientes, consultas, agenda semanal, tareas/eventos recurrentes y proyectos de negocios.
-- **100% Privado y Local-First:** elegís dónde guardar tus datos en PC (incluso en un pendrive) y compartís o restaurás backups `.ZIP` entre PC y Android.
-- **Interfaz Adaptativa y Temas Extensibles:** estética Cupertino claro/oscuro automático, tipografía empresarial (`IBM Plex Sans`) modificable y modo táctil nativo para Android.
+## Características principales (v1.3.0)
+- **Cartera Local, Mapa SIG y Ficha Completa:** propiedades, factores técnicos (*Apto Crédito*, estado, antigüedad, orientación, barrio/zona), Mapa SIG interactivo integrado en *Datos*, galería de fotos, PDF Compartido A4 (Ley 13.154), PDF de Exposición y exportaciones Excel ejecutivas.
+- **Búsqueda Contextual y Geo-Espacial (`Ctrl+K`):** paleta global de comandos y búsqueda inteligente BM25 + cálculo de distancia Haversine en kilómetros (ej. *"casa a 5 kilómetros de Tiro Suizo"* o *"depto cerca de Pichincha"*).
+- **Notas Markdown Interconectadas:** editor con Live Preview línea por línea, pestañas múltiples estilo navegador, categorías con íconos personalizables, vínculos bidireccionales `[[...]]` con el CRM, creación rápida sin salir de la nota y corrector ortográfico offline ES/EN con diccionario personal.
+- **CRM y Calendario Continuo 70/30:** cartera de clientes A/B/C, consultas con badges por canal de ingreso, agenda semanal editable (Lunes a Domingo), tareas/eventos recurrentes y multidia en carriles continuos, y aviso diario único de *Próximos 7 días*.
+- **100% Privado y Local-First:** elegís dónde guardar tus datos locales y creás, restaurás o recuperás selectivamente respaldos `.ZIP` con integridad SHA-256.
+- **Arquitectura Nativa:** núcleo en **Tauri 2.0 + Rust + SQLite WAL** con interfaz ligera en HTML/CSS/JS Vanilla, temas personalizables y soporte táctil para Android.
 
 ## Licencia y Marca
 - **Código fuente:** distribuido bajo licencia **GNU GPL v3.0 (`GPL-3.0-only`)**. Podés usar, estudiar, compartir y crear forks respetando la licencia GPL-3.0 y manteniendo el código derivado abierto bajo la misma licencia.
