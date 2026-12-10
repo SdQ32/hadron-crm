@@ -674,8 +674,12 @@
                 return `<button type="button" data-open-cl-inq="${esc(q.id)}" class="px-1.5 py-0.5 rounded bg-[#30d158]/20 text-[#30d158] hover:bg-[#30d158]/35 text-[10px]" title="Abrir consulta/búsqueda">💬 ${esc(q.businessType || 'Búsqueda')}${q.propertyCode ? ' · ' + esc(q.propertyCode) : ''}</button>`;
               }).join('');
             })()}</div><div class="text-[11px] text-[#98989d]">${esc(c.notes || '')}</div></td>
-            <td class="py-2 px-2 text-center"><button type="button" data-del-cl="${esc(c.id)}" class="text-[#ff453a] font-bold">×</button></td>
+            <td class="py-2 px-2 text-center whitespace-nowrap">
+              <button type="button" data-note-cl="${esc(c.id)}" class="px-1.5 py-0.5 rounded bg-[#bf5af2]/15 text-[#d8b4fe] hover:bg-[#bf5af2]/30 text-[11px] mr-1" title="Abrir o crear nota de este cliente">📝${(window.HadronNotes && window.HadronNotes.countNotesForEntity) ? (window.HadronNotes.countNotesForEntity('client', c.id) || '') : ''}</button>
+              <button type="button" data-del-cl="${esc(c.id)}" class="text-[#ff453a] font-bold px-1">×</button>
+            </td>
           </tr>`).join('') : '<tr><td colspan="7" class="py-6 text-center text-[#98989d]">Sin clientes cargados todavía.</td></tr>';
+        clBody.querySelectorAll('[data-note-cl]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); if (window.HadronNotes && window.HadronNotes.openOrCreateEntityNote) window.HadronNotes.openOrCreateEntityNote('client', b.dataset.noteCl); }));
         clBody.querySelectorAll('[data-del-cl]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); state.clients = state.clients.filter(x => x.id !== b.dataset.delCl); markDirty(); renderCrm(); }));
         clBody.querySelectorAll('[data-open-cl]').forEach(tr => tr.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; if (window.HadronV65) window.HadronV65.openClientEditor(tr.dataset.openCl); }));
         clBody.querySelectorAll('[data-open-cl-inq]').forEach(b => b.addEventListener('click', (ev) => {
@@ -717,10 +721,14 @@
               <td class="py-2 px-2">${window.HadronChannelBadge(inq.channel)} <span class="ml-1 px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono-code">${esc(inq.leadTag || 'POT')}</span><div class="text-[10px] text-[#64d2ff]">${esc(inq.businessType || 'Compra')} · ${esc(inq.loyaltyStatus || '')}</div></td>
               <td class="py-2 px-2">${inq.propertyCode ? `<button type="button" data-jump-prop="${esc(inq.propertyCode)}" class="font-mono-code text-[#64d2ff] hover:underline font-semibold">${esc(inq.propertyCode)} →</button>` : '<span class="text-[#98989d]">Búsqueda abierta</span>'}<div class="text-[11px] text-[#aeaeb2] line-clamp-2">${esc(inq.notes || '')}</div></td>
               <td class="py-2 px-2 text-right font-mono-code">${budget > 0 ? (inq.currency === 'ARS' ? '$ ' : 'U$D ') + budget.toLocaleString('es-AR') : '—'}</td>
-              <td class="py-2 px-2">${matches.length ? `<span class="px-2 py-0.5 rounded-full bg-[#30d158]/20 text-[#30d158] font-semibold">${matches.length} coincidencia(s)</span>` : '<span class="text-[#98989d]">—</span>'}</td>
-              <td class="py-2 px-2 text-center"><button type="button" data-del-inq="${esc(inq.id)}" class="text-[#ff453a] font-bold px-1">×</button></td>
+              <td class="py-2 px-2 whitespace-nowrap min-w-[148px]">${matches.length ? `<span class="inline-flex items-center whitespace-nowrap shrink-0 px-2.5 py-0.5 rounded-full bg-[#30d158]/20 text-[#30d158] text-[11px] font-semibold">${matches.length} coincidencia(s)</span>` : '<span class="text-[#98989d]">—</span>'}</td>
+              <td class="py-2 px-2 text-center whitespace-nowrap">
+                <button type="button" data-note-inq="${esc(inq.id)}" class="px-1.5 py-0.5 rounded bg-[#bf5af2]/15 text-[#d8b4fe] hover:bg-[#bf5af2]/30 text-[11px] mr-1" title="Abrir o crear nota de esta consulta">📝${(window.HadronNotes && window.HadronNotes.countNotesForEntity) ? (window.HadronNotes.countNotesForEntity('inquiry', inq.id) || '') : ''}</button>
+                <button type="button" data-del-inq="${esc(inq.id)}" class="text-[#ff453a] font-bold px-1">×</button>
+              </td>
             </tr>`;
         }).join('') : '<tr><td colspan="7" class="py-6 text-center text-[#98989d]">Sin consultas registradas todavía.</td></tr>';
+        inqBody.querySelectorAll('[data-note-inq]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); if (window.HadronNotes && window.HadronNotes.openOrCreateEntityNote) window.HadronNotes.openOrCreateEntityNote('inquiry', b.dataset.noteInq); }));
         inqBody.querySelectorAll('[data-del-inq]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); state.inquiries = state.inquiries.filter(x => x.id !== b.dataset.delInq); markDirty(); renderAll(); }));
         inqBody.querySelectorAll('[data-jump-prop]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); if (window.HadronV5) window.HadronV5.jumpToPropertyByCode(b.dataset.jumpProp); }));
         inqBody.querySelectorAll('[data-open-inq]').forEach(tr => tr.addEventListener('click', () => { if (window.HadronV5) window.HadronV5.openInquiryModal(tr.dataset.openInq); }));
@@ -1192,6 +1200,11 @@
       document.getElementById('btnExpInq')?.addEventListener('click', () => runPostExport('/api/export/excel-inquiries', 'Excel Consultas', 'Abrir Excel'));
       document.getElementById('btnExpAgenda')?.addEventListener('click', () => runPostExport('/api/export/excel-agenda', 'Excel Agenda Semanal', 'Abrir Excel'));
       document.getElementById('btnExpSold')?.addEventListener('click', () => runPostExport('/api/export/excel-sold', 'Excel Vendido y Gráficas', 'Abrir Excel'));
+      document.getElementById('btnExpNotes')?.addEventListener('click', () => runPostExport('/api/notes/export', 'Notas por Categoría (.ZIP)', 'Abrir ZIP de Notas'));
+      document.getElementById('btnExportNotesFromTab')?.addEventListener('click', () => {
+        document.getElementById('noteContextMenu')?.classList.add('hidden');
+        runPostExport('/api/notes/export', 'Notas por Categoría (.ZIP)', 'Abrir ZIP de Notas');
+      });
       document.getElementById('btnTableExportExcel').addEventListener('click', () => runPostExport('/api/export/excel', 'Excel Ejecutivo', 'Abrir Excel'));
       document.getElementById('btnClientExcel').addEventListener('click', () => {
         const p = state.properties.find(x => x.id === state.selectedId);

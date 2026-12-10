@@ -136,7 +136,10 @@ impl WorkspaceStorage {
     }
 
     pub fn for_app(app: &tauri::AppHandle) -> Result<Self, String> {
-        let (root, _, _) = Self::resolve_workspace_for_app(app);
+        let (root, _, needs_setup) = Self::resolve_workspace_for_app(app);
+        if needs_setup {
+            return Err("Workspace pendiente de configuración inicial.".into());
+        }
         Self::new(root)
     }
 

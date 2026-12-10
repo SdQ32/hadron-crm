@@ -53,6 +53,7 @@ pub fn run() {
             commands::cmd_notes_delete,
             commands::cmd_notes_save_categories,
             commands::cmd_notes_delete_category,
+            commands::cmd_export_notes,
             commands::cmd_optimize_storage,
             commands::cmd_revert_optimization,
             commands::cmd_cleanup_portfolio_texts,

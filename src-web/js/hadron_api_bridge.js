@@ -196,7 +196,10 @@
             source: 'DolarAPI Oficial',
             updated_at: d.fechaActualizacion || new Date().toISOString()
           };
-          window.__TAURI__.core.invoke('cmd_save_config', { payload: { dollar_cache: payload } }).catch(() => {});
+          const needsSetup = Boolean(window.state && window.state.config && window.state.config.needs_workspace_setup);
+          if (!needsSetup) {
+            window.__TAURI__.core.invoke('cmd_save_config', { payload: { dollar_cache: payload } }).catch(() => {});
+          }
           logContractAudit('DOLLAR_OFFICIAL', 'Obtener cotización oficial > 0 y guardar caché', `avg=${avg} (compra=${buy}, venta=${sell})`, 'OK');
           return payload;
         }
@@ -442,11 +445,16 @@
       cmd: 'cmd_open_path',
       args: { path: (bodyObj && bodyObj.path) || '', reveal: Boolean(bodyObj && bodyObj.reveal) }
     };
+    if (url === '/api/open-url' && m === 'POST') return {
+      cmd: 'cmd_open_url',
+      args: { url: (bodyObj && bodyObj.url) || '' }
+    };
     if (url === '/api/pick-folder' && m === 'POST') return { cmd: 'cmd_pick_folder', args: {} };
     if (url === '/api/dollar-official' && m === 'GET') return { cmd: 'cmd_dollar_official', args: {} };
 
     // Notas Markdown (.md) interconectadas (Sprint Z)
     if (url === '/api/notes' && m === 'GET') return { cmd: 'cmd_notes_list', args: {} };
+    if (url === '/api/notes/export' && m === 'POST') return { cmd: 'cmd_export_notes', args: {} };
     if (url === '/api/notes/save' && m === 'POST') return { cmd: 'cmd_notes_save', args: { payload: bodyObj || {} } };
     if (url === '/api/notes/delete' && m === 'POST') return {
       cmd: 'cmd_notes_delete',
@@ -596,7 +604,8 @@
       const a = e.target && e.target.closest ? e.target.closest('#btnOpenWeb') : null;
       if (!a) return;
       e.preventDefault();
-      let href = (a.getAttribute('href') || '').trim();
+      e.stopPropagation();
+      let href = (a.dataset.extUrl || a.getAttribute('href') || '').trim();
       if (!href || href === '#') {
         const base = (document.getElementById('cfgBaseUrl')?.value || '').trim();
         const code = (document.getElementById('inspCode')?.textContent || '').trim();
@@ -610,7 +619,7 @@
           await window.__TAURI__.core.invoke('cmd_open_url', { url: href });
         } catch (_) {}
       }
-    });
+    }, true);
   }
 
   if (typeof document !== 'undefined') {

@@ -508,6 +508,16 @@
         }
         self.renderEditClientChips();
         self.renderEditClientInqChips();
+        const btnClNote = document.getElementById('btnClientOpenNote');
+        if (btnClNote) {
+          btnClNote.onclick = () => {
+            const mEl = document.getElementById('clientEditModal');
+            if (mEl) { mEl.classList.add('hidden'); mEl.classList.remove('flex'); }
+            if (window.HadronNotes && window.HadronNotes.openOrCreateEntityNote) {
+              window.HadronNotes.openOrCreateEntityNote('client', cl.id);
+            }
+          };
+        }
         const m = document.getElementById('clientEditModal');
         m.classList.remove('hidden'); m.classList.add('flex');
       };

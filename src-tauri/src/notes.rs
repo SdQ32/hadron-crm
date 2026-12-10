@@ -455,6 +455,170 @@ pub fn delete_category(
     }))
 }
 
+
+/// Sanitiza el nombre de una categoría para usarlo como subcarpeta dentro del ZIP exportado.
+fn sanitize_category_folder(cat: &str) -> String {
+    let trimmed = cat.trim();
+    let base = if trimmed.is_empty() { "General" } else { trimmed };
+    let mut out = String::with_capacity(base.len());
+    for ch in base.chars() {
+        let forbidden = matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+            || ch.is_control();
+        if forbidden {
+            out.push(' ');
+        } else {
+            out.push(ch);
+        }
+    }
+    let collapsed = out
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_matches('.')
+        .trim()
+        .to_string();
+    if collapsed.is_empty() {
+        "General".to_string()
+    } else {
+        collapsed.chars().take(64).collect()
+    }
+}
+
+/// Exporta exclusivamente todas las Notas (.md) en un archivo ZIP organizado en subcarpetas
+/// por Categoría, incluyendo un `INDICE_NOTAS.md` general y `_categories.json`.
+pub fn export_notes_zip(st: &WorkspaceStorage) -> Result<Value, String> {
+    use std::collections::{BTreeMap, HashSet};
+    use std::io::{Cursor, Write};
+    use zip::write::SimpleFileOptions;
+    use zip::{CompressionMethod, ZipWriter};
+
+    let listed = list_notes_and_categories(st)?;
+    let notes = listed["notes"].as_array().cloned().unwrap_or_default();
+    let categories = listed["categories"].as_array().cloned().unwrap_or_default();
+
+    let mut icon_by_cat: HashMap<String, String> = HashMap::new();
+    for c in &categories {
+        if let Some(name) = c.get("name").and_then(|v| v.as_str()) {
+            let icon = c.get("icon").and_then(|v| v.as_str()).unwrap_or("📁");
+            icon_by_cat.insert(name.to_string(), icon.to_string());
+        }
+    }
+
+    let mut grouped: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for n in &notes {
+        let cat = n
+            .get("category")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("General")
+            .to_string();
+        grouped.entry(cat).or_default().push(n.clone());
+    }
+
+    let exports_dir = st.root.join("exportaciones");
+    fs::create_dir_all(&exports_dir)
+        .map_err(|e| format!("No se pudo crear carpeta de exportaciones: {e}"))?;
+
+    let stamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let filename = format!("HADRON_Notas_{stamp}.zip");
+    let out_path = exports_dir.join(&filename);
+
+    let mut buf: Vec<u8> = Vec::new();
+    {
+        let mut zf = ZipWriter::new(Cursor::new(&mut buf));
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+
+        let mut index_md = String::new();
+        index_md.push_str("# Índice de Notas — HADRON CRM\n\n");
+        index_md.push_str(&format!(
+            "- **Exportado:** {}\n- **Total de notas:** {}\n- **Categorías con notas:** {}\n\n",
+            Local::now().format("%d/%m/%Y %H:%M"),
+            notes.len(),
+            grouped.len()
+        ));
+
+        let mut used_paths: HashSet<String> = HashSet::new();
+
+        for (cat_name, cat_notes) in &grouped {
+            let folder = sanitize_category_folder(cat_name);
+            let icon = icon_by_cat
+                .get(cat_name)
+                .map(|s| s.as_str())
+                .unwrap_or("📁");
+            index_md.push_str(&format!("## {icon} {cat_name} ({})\n\n", cat_notes.len()));
+
+            for n in cat_notes {
+                let id = n.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let title = n.get("title").and_then(|v| v.as_str()).unwrap_or("Nota sin titulo");
+                let cat_icon = n.get("categoryIcon").and_then(|v| v.as_str()).unwrap_or(icon);
+                let tags = n.get("tags").and_then(|v| v.as_str()).unwrap_or("");
+                let created_at = n.get("createdAt").and_then(|v| v.as_str()).unwrap_or("");
+                let updated_at = n.get("updatedAt").and_then(|v| v.as_str()).unwrap_or("");
+                let body = n.get("body").and_then(|v| v.as_str()).unwrap_or("");
+                let orig_fn = n
+                    .get("filename")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| sanitize_note_filename(s))
+                    .unwrap_or_else(|| sanitize_note_filename(title));
+
+                let mut entry_path = format!("{folder}/{orig_fn}");
+                if used_paths.contains(&entry_path.to_lowercase()) {
+                    let stem = orig_fn.trim_end_matches(".md");
+                    let mut k = 2usize;
+                    loop {
+                        let cand = format!("{folder}/{stem} ({k}).md");
+                        if !used_paths.contains(&cand.to_lowercase()) {
+                            entry_path = cand;
+                            break;
+                        }
+                        k += 1;
+                    }
+                }
+                used_paths.insert(entry_path.to_lowercase());
+
+                let md_content = build_markdown_with_frontmatter(
+                    id, title, cat_name, cat_icon, tags, created_at, updated_at, body,
+                );
+                zf.start_file(&entry_path, opts)
+                    .map_err(|e| format!("Error creando entrada ZIP de nota: {e}"))?;
+                zf.write_all(md_content.as_bytes())
+                    .map_err(|e| format!("Error escribiendo nota en ZIP: {e}"))?;
+
+                index_md.push_str(&format!("- **{title}** — `{entry_path}`\n"));
+            }
+            index_md.push('\n');
+        }
+
+        zf.start_file("INDICE_NOTAS.md", opts)
+            .map_err(|e| format!("Error creando INDICE_NOTAS.md: {e}"))?;
+        zf.write_all(index_md.as_bytes())
+            .map_err(|e| format!("Error escribiendo INDICE_NOTAS.md: {e}"))?;
+
+        let cats_json = serde_json::to_string_pretty(&categories)
+            .map_err(|e| format!("Error serializando categorías: {e}"))?;
+        zf.start_file("_categories.json", opts)
+            .map_err(|e| format!("Error creando _categories.json en ZIP: {e}"))?;
+        zf.write_all(cats_json.as_bytes())
+            .map_err(|e| format!("Error escribiendo _categories.json en ZIP: {e}"))?;
+
+        zf.finish()
+            .map_err(|e| format!("Error finalizando ZIP de notas: {e}"))?;
+    }
+
+    atomic_write_bytes(&out_path, &buf)?;
+
+    Ok(json!({
+        "status": "ok",
+        "filename": filename,
+        "path": out_path.to_string_lossy(),
+        "folder": exports_dir.to_string_lossy(),
+        "notes_count": notes.len(),
+        "categories_count": grouped.len()
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -548,6 +712,40 @@ mod tests {
         let res_del = delete_category(&st, "Borradores", "delete_notes", "General").expect("del cat");
         assert_eq!(res_del["affected_notes"], 1);
         assert!(!st.notes_dir().join("Nota Borrador.md").exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_export_notes_zip_grouped_by_category() {
+        let dir = std::env::temp_dir().join(format!(
+            "hadron_notes_export_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let st = WorkspaceStorage::new(dir.clone()).expect("init workspace");
+        save_note(&st, &json!({ "id": "e1", "title": "Nota Prop", "category": "Propiedades", "categoryIcon": "🏠", "body": "Detalle 1" })).unwrap();
+        save_note(&st, &json!({ "id": "e2", "title": "Nota Cliente", "category": "Clientes", "categoryIcon": "👤", "body": "Detalle 2" })).unwrap();
+
+        let res = export_notes_zip(&st).expect("export notes zip");
+        assert_eq!(res["status"], "ok");
+        assert_eq!(res["notes_count"], 2);
+        assert_eq!(res["categories_count"], 2);
+        let zip_path = std::path::PathBuf::from(res["path"].as_str().unwrap());
+        assert!(zip_path.exists());
+
+        let file = fs::File::open(&zip_path).expect("open exported zip");
+        let mut archive = zip::ZipArchive::new(file).expect("read exported zip");
+        let mut names: Vec<String> = Vec::new();
+        for i in 0..archive.len() {
+            names.push(archive.by_index(i).unwrap().name().unwrap().to_string());
+        }
+        assert!(names.iter().any(|n| n == "INDICE_NOTAS.md"));
+        assert!(names.iter().any(|n| n == "_categories.json"));
+        assert!(names.iter().any(|n| n.starts_with("Propiedades/") && n.ends_with(".md")));
+        assert!(names.iter().any(|n| n.starts_with("Clientes/") && n.ends_with(".md")));
 
         let _ = fs::remove_dir_all(&dir);
     }

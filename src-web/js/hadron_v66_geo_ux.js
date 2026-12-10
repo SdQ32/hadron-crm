@@ -453,10 +453,12 @@
         const wkActivities = self.app.state.weekly_activity || [];
         const inquiries = self.app.state.inquiries || [];
 
-        box.className = 'w-full mt-2 bg-[#141416] border border-white/10 rounded-xl p-2.5 space-y-1';
+        box.className = 'w-full mt-2 bg-[#141416] border border-white/10 rounded-xl p-3 space-y-2';
         box.innerHTML = `
-          <div class="grid grid-cols-9 gap-1 text-[10px] font-semibold text-[#8e8e93] text-center pb-1 border-b border-white/10">
-            <div>SEM</div><div>L</div><div>M</div><div>X</div><div>J</div><div>V</div><div>S</div><div>D</div><div>ACT.</div>
+          <div class="grid grid-cols-9 gap-1.5 items-center text-[10px] font-bold tracking-wider uppercase text-center pb-2 border-b border-white/15">
+            <div class="text-[#64d2ff] border-r border-white/15 pr-1.5">SEM</div>
+            <div class="text-[#98989d]">L</div><div class="text-[#98989d]">M</div><div class="text-[#98989d]">X</div><div class="text-[#98989d]">J</div><div class="text-[#98989d]">V</div><div class="text-[#98989d]">S</div><div class="text-[#98989d]">D</div>
+            <div class="text-[#30d158] border-l border-white/15 pl-1.5">ACT.</div>
           </div>
           ${weeks.map(w => {
             const isSel = w.weekStart === activeW.weekStart;
@@ -464,17 +466,21 @@
             const actCnt = (wkObj && Array.isArray(wkObj.actions) ? wkObj.actions.length : 0) +
               inquiries.filter(i => { const d = String(i.date || '').slice(0, 10); return d >= w.weekStart && d <= w.weekEnd; }).length;
             return `
-              <div data-wk-row="${w.weekStart}" class="w-full grid grid-cols-9 gap-1 items-center py-1 px-1 rounded-lg text-[11px] font-mono-code transition-all cursor-pointer ${isSel ? 'bg-[#0a84ff]/20 border border-[#0a84ff]/70 text-white shadow-sm' : 'hover:bg-white/10 border border-transparent text-[#d1d1d6]'}">
-                <span class="text-[10px] text-center font-bold ${isSel ? 'text-[#64d2ff]' : 'text-[#8e8e93]'}">S${w.num}</span>
+              <div data-wk-row="${w.weekStart}" class="w-full grid grid-cols-9 gap-1.5 items-center py-1.5 px-1.5 rounded-xl text-xs font-mono-code transition-all cursor-pointer ${isSel ? 'bg-[#0a84ff]/18 border border-[#0a84ff]/70 text-white shadow-sm' : 'hover:bg-white/[0.07] border border-white/[0.04] bg-white/[0.015] text-[#d1d1d6]'}">
+                <div class="border-r border-white/10 pr-1.5 flex items-center justify-center">
+                  <span class="px-1.5 py-1 rounded-md text-[10.5px] font-bold tracking-tight ${isSel ? 'bg-[#0a84ff]/30 text-[#64d2ff]' : 'bg-white/[0.06] text-[#98989d]'}">S${w.num}</span>
+                </div>
                 ${w.days.map(d => {
                   const isDaySel = d.iso === this.agendaSelectedDay;
                   const isDayToday = d.iso === today;
                   const cls = isDaySel
-                    ? 'bg-[#0a84ff] text-white font-bold shadow'
-                    : (isDayToday ? 'bg-[#30d158]/30 text-[#30d158] font-bold hover:bg-[#30d158]/45' : 'hover:bg-white/15');
-                  return `<button type="button" data-wk-day="${d.iso}" data-wk-parent="${w.weekStart}" title="Seleccionar día ${fmtHadronDate(d.iso)}" class="py-0.5 rounded text-center transition ${cls} ${d.inMonth ? '' : 'opacity-35'}">${d.dayNum}</button>`;
+                    ? 'bg-[#0a84ff] text-white font-bold shadow-md ring-1 ring-[#64d2ff]/60'
+                    : (isDayToday ? 'bg-[#30d158]/25 text-[#30d158] font-bold hover:bg-[#30d158]/40 ring-1 ring-[#30d158]/40' : 'hover:bg-white/15 text-[#e5e5ea]');
+                  return `<button type="button" data-wk-day="${d.iso}" data-wk-parent="${w.weekStart}" title="Seleccionar día ${fmtHadronDate(d.iso)}" class="py-2 rounded-lg text-xs text-center transition ${cls} ${d.inMonth ? '' : 'opacity-30'}">${d.dayNum}</button>`;
                 }).join('')}
-                <span class="text-[10px] text-center px-1 rounded ${actCnt > 0 ? 'bg-[#30d158]/20 text-[#30d158]' : 'text-[#6e6e73]'}">${actCnt}</span>
+                <div class="border-l border-white/10 pl-1.5 flex items-center justify-center">
+                  <span class="min-w-[24px] py-1 px-1.5 rounded-md text-[10.5px] font-bold text-center ${actCnt > 0 ? 'bg-[#30d158]/20 text-[#30d158] border border-[#30d158]/35' : 'bg-white/[0.04] text-[#6e6e73]'}">${actCnt}</span>
+                </div>
               </div>`;
           }).join('')}`;
 

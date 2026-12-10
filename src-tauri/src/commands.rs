@@ -138,7 +138,11 @@ pub fn cmd_load_state(app: tauri::AppHandle) -> Result<Value, String> {
 
 #[tauri::command]
 pub fn cmd_save_state(app: tauri::AppHandle, payload: Value) -> Result<Value, String> {
-    let st = WorkspaceStorage::for_app(&app)?;
+    let (root, _, needs_setup) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    if needs_setup {
+        return Ok(json!({ "status": "ok", "skipped": "awaiting_workspace_setup" }));
+    }
+    let st = WorkspaceStorage::new(root)?;
     let updated_at = st.save_database(&payload)?;
     Ok(json!({ "status": "ok", "updated_at": updated_at }))
 }
@@ -566,6 +570,24 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
         }
     }
     WorkspaceStorage::save_config(&app, &cfg)?;
+    let (_, _, needs_setup) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    if needs_setup {
+        return Ok(json!({
+            "status": "ok",
+            "config": {
+                "workspace_dir": "",
+                "autosave_seconds": cfg.autosave_seconds.unwrap_or(30),
+                "needs_workspace_setup": true,
+                "is_mobile": WorkspaceStorage::is_mobile(),
+                "base_url": WorkspaceStorage::effective_base_url(&cfg),
+                "gemini_api_key": cfg.gemini_api_key.unwrap_or_default(),
+                "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-3.5-flash-lite".into()),
+                "broker_agency": cfg.broker_agency.unwrap_or_default(),
+                "broker_credential": cfg.broker_credential.unwrap_or_default(),
+                "needs_profile_setup": !cfg.profile_configured.unwrap_or(false)
+            }
+        }));
+    }
     let st = WorkspaceStorage::for_app(&app)?;
     append_structured_log(
         &st.log_file(),
@@ -601,7 +623,11 @@ pub fn cmd_get_logs(
     level: Option<String>,
     limit: Option<usize>,
 ) -> Result<Value, String> {
-    let st = WorkspaceStorage::for_app(&app)?;
+    let (root, _, needs_setup) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    if needs_setup {
+        return Ok(json!({ "logs": [], "path": "", "count": 0 }));
+    }
+    let st = WorkspaceStorage::new(root)?;
     let log_p = st.log_file();
     let content = fs::read_to_string(&log_p).unwrap_or_default();
     let want_level = level
@@ -1464,10 +1490,21 @@ pub async fn cmd_open_path(
 
 #[tauri::command]
 pub async fn cmd_open_url(app: tauri::AppHandle, url: String) -> Result<Value, String> {
-    let clean = url.trim().to_string();
-    if clean.is_empty() || clean == "#" {
+    let raw = url.trim();
+    if raw.is_empty() || raw == "#" {
         return Err("URL vacía".into());
     }
+    let clean = if raw.starts_with("http://")
+        || raw.starts_with("https://")
+        || raw.starts_with("mailto:")
+        || raw.starts_with("tel:")
+    {
+        raw.to_string()
+    } else if raw.to_lowercase().starts_with("www.") {
+        format!("https://{raw}")
+    } else {
+        raw.to_string()
+    };
     app.opener()
         .open_url(clean, None::<&str>)
         .map_err(|e| format!("No se pudo abrir el enlace: {e}"))?;
@@ -1487,7 +1524,20 @@ pub async fn cmd_pick_folder(app: tauri::AppHandle) -> Result<Value, String> {
 
         match picked {
             Some(fp) => {
-                let p = fp.into_path().map_err(|e| e.to_string())?;
+                let picked_path = fp.into_path().map_err(|e| e.to_string())?;
+                let default_folder = crate::constants::default_workspace_folder_name();
+                let already_workspace = picked_path.join("cartera.db").exists()
+                    || picked_path.join("database.json").exists()
+                    || picked_path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|n| n.eq_ignore_ascii_case(default_folder))
+                        .unwrap_or(false);
+                let p = if already_workspace {
+                    picked_path
+                } else {
+                    picked_path.join(default_folder)
+                };
                 let p_str = p.to_string_lossy().to_string();
                 let mut cfg = WorkspaceStorage::load_config(&app);
                 cfg.workspace_dir = Some(p_str.clone());
@@ -1578,7 +1628,18 @@ pub fn cmd_send_native_notification(
 
 #[tauri::command]
 pub fn cmd_notes_list(app: tauri::AppHandle) -> Result<Value, String> {
-    let st = WorkspaceStorage::for_app(&app)?;
+    let (root, _, needs_setup) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    if needs_setup {
+        return Ok(json!({
+            "notes": [],
+            "categories": [
+                { "id": "cat_general", "name": "General", "icon": "📝" },
+                { "id": "cat_propiedades", "name": "Propiedades", "icon": "🏠" },
+                { "id": "cat_clientes", "name": "Clientes", "icon": "👤" }
+            ]
+        }));
+    }
+    let st = WorkspaceStorage::new(root)?;
     crate::notes::list_notes_and_categories(&st)
 }
 
@@ -1609,4 +1670,10 @@ pub fn cmd_notes_delete_category(
 ) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
     crate::notes::delete_category(&st, &name, &mode, &target_category)
+}
+
+#[tauri::command]
+pub fn cmd_export_notes(app: tauri::AppHandle) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    crate::notes::export_notes_zip(&st)
 }

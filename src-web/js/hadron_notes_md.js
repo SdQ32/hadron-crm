@@ -55,7 +55,15 @@
       }
       let kind = 'note';
       let id = target;
-      if (target.includes(':')) {
+      if (/^(https?:\/\/|www\.)/i.test(target)) {
+        kind = 'url';
+        id = (window.HadronLinkify && window.HadronLinkify.cleanTrackingUrl)
+          ? window.HadronLinkify.cleanTrackingUrl(target)
+          : (/^www\./i.test(target) ? 'https://' + target : target);
+        if (label === target && window.HadronLinkify && window.HadronLinkify.shortenUrlLabel) {
+          label = window.HadronLinkify.shortenUrlLabel(id);
+        }
+      } else if (target.includes(':')) {
         const idx = target.indexOf(':');
         const prefix = target.slice(0, idx).trim().toLowerCase();
         if (['prop', 'client', 'inquiry', 'task', 'activity', 'note'].includes(prefix)) {
@@ -75,6 +83,7 @@
       case 'inquiry': return { icon: '💬', cls: 'bg-[#30d158]/20 text-[#30d158] border-[#30d158]/40', name: 'Búsqueda' };
       case 'task': return { icon: '✅', cls: 'bg-[#ff9f0a]/20 text-[#ff9f0a] border-[#ff9f0a]/40', name: 'Tarea/Evento' };
       case 'activity': return { icon: '🗓️', cls: 'bg-[#5e5ce6]/20 text-[#a5a4ff] border-[#5e5ce6]/40', name: 'Actividad' };
+      case 'url': return { icon: '↗', cls: 'bg-[#0a84ff]/20 text-[#64d2ff] border-[#0a84ff]/40', name: 'Enlace web' };
       default: return { icon: '📝', cls: 'bg-white/10 text-[#f2f2f7] border-white/20', name: 'Nota' };
     }
   }
@@ -85,6 +94,9 @@
       const parsed = extractWikilinks(`[[${inner}]]`)[0];
       if (!parsed) return `[[${inner}]]`;
       const meta = kindBadgeMeta(parsed.kind);
+      if (parsed.kind === 'url') {
+        return `<a href="${esc(parsed.id)}" data-ext-url="${esc(parsed.id)}" class="hadron-ext-link inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md border text-[11px] font-medium align-baseline hover:brightness-125 transition cursor-pointer ${meta.cls}" title="Abrir en navegador: ${esc(parsed.id)}">${meta.icon} ${esc(parsed.label)}</a>`;
+      }
       return `<button type="button" data-md-link-kind="${esc(parsed.kind)}" data-md-link-id="${esc(parsed.id)}" data-md-link-label="${esc(parsed.label)}" class="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md border text-[11px] font-medium align-baseline hover:brightness-125 transition ${meta.cls}">${meta.icon} ${esc(parsed.label)}</button>`;
     });
     s = s.replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-black/50 text-[#64d2ff] font-mono-code text-[11px]">$1</code>');
@@ -485,6 +497,35 @@
         activeTa.focus();
         activeTa.setSelectionRange(pos, pos);
 
+        activeTa.addEventListener('paste', (e) => {
+          const pasted = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+          const trimmed = pasted.trim();
+          if (/^(?:https?:\/\/|www\.)\S+$/i.test(trimmed) && !trimmed.includes('[[')) {
+            e.preventDefault();
+            const cleanUrl = (window.HadronLinkify && window.HadronLinkify.cleanTrackingUrl)
+              ? window.HadronLinkify.cleanTrackingUrl(trimmed)
+              : trimmed;
+            const title = (window.HadronLinkify && window.HadronLinkify.suggestTitleFromUrl)
+              ? window.HadronLinkify.suggestTitleFromUrl(cleanUrl)
+              : cleanUrl;
+            const token = `[[${cleanUrl}|${title}]]`;
+            const s0 = activeTa.selectionStart ?? activeTa.value.length;
+            const s1 = activeTa.selectionEnd ?? activeTa.value.length;
+            const nextVal = activeTa.value.slice(0, s0) + token + activeTa.value.slice(s1);
+            activeTa.value = nextVal;
+            const newPos = s0 + token.length;
+            activeTa.setSelectionRange(newPos, newPos);
+            const idx = Number(activeTa.dataset.liveInput);
+            const curLines = String(note.body || '').replace(/\r\n/g, '\n').split('\n');
+            curLines[idx] = nextVal;
+            note.body = curLines.join('\n');
+            this.updateWordCount(note);
+            this.renderLinks(note);
+            this.scheduleSave();
+            resizeOne();
+          }
+        });
+
         activeTa.addEventListener('input', () => {
           resizeOne();
           const idx = Number(activeTa.dataset.liveInput);
@@ -784,23 +825,32 @@
         : 'text-[#d1d1d6] hover:bg-white/5';
 
       box.innerHTML = `
-        <button type="button" data-cat-filter="ALL" class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs transition ${itemCls(this.activeCategory === 'ALL')}">
+        <button type="button" data-cat-filter="ALL" class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs transition mb-1 border-b border-white/10 ${itemCls(this.activeCategory === 'ALL')}">
           <span class="truncate">📚 Todas las notas</span>
           <span class="text-[10px] font-mono-code text-[#8e8e93]">${total}</span>
         </button>
-        ${this.categories.map(c => {
+        <div id="notesDraggableCats" class="space-y-0.5">
+        ${this.categories.map((c, idx) => {
           const canDelete = String(c.name || '').toLowerCase() !== 'general';
           return `
-            <div class="group flex items-center gap-1 rounded-lg transition ${itemCls(this.activeCategory === c.name)}">
-              <button type="button" data-cat-filter="${esc(c.name)}" class="flex-1 min-w-0 flex items-center justify-between px-2 py-1.5 text-xs text-left">
+            <div data-cat-drag-idx="${idx}" class="group flex items-center gap-0.5 rounded-lg border-2 border-transparent transition select-none cursor-grab active:cursor-grabbing ${itemCls(this.activeCategory === c.name)}">
+              <span class="pl-1.5 text-[10px] text-[#636366] group-hover:text-[#aeaeb2] select-none shrink-0" title="Arrastrá hacia arriba o abajo para reordenar">⋮⋮</span>
+              <button type="button" data-cat-filter="${esc(c.name)}" class="flex-1 min-w-0 flex items-center justify-between px-1.5 py-1.5 text-xs text-left">
                 <span class="truncate">${esc(c.icon || '📁')} ${esc(c.name)}</span>
                 <span class="text-[10px] font-mono-code text-[#8e8e93] ml-1">${countFor(c.name)}</span>
               </button>
               ${canDelete ? `<button type="button" data-del-cat="${esc(c.name)}" class="opacity-0 group-hover:opacity-100 px-1.5 py-1 text-[11px] text-[#98989d] hover:text-[#ff453a] transition" title="Eliminar categoría">×</button>` : ''}
             </div>`;
-        }).join('')}`;
+        }).join('')}
+        </div>`;
 
-      box.querySelectorAll('[data-cat-filter]').forEach(b => b.addEventListener('click', () => {
+      let suppressCatClick = false;
+      box.querySelectorAll('[data-cat-filter]').forEach(b => b.addEventListener('click', (e) => {
+        if (suppressCatClick) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         this.activeCategory = b.dataset.catFilter;
         this.renderCategoriesSidebar();
         this.renderNotesList();
@@ -810,6 +860,97 @@
         e.stopPropagation();
         this.openDeleteCategoryModal(b.dataset.delCat);
       }));
+
+      // Reordenamiento vertical fluido basado en Pointer Events (inmune a WebView2 dragDropEnabled)
+      const dragRows = Array.from(box.querySelectorAll('[data-cat-drag-idx]'));
+      dragRows.forEach((row) => {
+        row.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0) return;
+          if (e.target && e.target.closest && e.target.closest('[data-del-cat]')) return;
+          const fromIdx = Number(row.dataset.catDragIdx);
+          if (Number.isNaN(fromIdx)) return;
+          const startY = e.clientY;
+          let activeDrag = false;
+          let targetIdx = fromIdx;
+          let placeAfter = false;
+
+          const clearIndicators = () => {
+            dragRows.forEach((r) => {
+              r.classList.remove('opacity-50', 'border-t-[#0a84ff]', 'border-b-[#0a84ff]', 'bg-[#0a84ff]/15');
+            });
+          };
+
+          const onMove = (ev) => {
+            if (!activeDrag && Math.abs(ev.clientY - startY) < 6) return;
+            if (!activeDrag) {
+              activeDrag = true;
+              row.classList.add('opacity-50');
+            }
+            ev.preventDefault();
+            clearIndicators();
+            row.classList.add('opacity-50');
+
+            // Determinar sobre qué fila está el puntero verticalmente
+            for (let i = 0; i < dragRows.length; i++) {
+              const r = dragRows[i];
+              const rect = r.getBoundingClientRect();
+              if (ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
+                targetIdx = i;
+                placeAfter = ev.clientY > (rect.top + rect.height / 2);
+                if (i !== fromIdx) {
+                  r.classList.add(placeAfter ? 'border-b-[#0a84ff]' : 'border-t-[#0a84ff]', 'bg-[#0a84ff]/15');
+                }
+                return;
+              }
+            }
+            if (dragRows.length) {
+              const firstRect = dragRows[0].getBoundingClientRect();
+              const lastRect = dragRows[dragRows.length - 1].getBoundingClientRect();
+              if (ev.clientY < firstRect.top) {
+                targetIdx = 0;
+                placeAfter = false;
+                dragRows[0].classList.add('border-t-[#0a84ff]', 'bg-[#0a84ff]/15');
+              } else if (ev.clientY > lastRect.bottom) {
+                targetIdx = dragRows.length - 1;
+                placeAfter = true;
+                dragRows[dragRows.length - 1].classList.add('border-b-[#0a84ff]', 'bg-[#0a84ff]/15');
+              }
+            }
+          };
+
+          const onUp = async () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onUp);
+            clearIndicators();
+            if (!activeDrag) return;
+            suppressCatClick = true;
+            setTimeout(() => { suppressCatClick = false; }, 100);
+
+            let insertIdx = placeAfter ? targetIdx + 1 : targetIdx;
+            if (insertIdx > fromIdx) insertIdx -= 1;
+            if (insertIdx < 0) insertIdx = 0;
+            if (insertIdx >= this.categories.length) insertIdx = this.categories.length - 1;
+            if (insertIdx === fromIdx) return;
+
+            const [moved] = this.categories.splice(fromIdx, 1);
+            if (!moved) return;
+            this.categories.splice(insertIdx, 0, moved);
+            this.renderCategoriesSidebar();
+            try {
+              await fetch('/api/notes/categories', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ categories: this.categories })
+              });
+            } catch (_) {}
+          };
+
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onUp);
+        });
+      });
 
       const sel = document.getElementById('noteCategorySelect');
       if (sel) {
@@ -1174,7 +1315,72 @@
       this.acTargetInput = null;
     },
 
+    countNotesForEntity(kind, id) {
+      const needle = `[[${kind}:${id}|`.toLowerCase();
+      return (this.notes || []).filter((n) => String(n.body || '').toLowerCase().includes(needle)).length;
+    },
+
+    async openOrCreateEntityNote(kind, id) {
+      if (!this._loaded && typeof this.loadNotes === 'function') {
+        await this.loadNotes();
+      }
+      const needle = `[[${kind}:${id}|`.toLowerCase();
+      const existing = (this.notes || []).find((n) => String(n.body || '').toLowerCase().includes(needle));
+      if (typeof window.switchMainTab === 'function') {
+        window.switchMainTab('notas');
+      } else {
+        document.querySelector('[data-main-tab="notas"]')?.click();
+      }
+      if (existing) {
+        this.jumpToNote(existing.id);
+        return existing;
+      }
+      const st = window.state || {};
+      let title = '';
+      let cat = 'General';
+      let body = '';
+      if (kind === 'client') {
+        const cl = (st.clients || []).find((c) => String(c.id) === String(id));
+        const name = (cl && cl.name) || 'Cliente';
+        const hasClientsCat = (this.categories || []).some((c) => String(c.name || '').toLowerCase() === 'clientes');
+        if (hasClientsCat) cat = this.categories.find((c) => String(c.name || '').toLowerCase() === 'clientes').name;
+        title = `👤 ${name}`;
+        body = `[[client:${id}|${name}]]\n` +
+          (cl && cl.phone ? `Tel: ${cl.phone}\n` : '') +
+          (cl && cl.email ? `Email: ${cl.email}\n` : '') +
+          (cl && cl.location ? `Zona: ${cl.location}\n` : '') +
+          (cl && cl.notes ? `\n${cl.notes}\n` : '\n');
+      } else if (kind === 'inquiry') {
+        const inq = (st.inquiries || []).find((q) => String(q.id) === String(id));
+        const name = (inq && inq.name) || 'Consulta';
+        const hasInqCat = (this.categories || []).some((c) => String(c.name || '').toLowerCase().includes('consulta') || String(c.name || '').toLowerCase().includes('búsqueda'));
+        if (hasInqCat) cat = this.categories.find((c) => String(c.name || '').toLowerCase().includes('consulta') || String(c.name || '').toLowerCase().includes('búsqueda')).name;
+        const propBit = (inq && inq.propertyCode) ? ` · ${inq.propertyCode}` : '';
+        title = `💬 ${name}${propBit}`;
+        body = `[[inquiry:${id}|${name}${propBit}]]\n` +
+          (inq && inq.propertyCode ? `Propiedad: [[prop:${inq.propertyCode}|${inq.propertyCode}]]\n` : '') +
+          (inq && inq.phone ? `Tel: ${inq.phone}\n` : '') +
+          (inq && Number(inq.budget) > 0 ? `Presupuesto: ${inq.currency || 'USD'} ${Number(inq.budget).toLocaleString('es-AR')}\n` : '') +
+          (inq && inq.notes ? `\n${inq.notes}\n` : '\n');
+      }
+      this.activeCategory = 'ALL';
+      const created = await this.createNewNote(title, body);
+      if (created && cat !== 'General') {
+        created.category = cat;
+        await this.saveActiveNote(true);
+        this.renderCategoriesSidebar();
+        this.renderNotesList();
+      }
+      return created;
+    },
+
     openEntityLink(kind, id, label) {
+      if (kind === 'url') {
+        if (window.HadronLinkify && window.HadronLinkify.openExternal) {
+          window.HadronLinkify.openExternal(id);
+        }
+        return;
+      }
       if (kind === 'prop') {
         if (window.HadronV5) window.HadronV5.jumpToPropertyByCode(id);
       } else if (kind === 'client') {

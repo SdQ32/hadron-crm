@@ -347,6 +347,26 @@
     return out.slice(0, 18);
   }
 
+  function updateActiveRow(shouldScroll) {
+    const listEl = document.getElementById('cmdPaletteResults');
+    if (!listEl) return;
+    const btns = listEl.querySelectorAll('[data-cmd-idx]');
+    btns.forEach((btn) => {
+      const idx = Number(btn.dataset.cmdIdx);
+      const isActive = idx === selectedIdx;
+      btn.classList.toggle('bg-[#0a84ff]/25', isActive);
+      btn.classList.toggle('text-white', isActive);
+      btn.classList.toggle('border-[#0a84ff]/40', isActive);
+      btn.classList.toggle('text-[#e5e5ea]', !isActive);
+      btn.classList.toggle('border-transparent', !isActive);
+      const enterHint = btn.querySelector('.cmd-enter-hint');
+      if (enterHint) enterHint.classList.toggle('hidden', !isActive);
+      if (isActive && shouldScroll && btn.scrollIntoView) {
+        btn.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+
   function render() {
     const listEl = document.getElementById('cmdPaletteResults');
     if (!listEl) return;
@@ -354,6 +374,7 @@
       listEl.innerHTML = `<div class="px-4 py-8 text-center text-xs text-[#8e8e93]">No se encontraron coincidencias para tu búsqueda.</div>`;
       return;
     }
+    if (selectedIdx < 0 || selectedIdx >= results.length) selectedIdx = 0;
     let lastGroup = '';
     const html = [];
     results.forEach((item, idx) => {
@@ -361,34 +382,25 @@
         lastGroup = item.group;
         html.push(`<div class="px-3 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#8e8e93]">${esc(item.group)}</div>`);
       }
-      const activeCls = idx === selectedIdx
+      const isActive = idx === selectedIdx;
+      const activeCls = isActive
         ? 'bg-[#0a84ff]/25 text-white border-[#0a84ff]/40'
         : 'text-[#e5e5ea] border-transparent hover:bg-white/[0.06]';
       html.push(`
         <button type="button" data-cmd-idx="${idx}" class="w-full text-left px-3 py-2 rounded-xl border flex items-center justify-between gap-3 transition ${activeCls}">
-          <div class="flex items-center gap-2.5 min-w-0">
+          <div class="flex items-center gap-2.5 min-w-0 pointer-events-none">
             <span class="text-sm shrink-0">${item.icon}</span>
             <div class="min-w-0">
               <div class="text-xs font-medium truncate">${esc(item.title)}</div>
               ${item.sub ? `<div class="text-[10.5px] text-[#98989d] truncate">${esc(item.sub)}</div>` : ''}
             </div>
           </div>
-          ${idx === selectedIdx ? '<span class="text-[10px] font-mono-code text-[#64d2ff] shrink-0">↵</span>' : ''}
+          <span class="cmd-enter-hint text-[10px] font-mono-code text-[#64d2ff] shrink-0 pointer-events-none ${isActive ? '' : 'hidden'}">↵</span>
         </button>
       `);
     });
     listEl.innerHTML = html.join('');
-    listEl.querySelectorAll('[data-cmd-idx]').forEach((btn) => {
-      btn.addEventListener('mouseenter', () => {
-        selectedIdx = Number(btn.dataset.cmdIdx);
-        render();
-      });
-      btn.addEventListener('click', () => executeItem(Number(btn.dataset.cmdIdx)));
-    });
-    const activeBtn = listEl.querySelector(`[data-cmd-idx="${selectedIdx}"]`);
-    if (activeBtn && activeBtn.scrollIntoView) {
-      activeBtn.scrollIntoView({ block: 'nearest' });
-    }
+    updateActiveRow(false);
   }
 
   function executeItem(idx) {
@@ -413,7 +425,10 @@
     selectedIdx = 0;
     results = buildResults('');
     render();
-    requestAnimationFrame(() => inp.focus());
+    requestAnimationFrame(() => {
+      inp.focus();
+      setTimeout(() => { if (isOpen) inp.focus(); }, 30);
+    });
   }
 
   function closePalette() {
@@ -427,15 +442,46 @@
   function init() {
     const modal = document.getElementById('hadronCommandPalette');
     const inp = document.getElementById('cmdPaletteInput');
+    const listEl = document.getElementById('cmdPaletteResults');
     const openBtn = document.getElementById('btnOpenCommandPalette');
     const closeBtn = document.getElementById('btnCloseCommandPalette');
     if (!modal || !inp) return;
 
     openBtn?.addEventListener('click', openPalette);
     closeBtn?.addEventListener('click', closePalette);
+
+    // Clic en el fondo oscuro cierra; clic dentro del panel mantiene el foco en el buscador
     modal.addEventListener('mousedown', (e) => {
-      if (e.target === modal) closePalette();
+      if (e.target === modal) {
+        closePalette();
+        return;
+      }
+      if (e.target !== inp && !e.target.closest('#btnCloseCommandPalette') && !e.target.closest('[data-cmd-idx]')) {
+        setTimeout(() => { if (isOpen) inp.focus(); }, 0);
+      }
     });
+
+    // Delegación única sobre resultados: sin destruir DOM al pasar el mouse y ejecución fiable en mousedown
+    if (listEl) {
+      listEl.addEventListener('mousemove', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-cmd-idx]') : null;
+        if (!btn) return;
+        const idx = Number(btn.dataset.cmdIdx);
+        if (!Number.isNaN(idx) && idx !== selectedIdx) {
+          selectedIdx = idx;
+          updateActiveRow(false);
+        }
+      });
+      listEl.addEventListener('mousedown', (e) => {
+        if (e.button !== 0) return;
+        const btn = e.target && e.target.closest ? e.target.closest('[data-cmd-idx]') : null;
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const idx = Number(btn.dataset.cmdIdx);
+        if (!Number.isNaN(idx)) executeItem(idx);
+      });
+    }
 
     inp.addEventListener('input', () => {
       selectedIdx = 0;
@@ -443,38 +489,47 @@
       render();
     });
 
-    inp.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        if (results.length) {
-          selectedIdx = (selectedIdx + 1) % results.length;
-          render();
-        }
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        if (results.length) {
-          selectedIdx = (selectedIdx - 1 + results.length) % results.length;
-          render();
-        }
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        executeItem(selectedIdx);
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        closePalette();
-      }
-    });
-
+    // Captura global de teclado mientras la paleta esté abierta: nunca deja de responder aunque se pierda el foco del input
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
         e.preventDefault();
+        e.stopPropagation();
         if (isOpen) closePalette();
         else openPalette();
-      } else if (e.key === 'Escape' && isOpen) {
-        e.preventDefault();
-        closePalette();
+        return;
       }
-    });
+      if (!isOpen) return;
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closePalette();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (results.length) {
+          selectedIdx = (selectedIdx + 1) % results.length;
+          updateActiveRow(true);
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (results.length) {
+          selectedIdx = (selectedIdx - 1 + results.length) % results.length;
+          updateActiveRow(true);
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        executeItem(selectedIdx);
+      } else if (
+        document.activeElement !== inp &&
+        !e.ctrlKey && !e.metaKey && !e.altKey &&
+        e.key && e.key.length === 1
+      ) {
+        inp.focus();
+      }
+    }, true);
   }
 
   if (document.readyState === 'loading') {

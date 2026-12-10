@@ -1,5 +1,36 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.3] — 2026-12-10 (Estable — Workspace Diferido Real, Scraper ZonaProp/Adinco, Enlaces Obsidian y Fluidez Visual)
+
+### Correcciones y mejoras
+- **Workspace diferido real (`storage.rs`, `commands.rs`, `hadron_api_bridge.js`):** Bloqueo estructural que impide crear `GestionInmobiliaria_Datos` antes de elegir carpeta en el wizard inicial, incluso cuando corren tareas de fondo como la caché de cotización del dólar.
+- **Scraper ZonaProp y Adinco (`parser_media.rs`):** Extractores estructurados para `mainFeatures` / `generalFeatures` / `#section-icon-features-property` de ZonaProp y `__NEXT_DATA__` de Adinco (superficies totales/cubiertas, ambientes, dormitorios, baños, expensas, características, servicios y URL canónica).
+- **Apertura de enlaces web y `#btnOpenWeb`:** Registro de `/api/open-url` → `cmd_open_url` en el bridge Tauri e invocación nativa desde `HadronLinkify` sin conflictos de eventos.
+- **Enlaces estilo Obsidian `[[URL|Nombre]]` y acortador automático:** Limpieza de parámetros de tracking (`n_src`, `n_search_id`, `utm_*`, `fbclid`), detección con o sin `https://`, renderizado clickeable y auto-formateo al pegar URLs en Notas.
+- **Notas vinculadas a Clientes y Consultas:** Botón directo **📝 Nota** con contador en tablas y modales de Clientes y Consultas para abrir o crear su nota pre-estructurada.
+- **Categorías de Notas con reordenamiento vertical fluido:** Migrado a Pointer Events para subir y bajar categorías sin bloqueos de WebView2 manteniendo fija "Todas las notas".
+- **Estabilidad visual:** Animación GPU-friendly 60fps en paneles laterales (`hadron.css`), lock de inicialización + `ResizeObserver` en el Mapa SIG (`hadron_v120_sig_map.js`) y ancho mínimo sin salto de línea en el badge de Matching Cartera.
+
+## [1.3.2] — 2026-12-10 (Estable — Workspace Diferido, Cronología Derecha, Categorías Drag & Drop, Corrector Verbal y Enlaces Globales)
+
+### Solucionado y Mejorado
+- **Creación diferida de `GestionInmobiliaria_Datos`:** Se protegieron `cmd_notes_list`, `cmd_get_logs` y `cmd_save_state` para no crear carpetas en disco antes de que el usuario elija su ubicación inicial; al seleccionar una carpeta destino en `cmd_pick_folder`, se crea `GestionInmobiliaria_Datos` dentro de ella (o se abre directamente si ya es un workspace existente).
+- **Calendario + Cronología acoplada a la derecha sin desfasajes:** Se ubicó la Cronología acoplada al lado derecho del Calendario (manteniendo el apilado inferior en pantallas angostas), se eliminó el `margin: -6px` de `.hadron-chrono-flash` que desbordaba el resaltado fuera de la barra y se ajustaron las tarjetas con `overflow-x-hidden` y `break-words` para eliminar la barra de scroll horizontal.
+- **Reordenamiento Drag & Drop de Categorías en Notas:** Ahora se pueden arrastrar las categorías para subirlas o bajarlas con persistencia inmediata, manteniendo **Todas las notas** fija en la parte superior.
+- **Corrector ortográfico (Verbos, Acrónimos y Nombres Propios):** Se integró un motor morfológico completo para conjugaciones verbales regulares, irregulares, voseo rioplatense, cambios ortográficos y pronombres enclíticos (`ubicarse`, `contactarnos`, etc.), se incorporaron abreviaciones del rubro inmobiliario (`dorm`, `apto`, `depto`, `m2`, `tgi`, `api`, `dvh`, etc.), nombres propios/localidades (incluyendo detección dinámica desde clientes y propiedades del CRM) y filtrado de URLs/emails.
+- **Detección global de enlaces al navegador del sistema (`hadron_linkify.js`):** Conversión automática de URLs (`https://`, `http://`, `www.`) en hipervínculos clicables y chips de enlace debajo de campos de texto largo, abriendo siempre en el navegador predeterminado del sistema vía `tauri-plugin-opener` (Windows, macOS, Linux y Android).
+- **Consultas y Matching / Edición de Consulta:** Se reubicó el bloque de detalle de búsqueda y notas a la columna derecha (como `<textarea>` amplio y redimensionable) tanto en el alta de consultas como en el modal de detalle y edición.
+
+## [1.3.1] — 2026-12-09 (Estable — Parche de UX, Corrector, Exportador de Notas y Ctrl+K)
+
+### Solucionado y Mejorado
+- **Calendario + Cronología unificados:** Se integraron ambos paneles dentro de una única tarjeta continua, con la **Cronología siempre a la izquierda** en pantallas amplias y apilándose automáticamente **debajo del calendario** cuando el ancho disponible es angosto.
+- **Agenda Semanal depurada:** Se eliminó el selector redundante de días (Lun–Dom) encima de las botoneras de contactaciones; se aumentó la altura vertical del selector de días integrado en las filas semanales y se diferenciaron visualmente las columnas `SEM` y `ACT.` con separadores y badges dedicados.
+- **Exportador independiente de Notas (.ZIP por categoría):** Nuevo comando nativo `cmd_export_notes` (`POST /api/notes/export`) accesible desde **Archivos y Exportaciones → Solo Notas (.ZIP)** y desde el menú `⋮` de **Notas**. Genera un archivo ZIP con subcarpetas por categoría, cada nota en `.md` con YAML Frontmatter, `INDICE_NOTAS.md` y `_categories.json`.
+- **Corrector ortográfico ampliado:** Diccionario offline ES/EN expandido a más de 1.900 raíces de español cotidiano, oficina, software e inmobiliario, con reglas morfológicas mejoradas para conjugaciones regulares, plurales y adverbios en `-mente`, eliminando falsos positivos como *corrector*, *texto* o *alquilar*.
+- **Paleta global `Ctrl+K` blindada:** Se corrigió la pérdida de foco y la destrucción del DOM al pasar el cursor (`mousemove`), migrando la navegación con flechas, `Enter` y `Escape` a escucha global en fase de captura y selección confiable en `mousedown`.
+- **Metadatos del instalador Windows:** Se completaron `publisher`, `shortDescription`, `copyright` y título de ventana para `v1.3.1` en `tauri.conf.json`.
+
 ## [1.3.0] — Lanzamiento Estable Multiplataforma (2026-12-09)
 Lanzamiento estable consolidado de la serie `v1.3.0` (integrando los Sprints W–AH y las 4 Auditorías de Calidad):
 - **Notas Markdown estilo Obsidian:** Live Preview línea por línea, pestañas múltiples tipo navegador, categorías personalizables con borrado/migración segura, vínculos bidireccionales `[[...]]`, creación rápida de clientes/consultas sin salir de la nota y corrector ortográfico offline ES/EN con diccionario personal reiniciable.

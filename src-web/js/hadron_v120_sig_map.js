@@ -558,24 +558,61 @@
     }
   }
 
+  let mapInitPromise = null;
+  let mapResizeObs = null;
+
+  function ensureMapResizeObserver(el) {
+    if (!el || mapResizeObs || typeof ResizeObserver !== 'function') return;
+    let rzTimer = null;
+    mapResizeObs = new ResizeObserver(() => {
+      clearTimeout(rzTimer);
+      rzTimer = setTimeout(() => {
+        try {
+          if (mapInstance && el.offsetWidth > 0 && el.offsetHeight > 0) {
+            mapInstance.invalidateSize({ animate: false });
+          }
+        } catch (_) {}
+      }, 70);
+    });
+    mapResizeObs.observe(el);
+  }
+
   async function updateLeafletPosition(lat, lng, recenter) {
+    if (mapInitPromise) {
+      await mapInitPromise.catch(() => {});
+    }
     const el = document.getElementById('hadronLeafletMap');
     if (!el) return;
     // Evitar inicializar Leaflet mientras el contenedor está oculto (0x0 px)
     if (el.offsetWidth === 0 || el.offsetHeight === 0) return;
 
-    const ok = await ensureLeaflet();
-    if (!ok || !window.L) return;
+    let releaseLock;
+    mapInitPromise = new Promise((res) => { releaseLock = res; });
+    try {
+      const ok = await ensureLeaflet();
+      if (!ok || !window.L) return;
 
-    const SIG_CFG = (window.HADRON_CONSTANTS && window.HADRON_CONSTANTS.SIG_MAP) || { DEFAULT_LAT: -32.94682, DEFAULT_LNG: -60.63932, ZOOM_PIN: 16, ZOOM_CITY: 13 };
-    const hasPoint = (typeof lat === 'number' && Number.isFinite(lat) && Math.abs(lat) > 0.001)
-      && (typeof lng === 'number' && Number.isFinite(lng) && Math.abs(lng) > 0.001);
-    const useLat = hasPoint ? lat : SIG_CFG.DEFAULT_LAT;
-    const useLng = hasPoint ? lng : SIG_CFG.DEFAULT_LNG;
-    const targetZoom = hasPoint ? (SIG_CFG.ZOOM_PIN || 16) : (SIG_CFG.ZOOM_CITY || 13);
+      const SIG_CFG = (window.HADRON_CONSTANTS && window.HADRON_CONSTANTS.SIG_MAP) || { DEFAULT_LAT: -32.94682, DEFAULT_LNG: -60.63932, ZOOM_PIN: 16, ZOOM_CITY: 13 };
+      const hasPoint = (typeof lat === 'number' && Number.isFinite(lat) && Math.abs(lat) > 0.001)
+        && (typeof lng === 'number' && Number.isFinite(lng) && Math.abs(lng) > 0.001);
+      const useLat = hasPoint ? lat : SIG_CFG.DEFAULT_LAT;
+      const useLng = hasPoint ? lng : SIG_CFG.DEFAULT_LNG;
+      const targetZoom = hasPoint ? (SIG_CFG.ZOOM_PIN || 16) : (SIG_CFG.ZOOM_CITY || 13);
 
-    if (!mapInstance) {
-      mapInstance = window.L.map(el, { zoomControl: true }).setView([useLat, useLng], targetZoom);
+      // Si el contenedor perdió su instancia válida pero conservó _leaflet_id, resetear limpio
+      if (mapInstance && mapInstance.getContainer && mapInstance.getContainer() !== el) {
+        try { mapInstance.remove(); } catch (_) {}
+        mapInstance = null;
+        markerInstance = null;
+      }
+      if (!mapInstance && el._leaflet_id) {
+        try { delete el._leaflet_id; } catch (_) { el._leaflet_id = undefined; }
+        el.innerHTML = '';
+      }
+
+      if (!mapInstance) {
+        mapInstance = window.L.map(el, { zoomControl: true }).setView([useLat, useLng], targetZoom);
+        ensureMapResizeObserver(el);
       window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap'
@@ -615,16 +652,20 @@
     }
 
     // Reconfirmar tamaño y centro tras el repintado del DOM
-    setTimeout(() => {
-      try {
-        if (!mapInstance) return;
-        mapInstance.invalidateSize(true);
-        if (recenter) {
-          markerInstance.setLatLng([useLat, useLng]);
-          mapInstance.setView([useLat, useLng], targetZoom, { animate: false });
-        }
-      } catch (_) {}
-    }, 120);
+      setTimeout(() => {
+        try {
+          if (!mapInstance) return;
+          mapInstance.invalidateSize(true);
+          if (recenter) {
+            markerInstance.setLatLng([useLat, useLng]);
+            mapInstance.setView([useLat, useLng], targetZoom, { animate: false });
+          }
+        } catch (_) {}
+      }, 120);
+    } finally {
+      if (releaseLock) releaseLock();
+      mapInitPromise = null;
+    }
   }
 
   function syncFieldsFromSelectedProp(forceRecenter = false) {
