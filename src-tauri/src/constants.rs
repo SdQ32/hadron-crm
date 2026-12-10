@@ -4,7 +4,7 @@
 //! y convenciones de carpetas para evitar "números mágicos" dispersos en el código.
 
 /// Versión actual del aplicativo (SemVer + canal nightly cuando aplica).
-pub const APP_VERSION: &str = "1.3.0-nightly.8";
+pub const APP_VERSION: &str = "1.3.0-nightly.9";
 
 /// Devuelve `true` cuando la compilación corresponde al canal Nightly (`-nightly`).
 pub fn is_nightly_build() -> bool {

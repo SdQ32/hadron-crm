@@ -163,8 +163,20 @@
         return { vps, totalDays, lastVisits, prevVisits, totalVisits, clicksDay: totalDays > 0 ? totalVisits / totalDays : 0, chRows, totLm, totPa, totalInq, monthly, totalShowings, excedido };
       }
 
+      let hudFadeTimer = null;
+      function showStatusHud(fadeAfterMs) {
+        const hud = document.getElementById('hadronStatusHud');
+        if (!hud) return;
+        clearTimeout(hudFadeTimer);
+        hud.classList.remove('hud-faded');
+        if (fadeAfterMs > 0) {
+          hudFadeTimer = setTimeout(() => hud.classList.add('hud-faded'), fadeAfterMs);
+        }
+      }
+
       function markDirty() {
         state.isDirty = true;
+        showStatusHud(0);
         document.getElementById('saveDot').className = 'w-1.5 h-1.5 rounded-full bg-[#ff9f0a] animate-pulse';
         document.getElementById('saveText').textContent = 'Guardando...';
         clearTimeout(actionSaveTimer);
@@ -193,6 +205,7 @@
           const now = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
           document.getElementById('saveDot').className = 'w-1.5 h-1.5 rounded-full bg-[#30d158]';
           document.getElementById('saveText').textContent = `Guardado ${now}`;
+          showStatusHud(2600);
           if (createBackup) toast('Base de datos y respaldo guardados en disco.', 'success');
         } catch (err) {
           reportClientError('saveStateToDisk', err.message, '');
@@ -238,10 +251,24 @@
       }
 
       // ---------- MAIN NAVIGATION ----------
+      function updateMainNavUnderline() {
+        const nav = document.getElementById('mainNavBar');
+        const line = document.getElementById('mainNavUnderline');
+        const activeBtn = nav ? nav.querySelector('.main-tab-btn.active') : null;
+        if (!nav || !line || !activeBtn) return;
+        const navRect = nav.getBoundingClientRect();
+        const btnRect = activeBtn.getBoundingClientRect();
+        line.style.width = `${btnRect.width}px`;
+        line.style.transform = `translateX(${btnRect.left - navRect.left}px)`;
+      }
+      window.addEventListener('resize', updateMainNavUnderline);
+      setTimeout(() => { updateMainNavUnderline(); showStatusHud(3200); }, 180);
+
       function switchMainTab(tab) {
         if (tab === 'subida' || tab === 'exportaciones') tab = 'archivos';
         state.mainTab = tab;
         document.querySelectorAll('.main-tab-btn').forEach(b => b.classList.toggle('active', b.dataset.mainTab === tab));
+        requestAnimationFrame(updateMainNavUnderline);
         document.getElementById('sectionPropiedades').classList.toggle('hidden', tab !== 'propiedades');
         document.getElementById('sectionCalendario').classList.toggle('hidden', tab !== 'calendario');
         document.getElementById('sectionCrm').classList.toggle('hidden', tab !== 'crm');

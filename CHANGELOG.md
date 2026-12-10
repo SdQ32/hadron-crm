@@ -1,5 +1,14 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.0-nightly.9] — Sprint AC: HUD Minimalista, Live Preview Línea por Línea y Pulido Visual
+
+### Mejorado y Rediseñado
+- **Navegación principal minimalista y centrada:** las pestañas (*Propiedades, Calendario, CRM, Notas, Archivos y Exportaciones*) se centran en el encabezado sin cajas ni bloques contenedores, mostrando ícono + texto con una **línea subrayada animada** que se desliza suavemente bajo la pestaña activa.
+- **HUD flotante inferior izquierdo (Versión + Guardado):** la versión y el indicador de estado/hora de guardado se trasladan a un bloque flotante discreto abajo a la izquierda del viewport que atenúa su opacidad tras guardar (vuelve a 100% al pasar el mouse o al editar).
+- **Notas con Live Preview línea por línea y controles a la derecha:** al mover el cursor de una línea a otra con teclado o clic, la línea saliente se renderiza al instante como en Vista Previa con botones CRM clicables; el switch animado, `?` y `⋮` pasan arriba a la derecha, y se eliminan las menciones no vinculadas dejando únicamente **Vínculos salientes** y **Vínculos entrantes**.
+- **Calendario continuo:** casilleros de días unidos sin separación (`gap: 0`) para mejorar la lectura e interacción con eventos de varios días.
+- **Modal de Edición de Cliente:** truncado automático en el selector y chips de consultas/búsquedas vinculadas para que títulos extensos nunca desborden la ventana flotante.
+
 ## [1.3.0-nightly.8] — Sprint AB: Reinterpretación Minimalista de Notas (Estilo Obsidian)
 
 ### Agregado y Rediseñado

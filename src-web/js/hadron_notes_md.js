@@ -1,17 +1,14 @@
 /**
  * src-web/js/hadron_notes_md.js
- * HADRON v1.3.0-nightly.8 (Sprint AB) — Reinterpretación Minimalista de Notas (.md)
+ * HADRON v1.3.0-nightly.9 (Sprint AC) — Notas Minimalistas con Live Preview Línea por Línea
  *
  * - Panel lateral unificado (Categorías + Notas) pegado sin separación al editor central.
  * - Categorías con 32 íconos y eliminación con opción de mover notas a otra categoría o borrar todo.
- * - Importación `.md` integrada en Archivos y Exportaciones (asignando categoría "General").
- * - Lista minimalista (solo ícono + título, separadores invisibles al hover, doble clic para renombrar).
- * - Editor de columna única que crece verticalmente hacia abajo, sin etiquetas ni barra de botones:
- *   - Submenú ⋮ arriba a la izquierda: archivo .md, categoría, Guardar, Eliminar, fecha de creación y contador de palabras.
- *   - Ícono ? arriba a la izquierda: referencia de sintaxis Markdown y [[vincular CRM]].
- *   - Switch animado estilo interruptor de luz: Live Preview (editable, renderiza al salir; configurable en Opciones) vs Vista Previa (solo lectura).
- * - Vínculos y menciones al pie separados en 4 bloques:
- *   Vínculos salientes, Vínculos entrantes, Menciones no vinculadas salientes (+ vincular en 1 clic) y entrantes.
+ * - Controles arriba a la derecha: Switch animado Live Preview / Vista Previa, ? Ayuda y ⋮ Submenú.
+ * - Live Preview verdadero línea por línea (estilo Obsidian):
+ *   la línea activa se edita en Markdown con autocompletado [[...]], y al cambiar de línea con el cursor
+ *   (flechas, Enter o clic) la línea anterior se renderiza al instante con botones CRM clicables.
+ * - Vínculos al pie separados únicamente en Vínculos salientes y Vínculos entrantes.
  */
 (function () {
   'use strict';
@@ -31,10 +28,6 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
-  }
-
-  function escapeRegex(str) {
-    return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
   function countWords(text) {
@@ -75,10 +68,6 @@
     return links;
   }
 
-  function stripWikilinks(text) {
-    return String(text || '').replace(/\[\[[^\[\]]+\]\]/g, ' ');
-  }
-
   function kindBadgeMeta(kind) {
     switch (kind) {
       case 'prop': return { icon: '🏠', cls: 'bg-[#0a84ff]/20 text-[#64d2ff] border-[#0a84ff]/40', name: 'Propiedad' };
@@ -90,114 +79,67 @@
     }
   }
 
-  function renderMarkdownToHtml(md) {
+  function formatInlineMarkdown(txt) {
+    let s = esc(txt);
+    s = s.replace(/\[\[([^\[\]]+)\]\]/g, (_, inner) => {
+      const parsed = extractWikilinks(`[[${inner}]]`)[0];
+      if (!parsed) return `[[${inner}]]`;
+      const meta = kindBadgeMeta(parsed.kind);
+      return `<button type="button" data-md-link-kind="${esc(parsed.kind)}" data-md-link-id="${esc(parsed.id)}" data-md-link-label="${esc(parsed.label)}" class="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md border text-[11px] font-medium align-baseline hover:brightness-125 transition ${meta.cls}">${meta.icon} ${esc(parsed.label)}</button>`;
+    });
+    s = s.replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-black/50 text-[#64d2ff] font-mono-code text-[11px]">$1</code>');
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-bold text-white">$1</strong>');
+    s = s.replace(/__([^_]+)__/g, '<strong class="font-bold text-white">$1</strong>');
+    s = s.replace(/\*([^*]+)\*/g, '<em class="italic text-[#e5e5ea]">$1</em>');
+    s = s.replace(/~~([^~]+)~~/g, '<del class="line-through text-[#8e8e93]">$1</del>');
+    return s;
+  }
+
+  /**
+   * Renderiza una sola línea Markdown para Live Preview línea por línea.
+   */
+  function renderSingleLineHtml(ln) {
+    const trimmed = String(ln || '').trim();
+    if (!trimmed) {
+      return '<div class="min-h-[22px]">&nbsp;</div>';
+    }
+    const calloutM = trimmed.match(/^>\s*\[!(NOTE|TIP|WARNING|IMPORTANT|INFO)\]\s*(.*)$/i);
+    if (calloutM) {
+      const kind = calloutM[1].toUpperCase();
+      const title = calloutM[2] || kind;
+      const borderCol = kind === 'WARNING' ? 'border-[#ff9f0a] bg-[#ff9f0a]/10 text-[#ffd60a]' : (kind === 'TIP' ? 'border-[#30d158] bg-[#30d158]/10 text-[#30d158]' : 'border-[#0a84ff] bg-[#0a84ff]/10 text-[#64d2ff]');
+      return `<div class="border-l-4 ${borderCol} rounded-r-lg px-3 py-1.5 my-1 text-xs font-semibold">${esc(title)}</div>`;
+    }
+    if (trimmed.startsWith('> ')) {
+      return `<blockquote class="border-l-2 border-white/30 pl-3 py-0.5 text-xs text-[#aeaeb2] italic">${formatInlineMarkdown(trimmed.slice(2))}</blockquote>`;
+    }
+    if (/^#{1,3}\s+/.test(trimmed)) {
+      const lvl = trimmed.match(/^(#{1,3})\s+/)[1].length;
+      const content = trimmed.slice(lvl + 1);
+      const cls = lvl === 1 ? 'text-xl font-bold text-white py-0.5' : (lvl === 2 ? 'text-base font-bold text-[#f2f2f7] py-0.5' : 'text-sm font-semibold text-[#64d2ff] py-0.5');
+      return `<div class="${cls}">${formatInlineMarkdown(content)}</div>`;
+    }
+    const chkM = trimmed.match(/^[-*]\s+\[([ xX])\]\s+(.*)$/);
+    if (chkM) {
+      const checked = chkM[1].toLowerCase() === 'x';
+      return `<div class="flex items-start gap-2 text-[13px] ${checked ? 'line-through text-[#8e8e93]' : 'text-[#e5e5ea]'}"><span data-toggle-chk="1" class="cursor-pointer select-none">${checked ? '☑️' : '⬜'}</span><span>${formatInlineMarkdown(chkM[2])}</span></div>`;
+    }
+    if (/^[-*•]\s+/.test(trimmed)) {
+      return `<div class="flex items-start gap-2 pl-2 text-[13px] text-[#e5e5ea]"><span class="text-[#8e8e93]">•</span><span>${formatInlineMarkdown(trimmed.replace(/^[-*•]\s+/, ''))}</span></div>`;
+    }
+    const olM = trimmed.match(/^(\d+\.)\s+(.*)$/);
+    if (olM) {
+      return `<div class="flex items-start gap-2 pl-2 text-[13px] text-[#e5e5ea]"><span class="text-[#8e8e93] font-mono-code text-xs">${esc(olM[1])}</span><span>${formatInlineMarkdown(olM[2])}</span></div>`;
+    }
+    return `<div class="text-[13px] text-[#e5e5ea] leading-relaxed">${formatInlineMarkdown(trimmed)}</div>`;
+  }
+
+  function renderFullMarkdownHtml(md) {
     const raw = String(md || '').replace(/\r\n/g, '\n');
     if (!raw.trim()) {
-      return '<p class="text-xs text-[#636366] italic">Hacé clic acá para empezar a escribir en Markdown... Usá <code class="font-mono-code text-[#64d2ff]">[[</code> para vincular el CRM.</p>';
+      return '<p class="text-xs text-[#636366] italic">Nota vacía.</p>';
     }
-    const lines = raw.split('\n');
-    const out = [];
-    let inCode = false;
-    let inUl = false;
-    let inOl = false;
-
-    const closeLists = () => {
-      if (inUl) { out.push('</ul>'); inUl = false; }
-      if (inOl) { out.push('</ol>'); inOl = false; }
-    };
-
-    const inlineFmt = (txt) => {
-      let s = esc(txt);
-      s = s.replace(/\[\[([^\[\]]+)\]\]/g, (_, inner) => {
-        const parsed = extractWikilinks(`[[${inner}]]`)[0];
-        if (!parsed) return `[[${inner}]]`;
-        const meta = kindBadgeMeta(parsed.kind);
-        return `<button type="button" data-md-link-kind="${esc(parsed.kind)}" data-md-link-id="${esc(parsed.id)}" data-md-link-label="${esc(parsed.label)}" class="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md border text-[11px] font-medium align-baseline hover:brightness-125 transition ${meta.cls}">${meta.icon} ${esc(parsed.label)}</button>`;
-      });
-      s = s.replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-black/50 text-[#64d2ff] font-mono-code text-[11px]">$1</code>');
-      s = s.replace(/\*\*([^*]+)\*\*/g, '<strong class="font-bold text-white">$1</strong>');
-      s = s.replace(/__([^_]+)__/g, '<strong class="font-bold text-white">$1</strong>');
-      s = s.replace(/\*([^*]+)\*/g, '<em class="italic text-[#e5e5ea]">$1</em>');
-      s = s.replace(/~~([^~]+)~~/g, '<del class="line-through text-[#8e8e93]">$1</del>');
-      return s;
-    };
-
-    for (let i = 0; i < lines.length; i++) {
-      const ln = lines[i];
-      if (ln.trim().startsWith('```')) {
-        closeLists();
-        if (!inCode) {
-          inCode = true;
-          out.push('<pre class="p-3 rounded-lg bg-black/60 border border-white/10 overflow-x-auto text-[11px] font-mono-code text-[#e5e5ea] my-2"><code>');
-        } else {
-          inCode = false;
-          out.push('</code></pre>');
-        }
-        continue;
-      }
-      if (inCode) {
-        out.push(esc(ln) + '\n');
-        continue;
-      }
-
-      const trimmed = ln.trim();
-      if (!trimmed) {
-        closeLists();
-        continue;
-      }
-
-      const calloutM = trimmed.match(/^>\s*\[!(NOTE|TIP|WARNING|IMPORTANT|INFO)\]\s*(.*)$/i);
-      if (calloutM) {
-        closeLists();
-        const kind = calloutM[1].toUpperCase();
-        const title = calloutM[2] || kind;
-        const borderCol = kind === 'WARNING' ? 'border-[#ff9f0a] bg-[#ff9f0a]/10 text-[#ffd60a]' : (kind === 'TIP' ? 'border-[#30d158] bg-[#30d158]/10 text-[#30d158]' : 'border-[#0a84ff] bg-[#0a84ff]/10 text-[#64d2ff]');
-        out.push(`<div class="border-l-4 ${borderCol} rounded-r-lg px-3 py-2 my-2 text-xs font-semibold">${esc(title)}</div>`);
-        continue;
-      }
-
-      if (trimmed.startsWith('> ')) {
-        closeLists();
-        out.push(`<blockquote class="border-l-2 border-white/30 pl-3 py-0.5 my-1.5 text-xs text-[#aeaeb2] italic">${inlineFmt(trimmed.slice(2))}</blockquote>`);
-        continue;
-      }
-
-      if (/^#{1,3}\s+/.test(trimmed)) {
-        closeLists();
-        const lvl = trimmed.match(/^(#{1,3})\s+/)[1].length;
-        const content = trimmed.slice(lvl + 1);
-        const cls = lvl === 1 ? 'text-xl font-bold text-white mt-3 mb-1.5' : (lvl === 2 ? 'text-base font-bold text-[#f2f2f7] mt-2.5 mb-1' : 'text-sm font-semibold text-[#64d2ff] mt-2 mb-1');
-        out.push(`<h${lvl} class="${cls}">${inlineFmt(content)}</h${lvl}>`);
-        continue;
-      }
-
-      const chkM = trimmed.match(/^[-*]\s+\[([ xX])\]\s+(.*)$/);
-      if (chkM) {
-        if (!inUl) { closeLists(); out.push('<ul class="space-y-1 my-1.5">'); inUl = true; }
-        const checked = chkM[1].toLowerCase() === 'x';
-        out.push(`<li class="flex items-start gap-2 text-xs ${checked ? 'line-through text-[#8e8e93]' : 'text-[#e5e5ea]'}"><span class="mt-0.5">${checked ? '☑️' : '⬜'}</span><span>${inlineFmt(chkM[2])}</span></li>`);
-        continue;
-      }
-
-      if (/^[-*•]\s+/.test(trimmed)) {
-        if (!inUl) { closeLists(); out.push('<ul class="list-disc pl-5 space-y-1 my-1.5 text-xs text-[#e5e5ea]">'); inUl = true; }
-        out.push(`<li>${inlineFmt(trimmed.replace(/^[-*•]\s+/, ''))}</li>`);
-        continue;
-      }
-
-      if (/^\d+\.\s+/.test(trimmed)) {
-        if (!inOl) { closeLists(); out.push('<ol class="list-decimal pl-5 space-y-1 my-1.5 text-xs text-[#e5e5ea]">'); inOl = true; }
-        out.push(`<li>${inlineFmt(trimmed.replace(/^\d+\.\s+/, ''))}</li>`);
-        continue;
-      }
-
-      closeLists();
-      out.push(`<p class="text-[13px] text-[#e5e5ea] leading-relaxed my-1.5">${inlineFmt(trimmed)}</p>`);
-    }
-
-    closeLists();
-    if (inCode) out.push('</code></pre>');
-    return out.join('');
+    return raw.split('\n').map(renderSingleLineHtml).join('');
   }
 
   window.HadronNotes = {
@@ -207,12 +149,13 @@
     activeCategory: 'ALL',
     activeNoteId: null,
     readOnlyPreview: false, // false = Live Preview / Editable | true = Vista Previa no editable
-    isEditingBody: false,
     livePreviewEnabled: true,
+    activeLineIdx: -1,
     saveTimer: null,
     acItems: [],
     acIndex: 0,
     acStartPos: -1,
+    acTargetInput: null,
     selectedIcon: '📁',
     pendingDeleteCategory: null,
 
@@ -256,18 +199,25 @@
       return this.notes.find(n => n.id === this.activeNoteId) || null;
     },
 
-    autoResizeTextarea() {
-      const ta = document.getElementById('noteBodyInput');
-      if (!ta) return;
-      ta.style.height = 'auto';
-      ta.style.height = Math.max(320, ta.scrollHeight + 16) + 'px';
+    autoResizeTextarea(ta) {
+      const el = ta || document.getElementById('noteBodyInput');
+      if (!el) return;
+      el.style.height = 'auto';
+      el.style.height = Math.max(320, el.scrollHeight + 16) + 'px';
+    },
+
+    scheduleSave() {
+      const stEl = document.getElementById('noteSaveStatus');
+      if (stEl) stEl.textContent = 'Guardando...';
+      clearTimeout(this.saveTimer);
+      this.saveTimer = setTimeout(() => this.saveActiveNote(), 650);
     },
 
     bindUi() {
       // Nueva nota (botón "+" junto al buscador)
       document.getElementById('btnNewNote')?.addEventListener('click', () => this.createNewNote());
 
-      // Importación .md movida a Archivos y Exportaciones (siempre asigna categoría "General")
+      // Importación .md desde Archivos y Exportaciones (siempre asigna categoría "General")
       document.getElementById('btnImportMdFromFiles')?.addEventListener('click', () => {
         document.getElementById('inputImportMdFromFiles')?.click();
       });
@@ -303,9 +253,7 @@
       document.getElementById('optNotesLivePreview')?.addEventListener('change', (e) => {
         this.livePreviewEnabled = Boolean(e.target.checked);
         try { localStorage.setItem(LIVE_PREVIEW_KEY, String(this.livePreviewEnabled)); } catch (_) {}
-        if (!this.livePreviewEnabled && !this.readOnlyPreview) {
-          this.isEditingBody = true;
-        }
+        this.activeLineIdx = -1;
         this.syncEditorVisibility();
       });
 
@@ -338,7 +286,7 @@
         this.app?.toast(`Categoría "${name}" creada.`, 'success');
       });
 
-      // Modal eliminar categoría (mover notas o eliminar todo)
+      // Modal eliminar categoría
       const delModal = document.getElementById('deleteNoteCatModal');
       const closeDelCat = () => {
         if (!delModal) return;
@@ -367,7 +315,7 @@
       // Buscador contextual de notas
       document.getElementById('notesSearchInput')?.addEventListener('input', () => this.renderNotesList());
 
-      // Submenú ⋮ y Popover ? (cerrar al hacer clic afuera)
+      // Submenú ⋮ y Popover ? (a la derecha)
       const menuBtn = document.getElementById('btnNoteMenu');
       const menuPop = document.getElementById('noteContextMenu');
       const helpBtn = document.getElementById('btnNoteHelp');
@@ -388,39 +336,20 @@
         if (helpPop && !helpPop.contains(e.target) && e.target !== helpBtn) helpPop.classList.add('hidden');
       });
 
-      // Switch animado estilo interruptor de luz (Live Preview editable <-> Vista Previa solo lectura)
+      // Switch animado estilo interruptor de luz (Live Preview <-> Vista Previa solo lectura)
       document.getElementById('btnNoteModeSwitch')?.addEventListener('click', () => {
         this.readOnlyPreview = !this.readOnlyPreview;
-        if (this.readOnlyPreview) {
-          this.isEditingBody = false;
-          this.hideAutocomplete();
-        } else if (!this.livePreviewEnabled) {
-          this.isEditingBody = true;
-        }
+        this.activeLineIdx = -1;
+        this.hideAutocomplete();
         this.syncEditorVisibility();
       });
 
-      // Clic en la nota renderizada en modo Live Preview -> pasar a edición en vivo
-      const renderedCanvas = document.getElementById('noteRenderedCanvas');
-      renderedCanvas?.addEventListener('click', (e) => {
-        if (e.target && e.target.closest && e.target.closest('[data-md-link-kind]')) return;
-        if (this.readOnlyPreview) return;
-        this.enterBodyEditMode();
-      });
-
-      // Inputs del editor con autoguardado debounced
-      const scheduleSave = () => {
-        const stEl = document.getElementById('noteSaveStatus');
-        if (stEl) stEl.textContent = 'Guardando...';
-        clearTimeout(this.saveTimer);
-        this.saveTimer = setTimeout(() => this.saveActiveNote(), 650);
-      };
-
+      // Título + Categoría
       document.getElementById('noteTitleInput')?.addEventListener('input', () => {
         const note = this.getActiveNote();
         if (!note) return;
         note.title = document.getElementById('noteTitleInput').value;
-        scheduleSave();
+        this.scheduleSave();
       });
       document.getElementById('noteCategorySelect')?.addEventListener('change', () => {
         const note = this.getActiveNote();
@@ -432,32 +361,22 @@
         this.saveActiveNote();
       });
 
+      // Textarea completo (solo cuando Live Preview está desactivado en Opciones)
       const bodyEl = document.getElementById('noteBodyInput');
       bodyEl?.addEventListener('input', () => {
         const note = this.getActiveNote();
         if (!note) return;
         note.body = bodyEl.value;
-        this.autoResizeTextarea();
+        this.autoResizeTextarea(bodyEl);
         this.updateWordCount(note);
-        this.renderLinksAndMentions(note);
+        this.renderLinks(note);
         this.handleAutocompleteInput(bodyEl);
-        scheduleSave();
+        this.scheduleSave();
       });
       bodyEl?.addEventListener('keydown', (e) => this.handleAutocompleteKeydown(e, bodyEl));
-      bodyEl?.addEventListener('blur', () => {
-        setTimeout(() => {
-          this.hideAutocomplete();
-          // Al salir del editor en modo Live Preview, renderizar Markdown con botones clicables
-          if (this.livePreviewEnabled && !this.readOnlyPreview && document.activeElement !== bodyEl) {
-            this.isEditingBody = false;
-            const note = this.getActiveNote();
-            if (note) this.renderCanvasContent(note);
-            this.syncEditorVisibility();
-          }
-        }, 180);
-      });
+      bodyEl?.addEventListener('blur', () => setTimeout(() => this.hideAutocomplete(), 180));
 
-      // Guardar manual + Eliminar nota (dentro del menú ⋮)
+      // Guardar manual + Eliminar nota
       document.getElementById('btnSaveNoteNow')?.addEventListener('click', () => {
         menuPop?.classList.add('hidden');
         this.saveActiveNote(true);
@@ -468,20 +387,149 @@
       });
     },
 
-    enterBodyEditMode() {
-      if (this.readOnlyPreview) return;
-      this.isEditingBody = true;
-      this.syncEditorVisibility();
-      const ta = document.getElementById('noteBodyInput');
-      if (ta) {
-        this.autoResizeTextarea();
-        ta.focus();
+    // ==================== LIVE PREVIEW LÍNEA POR LÍNEA ====================
+    renderLivePreviewLines(focusIdx = null, cursorPos = null) {
+      const container = document.getElementById('noteLiveLines');
+      const note = this.getActiveNote();
+      if (!container || !note) return;
+
+      const raw = String(note.body || '').replace(/\r\n/g, '\n');
+      const lines = raw.split('\n');
+      if (!lines.length) lines.push('');
+
+      if (focusIdx !== null) {
+        this.activeLineIdx = Math.max(0, Math.min(focusIdx, lines.length - 1));
+      }
+
+      container.innerHTML = lines.map((ln, idx) => {
+        if (!this.readOnlyPreview && idx === this.activeLineIdx) {
+          return `
+            <div class="relative my-0.5 rounded-md bg-white/[0.04] px-1.5 py-0.5" data-live-row="${idx}">
+              <textarea data-live-input="${idx}" rows="1" placeholder="${idx === 0 && lines.length === 1 ? 'Escribí en Markdown... Usá [[ para vincular el CRM.' : ''}" class="w-full bg-transparent border-0 outline-none focus:ring-0 text-[13px] font-mono-code text-white leading-relaxed resize-none overflow-hidden p-0 block">${esc(ln)}</textarea>
+            </div>`;
+        }
+        return `
+          <div data-live-line="${idx}" class="rounded-md px-1.5 py-0.5 transition ${this.readOnlyPreview ? '' : 'hover:bg-white/[0.03] cursor-text'}">
+            ${idx === 0 && lines.length === 1 && !ln.trim()
+              ? '<div class="text-xs text-[#636366] italic py-0.5">Hacé clic acá para escribir en Markdown... Usá <code class="font-mono-code text-[#64d2ff]">[[</code> para vincular el CRM.</div>'
+              : renderSingleLineHtml(ln)}
+          </div>`;
+      }).join('');
+
+      // Botones clicables [[...]] en líneas renderizadas
+      container.querySelectorAll('[data-md-link-kind]').forEach(b => b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openEntityLink(b.dataset.mdLinkKind, b.dataset.mdLinkId, b.dataset.mdLinkLabel);
+      }));
+
+      // Toggle checkbox directo en Live Preview
+      container.querySelectorAll('[data-toggle-chk]').forEach(sp => sp.addEventListener('click', (e) => {
+        if (this.readOnlyPreview) return;
+        e.stopPropagation();
+        const row = sp.closest('[data-live-line]');
+        if (!row) return;
+        const idx = Number(row.dataset.liveLine);
+        const curLines = String(note.body || '').replace(/\r\n/g, '\n').split('\n');
+        if (curLines[idx] !== undefined) {
+          curLines[idx] = curLines[idx].replace(/^(\s*[-*]\s+\[)([ xX])(\])/, (_, a, c, b) => a + (c.toLowerCase() === 'x' ? ' ' : 'x') + b);
+          note.body = curLines.join('\n');
+          this.renderLivePreviewLines();
+          this.scheduleSave();
+        }
+      }));
+
+      // Clic en cualquier línea renderizada -> editar esa línea
+      if (!this.readOnlyPreview) {
+        container.querySelectorAll('[data-live-line]').forEach(row => row.addEventListener('click', () => {
+          const idx = Number(row.dataset.liveLine);
+          this.renderLivePreviewLines(idx, null);
+        }));
+      }
+
+      // Enlazar eventos del input de la línea activa
+      const activeTa = container.querySelector('[data-live-input]');
+      if (activeTa) {
+        const resizeOne = () => {
+          activeTa.style.height = 'auto';
+          activeTa.style.height = Math.max(24, activeTa.scrollHeight) + 'px';
+        };
+        resizeOne();
+        const pos = cursorPos !== null ? Math.max(0, Math.min(cursorPos, activeTa.value.length)) : activeTa.value.length;
+        activeTa.focus();
+        activeTa.setSelectionRange(pos, pos);
+
+        activeTa.addEventListener('input', () => {
+          resizeOne();
+          const idx = Number(activeTa.dataset.liveInput);
+          const curLines = String(note.body || '').replace(/\r\n/g, '\n').split('\n');
+          curLines[idx] = activeTa.value;
+          note.body = curLines.join('\n');
+          this.updateWordCount(note);
+          this.renderLinks(note);
+          this.handleAutocompleteInput(activeTa);
+          this.scheduleSave();
+        });
+
+        activeTa.addEventListener('keydown', (e) => {
+          // Si el popover [[...]] está abierto, delegar flechas/Enter/Tab/Esc
+          const pop = document.getElementById('noteLinkAutocomplete');
+          if (pop && !pop.classList.contains('hidden')) {
+            this.handleAutocompleteKeydown(e, activeTa);
+            return;
+          }
+          const idx = Number(activeTa.dataset.liveInput);
+          const curLines = String(note.body || '').replace(/\r\n/g, '\n').split('\n');
+          const curVal = activeTa.value;
+          const selStart = activeTa.selectionStart;
+
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            const before = curVal.slice(0, selStart);
+            const after = curVal.slice(activeTa.selectionEnd);
+            curLines.splice(idx, 1, before, after);
+            note.body = curLines.join('\n');
+            this.scheduleSave();
+            this.renderLivePreviewLines(idx + 1, 0);
+          } else if (e.key === 'ArrowUp' && idx > 0) {
+            // Mover a la línea anterior y renderizar la actual al instante
+            e.preventDefault();
+            this.renderLivePreviewLines(idx - 1, selStart);
+          } else if (e.key === 'ArrowDown' && idx < curLines.length - 1) {
+            // Mover a la línea siguiente y renderizar la actual al instante
+            e.preventDefault();
+            this.renderLivePreviewLines(idx + 1, selStart);
+          } else if (e.key === 'Backspace' && selStart === 0 && activeTa.selectionEnd === 0 && idx > 0) {
+            e.preventDefault();
+            const prevLen = curLines[idx - 1].length;
+            curLines[idx - 1] = curLines[idx - 1] + curVal;
+            curLines.splice(idx, 1);
+            note.body = curLines.join('\n');
+            this.scheduleSave();
+            this.renderLivePreviewLines(idx - 1, prevLen);
+          } else if (e.key === 'Escape') {
+            this.activeLineIdx = -1;
+            this.renderLivePreviewLines();
+          }
+        });
+
+        activeTa.addEventListener('blur', () => {
+          setTimeout(() => {
+            const pop = document.getElementById('noteLinkAutocomplete');
+            if (pop && !pop.classList.contains('hidden')) return;
+            // Si el foco salió de las líneas de la nota, renderizar también la línea que estaba activa
+            if (!container.contains(document.activeElement)) {
+              this.activeLineIdx = -1;
+              this.renderLivePreviewLines();
+            }
+          }, 160);
+        });
       }
     },
 
     syncEditorVisibility() {
-      const editWrap = document.getElementById('noteEditPane');
-      const renderWrap = document.getElementById('noteRenderedCanvas');
+      const rawWrap = document.getElementById('noteEditPane');
+      const liveWrap = document.getElementById('noteLiveLines');
+      const readWrap = document.getElementById('noteRenderedCanvas');
       const titleInp = document.getElementById('noteTitleInput');
       const swBtn = document.getElementById('btnNoteModeSwitch');
       const swKnob = document.getElementById('noteSwitchKnob');
@@ -505,22 +553,34 @@
         }
       }
 
-      if (titleInp) {
-        titleInp.readOnly = this.readOnlyPreview;
-      }
+      if (titleInp) titleInp.readOnly = this.readOnlyPreview;
 
-      const showRawTextarea = !this.readOnlyPreview && (this.isEditingBody || !this.livePreviewEnabled);
-      if (editWrap) editWrap.classList.toggle('hidden', !showRawTextarea);
-      if (renderWrap) {
-        renderWrap.classList.toggle('hidden', showRawTextarea);
-        renderWrap.classList.toggle('cursor-text', !this.readOnlyPreview);
-        renderWrap.classList.toggle('cursor-default', this.readOnlyPreview);
-      }
-      if (showRawTextarea) {
-        this.autoResizeTextarea();
+      const note = this.getActiveNote();
+      if (this.readOnlyPreview) {
+        rawWrap?.classList.add('hidden');
+        liveWrap?.classList.add('hidden');
+        readWrap?.classList.remove('hidden');
+        if (readWrap && note) {
+          readWrap.innerHTML = renderFullMarkdownHtml(note.body || '');
+          readWrap.querySelectorAll('[data-md-link-kind]').forEach(b => b.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.openEntityLink(b.dataset.mdLinkKind, b.dataset.mdLinkId, b.dataset.mdLinkLabel);
+          }));
+        }
+      } else if (this.livePreviewEnabled) {
+        rawWrap?.classList.add('hidden');
+        readWrap?.classList.add('hidden');
+        liveWrap?.classList.remove('hidden');
+        this.renderLivePreviewLines();
       } else {
-        const note = this.getActiveNote();
-        if (note) this.renderCanvasContent(note);
+        liveWrap?.classList.add('hidden');
+        readWrap?.classList.add('hidden');
+        rawWrap?.classList.remove('hidden');
+        const ta = document.getElementById('noteBodyInput');
+        if (ta && note) {
+          ta.value = note.body || '';
+          this.autoResizeTextarea(ta);
+        }
       }
     },
 
@@ -566,7 +626,7 @@
           ? `Categoría "${catName}" y sus notas eliminadas.`
           : `Categoría "${catName}" eliminada; sus notas pasaron a "${targetCategory}".`;
         this.app?.toast(msg, 'success');
-      } catch (err) {
+      } catch (_) {
         this.app?.toast('No se pudo eliminar la categoría.', 'error');
       }
     },
@@ -608,7 +668,7 @@
         this.notes.unshift(data.note);
         this.activeNoteId = data.note.id;
         this.readOnlyPreview = false;
-        this.isEditingBody = true;
+        this.activeLineIdx = 0;
         this.renderAll();
         const titleEl = document.getElementById('noteTitleInput');
         if (titleEl) { titleEl.focus(); titleEl.select(); }
@@ -672,6 +732,7 @@
       if (res.ok) {
         this.notes = this.notes.filter(n => n.id !== note.id);
         this.activeNoteId = this.notes.length ? this.notes[0].id : null;
+        this.activeLineIdx = -1;
         this.renderAll();
         this.app?.toast('Nota eliminada.', 'info');
       }
@@ -752,7 +813,6 @@
         return;
       }
 
-      // Lista minimalista sin tarjetas: solo ícono de categoría + título, separadores invisibles al hover, doble clic para renombrar
       box.innerHTML = filtered.map(n => {
         const active = n.id === this.activeNoteId;
         return `
@@ -767,7 +827,7 @@
           const id = row.dataset.openNote;
           if (this.activeNoteId !== id) {
             this.activeNoteId = id;
-            this.isEditingBody = false;
+            this.activeLineIdx = -1;
             this.renderNotesList();
             this.renderEditor();
           }
@@ -845,24 +905,12 @@
         createdEl.textContent = note.createdAt ? String(note.createdAt).replace('T', ' ').slice(0, 16) : '—';
       }
       this.updateWordCount(note);
-      this.renderCanvasContent(note);
-      this.renderLinksAndMentions(note);
+      this.renderLinks(note);
       this.syncEditorVisibility();
     },
 
-    renderCanvasContent(note) {
-      const canvas = document.getElementById('noteRenderedCanvas');
-      if (!canvas) return;
-      canvas.innerHTML = renderMarkdownToHtml(note.body || '');
-      canvas.querySelectorAll('[data-md-link-kind]').forEach(b => b.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.openEntityLink(b.dataset.mdLinkKind, b.dataset.mdLinkId, b.dataset.mdLinkLabel);
-      }));
-    },
-
-    renderLinksAndMentions(note) {
-      const myTitle = String(note.title || '').trim();
-      const myTitleLow = myTitle.toLowerCase();
+    renderLinks(note) {
+      const myTitleLow = String(note.title || '').trim().toLowerCase();
       const myFileLow = String(note.filename || '').toLowerCase();
 
       // 1. Vínculos salientes ([[...]] en esta nota)
@@ -889,17 +937,14 @@
 
       // 2. Vínculos entrantes (otras notas que enlazan esta nota con [[...]])
       const inBox = document.getElementById('noteIncomingLinks');
-      const incomingIds = new Set();
       const incomingNotes = this.notes.filter(other => {
         if (other.id === note.id) return false;
         const oLinks = extractWikilinks(other.body || '');
-        const hit = oLinks.some(l => l.kind === 'note' && (
+        return oLinks.some(l => l.kind === 'note' && (
           l.id.toLowerCase() === myFileLow ||
           l.id.toLowerCase() === myTitleLow ||
           l.label.toLowerCase() === myTitleLow
         ));
-        if (hit) incomingIds.add(other.id);
-        return hit;
       });
       if (inBox) {
         inBox.innerHTML = incomingNotes.length
@@ -907,66 +952,11 @@
           : '<span class="text-[11px] text-[#636366]">Sin vínculos entrantes.</span>';
         inBox.querySelectorAll('[data-jump-note]').forEach(b => b.addEventListener('click', () => this.jumpToNote(b.dataset.jumpNote)));
       }
-
-      // 3. Menciones no vinculadas salientes (títulos de otras notas mencionados en texto plano sin [[...]])
-      const unlinkedOutBox = document.getElementById('noteUnlinkedOut');
-      const plainBody = stripWikilinks(note.body || '').toLowerCase();
-      const unlinkedOut = this.notes.filter(other => {
-        if (other.id === note.id) return false;
-        const t = String(other.title || '').trim();
-        if (t.length < 3) return false;
-        const alreadyLinked = uniqueOut.some(l => l.kind === 'note' && (l.id.toLowerCase() === String(other.filename || '').toLowerCase() || l.label.toLowerCase() === t.toLowerCase()));
-        if (alreadyLinked) return false;
-        return plainBody.includes(t.toLowerCase());
-      });
-      if (unlinkedOutBox) {
-        unlinkedOutBox.innerHTML = unlinkedOut.length
-          ? unlinkedOut.map(o => `
-              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-[11px] text-[#d1d1d6]">
-                <button type="button" data-jump-note="${esc(o.id)}" class="hover:text-white">${esc(o.categoryIcon || '📝')} ${esc(o.title)}</button>
-                <button type="button" data-convert-mention="${esc(o.id)}" class="ml-1 px-1.5 py-0.2 rounded bg-[#0a84ff]/25 hover:bg-[#0a84ff]/45 text-[10px] text-[#64d2ff] font-semibold" title="Convertir mención en vínculo [[...]]">+ Vincular</button>
-              </span>`).join('')
-          : '<span class="text-[11px] text-[#636366]">Ninguna.</span>';
-        unlinkedOutBox.querySelectorAll('[data-jump-note]').forEach(b => b.addEventListener('click', () => this.jumpToNote(b.dataset.jumpNote)));
-        unlinkedOutBox.querySelectorAll('[data-convert-mention]').forEach(b => b.addEventListener('click', () => this.convertUnlinkedMention(b.dataset.convertMention)));
-      }
-
-      // 4. Menciones no vinculadas entrantes (otras notas que mencionan el nombre de esta nota en texto plano sin [[...]])
-      const unlinkedInBox = document.getElementById('noteUnlinkedIn');
-      const unlinkedIn = myTitle.length >= 3
-        ? this.notes.filter(other => {
-            if (other.id === note.id || incomingIds.has(other.id)) return false;
-            return stripWikilinks(other.body || '').toLowerCase().includes(myTitleLow);
-          })
-        : [];
-      if (unlinkedInBox) {
-        unlinkedInBox.innerHTML = unlinkedIn.length
-          ? unlinkedIn.map(o => `<button type="button" data-jump-note="${esc(o.id)}" class="px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/15 border border-white/10 text-[11px] text-[#aeaeb2] hover:text-white transition">${esc(o.categoryIcon || '📝')} ${esc(o.title)}</button>`).join('')
-          : '<span class="text-[11px] text-[#636366]">Ninguna.</span>';
-        unlinkedInBox.querySelectorAll('[data-jump-note]').forEach(b => b.addEventListener('click', () => this.jumpToNote(b.dataset.jumpNote)));
-      }
-    },
-
-    convertUnlinkedMention(targetNoteId) {
-      const note = this.getActiveNote();
-      const target = this.notes.find(n => n.id === targetNoteId);
-      if (!note || !target) return;
-      const re = new RegExp(`(?<!\\[\\[)(${escapeRegex(target.title)})(?!\\]\\])`, 'i');
-      const updated = String(note.body || '').replace(re, `[[note:${target.filename || target.title}|${target.title}]]`);
-      if (updated !== note.body) {
-        note.body = updated;
-        const ta = document.getElementById('noteBodyInput');
-        if (ta) ta.value = updated;
-        this.renderCanvasContent(note);
-        this.renderLinksAndMentions(note);
-        this.saveActiveNote();
-        this.app?.toast(`Mención a "${target.title}" convertida en vínculo.`, 'success');
-      }
     },
 
     jumpToNote(noteId) {
       this.activeNoteId = noteId;
-      this.isEditingBody = false;
+      this.activeLineIdx = -1;
       this.renderNotesList();
       this.renderEditor();
     },
@@ -1010,6 +1000,7 @@
       }
       const query = before.slice(openIdx + 2);
       this.acStartPos = openIdx;
+      this.acTargetInput = textarea;
       const catalog = this.buildEntityCatalog();
       let matches;
       if (query.trim() && window.HadronContextSearch) {
@@ -1082,26 +1073,37 @@
 
     async selectAutocompleteItem(idx) {
       const it = this.acItems[idx];
-      const textarea = document.getElementById('noteBodyInput');
+      const textarea = this.acTargetInput || document.getElementById('noteBodyInput');
       if (!it || !textarea) return;
       const pos = textarea.selectionStart;
       const before = textarea.value.slice(0, this.acStartPos);
       const after = textarea.value.slice(pos);
+      const note = this.getActiveNote();
+
+      const commitValue = (newVal) => {
+        textarea.value = newVal;
+        if (!note) return;
+        if (textarea.dataset && textarea.dataset.liveInput !== undefined) {
+          const lIdx = Number(textarea.dataset.liveInput);
+          const curLines = String(note.body || '').replace(/\r\n/g, '\n').split('\n');
+          curLines[lIdx] = newVal;
+          note.body = curLines.join('\n');
+        } else {
+          note.body = newVal;
+        }
+      };
 
       if (it.kind.startsWith('create_')) {
         this.hideAutocomplete();
         if (it.kind === 'create_note') {
           const newTitle = it.id || `Nota vinculada ${this.notes.length + 1}`;
-          const linkTxt = `[[note:${newTitle}.md|${newTitle}]]`;
-          textarea.value = before + linkTxt + after;
-          const note = this.getActiveNote();
-          if (note) { note.body = textarea.value; await this.saveActiveNote(); }
+          commitValue(before + `[[note:${newTitle}.md|${newTitle}]]` + after);
+          if (note) await this.saveActiveNote();
           await this.createNewNote(newTitle, `Vinculada desde [[note:${note ? note.filename : ''}|${note ? note.title : 'Nota'}]]\n\n`);
           return;
         }
-        textarea.value = before + after;
-        const note = this.getActiveNote();
-        if (note) { note.body = textarea.value; this.renderLinksAndMentions(note); }
+        commitValue(before + after);
+        if (note) this.renderLinks(note);
         if (it.kind === 'create_prop') document.getElementById('btnOpenNewProp')?.click();
         else if (it.kind === 'create_task') document.getElementById('btnOpenNewTaskModal')?.click();
         else if (it.kind === 'create_client') {
@@ -1115,19 +1117,15 @@
       }
 
       const token = `[[${it.kind}:${it.id}|${it.label}]]`;
-      textarea.value = before + token + after;
+      commitValue(before + token + after);
       const newPos = before.length + token.length;
       textarea.setSelectionRange(newPos, newPos);
       textarea.focus();
       this.hideAutocomplete();
 
-      const note = this.getActiveNote();
       if (note) {
-        note.body = textarea.value;
-        this.autoResizeTextarea();
         this.updateWordCount(note);
-        this.renderCanvasContent(note);
-        this.renderLinksAndMentions(note);
+        this.renderLinks(note);
         this.saveActiveNote();
       }
     },
@@ -1136,6 +1134,7 @@
       document.getElementById('noteLinkAutocomplete')?.classList.add('hidden');
       this.acItems = [];
       this.acStartPos = -1;
+      this.acTargetInput = null;
     },
 
     openEntityLink(kind, id, label) {

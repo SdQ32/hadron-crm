@@ -61,32 +61,31 @@
         <div class="flex items-center gap-2">
           <span class="text-[14px] font-semibold tracking-tight text-white">hadron</span>
           <span class="text-[10px] font-semibold tracking-widest uppercase px-1.5 py-0.5 rounded-md bg-white/10 text-[#d1d1d6]">RAÍZ</span>
-          <span id="appVersionBadge" class="text-[10px] font-mono-code text-[#8e8e93]">v1.3.0-nightly.8</span>
-          <span id="saveDot" class="w-2 h-2 rounded-full bg-[#30d158] ml-0.5" title="Todo guardado"></span>
-          <span id="saveText" class="hidden sm:inline text-[11px] text-[#8e8e93]">Guardado</span>
         </div>
       </div>
 
-      <!-- Segmented Navigation + Gear Icon on the Right -->
-      <div class="flex items-center gap-2.5">
-        <nav class="cu-segmented flex items-center gap-1 text-xs font-medium">
-          <button type="button" data-main-tab="propiedades" class="main-tab-btn cu-seg-btn active px-3.5 py-1.5 inline-flex items-center gap-1.5">
-            <i data-lucide="building-2" class="w-3.5 h-3.5"></i><span>Propiedades</span>
-          </button>
-          <button type="button" data-main-tab="calendario" class="main-tab-btn cu-seg-btn px-3.5 py-1.5 inline-flex items-center gap-1.5">
-            <i data-lucide="calendar" class="w-3.5 h-3.5"></i><span>Calendario</span>
-          </button>
-          <button type="button" data-main-tab="crm" class="main-tab-btn cu-seg-btn px-3.5 py-1.5 inline-flex items-center gap-1.5">
-            <i data-lucide="users" class="w-3.5 h-3.5"></i><span>CRM</span>
-          </button>
-          <button type="button" data-main-tab="notas" class="main-tab-btn cu-seg-btn px-3.5 py-1.5 inline-flex items-center gap-1.5">
-            <i data-lucide="file-text" class="w-3.5 h-3.5"></i><span>Notas</span>
-          </button>
-          <button type="button" data-main-tab="archivos" class="main-tab-btn cu-seg-btn px-3.5 py-1.5 inline-flex items-center gap-1.5">
-            <i data-lucide="folder-sync" class="w-3.5 h-3.5"></i><span>Archivos y Exportaciones</span>
-          </button>
-        </nav>
+      <!-- Minimalist Centered Navigation with Sliding Underline -->
+      <nav id="mainNavBar" class="relative flex items-center justify-center gap-5 sm:gap-7 text-xs font-medium mx-auto">
+        <button type="button" data-main-tab="propiedades" class="main-tab-btn hadron-nav-tab active inline-flex items-center gap-1.5">
+          <i data-lucide="building-2" class="w-3.5 h-3.5"></i><span>Propiedades</span>
+        </button>
+        <button type="button" data-main-tab="calendario" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
+          <i data-lucide="calendar" class="w-3.5 h-3.5"></i><span>Calendario</span>
+        </button>
+        <button type="button" data-main-tab="crm" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
+          <i data-lucide="users" class="w-3.5 h-3.5"></i><span>CRM</span>
+        </button>
+        <button type="button" data-main-tab="notas" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
+          <i data-lucide="file-text" class="w-3.5 h-3.5"></i><span>Notas</span>
+        </button>
+        <button type="button" data-main-tab="archivos" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
+          <i data-lucide="folder-sync" class="w-3.5 h-3.5"></i><span>Archivos y Exportaciones</span>
+        </button>
+        <span id="mainNavUnderline"></span>
+      </nav>
 
+      <!-- Gear Icon on the Right -->
+      <div class="flex items-center justify-end">
         <button id="btnOpenOptions" type="button" class="w-9 h-9 rounded-xl bg-[#2c2c2e] hover:bg-[#3a3a3c] border border-white/10 text-[#d1d1d6] hover:text-white flex items-center justify-center transition-colors" title="Opciones, Guardado y Backups">
           <i data-lucide="settings" class="w-4 h-4"></i>
         </button>
@@ -1073,13 +1072,42 @@
           </div>
 
           <div id="notesEditorWrap" class="hidden flex-1 flex flex-col">
-            <!-- Barra superior minimalista a la izquierda: ⋮ Submenú | ? Ayuda | Switch animado Live Preview / Vista Previa -->
-            <div class="relative flex items-center justify-between px-4 sm:px-6 pt-3 pb-2 border-b border-white/5">
+            <!-- Barra superior minimalista a la DERECHA: Switch animado Live Preview / Vista Previa | ? Ayuda | ⋮ Submenú -->
+            <div class="relative flex items-center justify-end px-4 sm:px-6 pt-3 pb-2 border-b border-white/5">
               <div class="flex items-center gap-2">
+                <!-- Switch animado estilo interruptor de luz (Live Preview / Vista Previa no editable) -->
+                <div class="flex items-center gap-2 mr-1">
+                  <span id="noteSwitchLabel" class="text-[11px] font-medium text-[#98989d]">Live Preview</span>
+                  <button id="btnNoteModeSwitch" type="button" aria-pressed="false" class="relative w-11 h-6 rounded-full border border-white/20 bg-white/15 transition-colors duration-300 flex items-center px-0.5 cursor-pointer" title="Alternar entre Live Preview editable y Vista Previa de solo lectura">
+                    <span id="noteSwitchKnob" class="w-5 h-5 rounded-full bg-white text-[10px] shadow-md flex items-center justify-center transition-transform duration-300 ease-out" style="transform:translateX(0px);">✏️</span>
+                  </button>
+                </div>
+
+                <!-- Signo de pregunta ? con guía de sintaxis Markdown + [[Vincular CRM]] -->
+                <div class="relative">
+                  <button id="btnNoteHelp" type="button" class="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 text-[#98989d] hover:text-white flex items-center justify-center text-xs font-bold transition" title="Guía rápida de Markdown y vínculos CRM">?</button>
+                  <div id="noteHelpPopover" class="hidden absolute right-0 top-9 w-72 rounded-xl bg-[#1c1c1e] border border-white/15 shadow-2xl z-40 p-3.5 space-y-2 text-[11px] text-[#e5e5ea]">
+                    <div class="font-bold text-white text-xs border-b border-white/10 pb-1.5">Sintaxis Markdown y Vínculos</div>
+                    <div class="grid grid-cols-2 gap-y-1 gap-x-2 font-mono-code text-[10.5px]">
+                      <span class="text-[#64d2ff]"># Título</span><span class="text-[#98989d] font-sans">Encabezado H1</span>
+                      <span class="text-[#64d2ff]">## Subtítulo</span><span class="text-[#98989d] font-sans">Encabezado H2</span>
+                      <span class="text-[#64d2ff]">**texto**</span><span class="text-[#98989d] font-sans">Negrita (B)</span>
+                      <span class="text-[#64d2ff]">*texto*</span><span class="text-[#98989d] font-sans">Cursiva (I)</span>
+                      <span class="text-[#64d2ff]">- ítem</span><span class="text-[#98989d] font-sans">Lista</span>
+                      <span class="text-[#64d2ff]">- [ ] tarea</span><span class="text-[#98989d] font-sans">Casilla de tarea</span>
+                      <span class="text-[#64d2ff]">&gt; cita</span><span class="text-[#98989d] font-sans">Cita / Callout</span>
+                      <span class="text-[#30d158]">[[...]]</span><span class="text-[#98989d] font-sans">Vincular CRM</span>
+                    </div>
+                    <div class="text-[10.5px] text-[#98989d] pt-1 border-t border-white/10 leading-relaxed">
+                      Escribí <code class="font-mono-code text-[#30d158]">[[</code> para buscar, abrir, editar o crear Propiedades, Clientes, Búsquedas, Tareas, Actividades u otras Notas.
+                    </div>
+                  </div>
+                </div>
+
                 <!-- Submenú 3 puntos verticales -->
                 <div class="relative">
                   <button id="btnNoteMenu" type="button" class="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 text-[#d1d1d6] hover:text-white flex items-center justify-center text-base font-bold transition" title="Opciones de la nota">⋮</button>
-                  <div id="noteContextMenu" class="hidden absolute left-0 top-9 w-64 rounded-xl bg-[#1c1c1e] border border-white/15 shadow-2xl z-40 p-3 space-y-2.5 text-xs">
+                  <div id="noteContextMenu" class="hidden absolute right-0 top-9 w-64 rounded-xl bg-[#1c1c1e] border border-white/15 shadow-2xl z-40 p-3 space-y-2.5 text-xs">
                     <div class="space-y-1">
                       <div class="text-[10px] uppercase tracking-wider text-[#8e8e93]">Archivo Markdown</div>
                       <div id="noteFilenameBadge" class="px-2 py-1 rounded-md bg-black/50 font-mono-code text-[10.5px] text-[#64d2ff] truncate"></div>
@@ -1108,53 +1136,29 @@
                     </div>
                   </div>
                 </div>
-
-                <!-- Signo de pregunta ? con guía de sintaxis Markdown + [[Vincular CRM]] -->
-                <div class="relative">
-                  <button id="btnNoteHelp" type="button" class="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 text-[#98989d] hover:text-white flex items-center justify-center text-xs font-bold transition" title="Guía rápida de Markdown y vínculos CRM">?</button>
-                  <div id="noteHelpPopover" class="hidden absolute left-0 top-9 w-72 rounded-xl bg-[#1c1c1e] border border-white/15 shadow-2xl z-40 p-3.5 space-y-2 text-[11px] text-[#e5e5ea]">
-                    <div class="font-bold text-white text-xs border-b border-white/10 pb-1.5">Sintaxis Markdown y Vínculos</div>
-                    <div class="grid grid-cols-2 gap-y-1 gap-x-2 font-mono-code text-[10.5px]">
-                      <span class="text-[#64d2ff]"># Título</span><span class="text-[#98989d] font-sans">Encabezado H1</span>
-                      <span class="text-[#64d2ff]">## Subtítulo</span><span class="text-[#98989d] font-sans">Encabezado H2</span>
-                      <span class="text-[#64d2ff]">**texto**</span><span class="text-[#98989d] font-sans">Negrita (B)</span>
-                      <span class="text-[#64d2ff]">*texto*</span><span class="text-[#98989d] font-sans">Cursiva (I)</span>
-                      <span class="text-[#64d2ff]">- ítem</span><span class="text-[#98989d] font-sans">Lista</span>
-                      <span class="text-[#64d2ff]">- [ ] tarea</span><span class="text-[#98989d] font-sans">Casilla de tarea</span>
-                      <span class="text-[#64d2ff]">&gt; cita</span><span class="text-[#98989d] font-sans">Cita / Callout</span>
-                      <span class="text-[#30d158]">[[...]]</span><span class="text-[#98989d] font-sans">Vincular CRM</span>
-                    </div>
-                    <div class="text-[10.5px] text-[#98989d] pt-1 border-t border-white/10 leading-relaxed">
-                      Escribí <code class="font-mono-code text-[#30d158]">[[</code> para buscar, abrir, editar o crear Propiedades, Clientes, Búsquedas, Tareas, Actividades u otras Notas.
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Switch animado estilo interruptor de luz (Live Preview / Vista Previa no editable) -->
-                <div class="flex items-center gap-2 ml-1">
-                  <button id="btnNoteModeSwitch" type="button" aria-pressed="false" class="relative w-11 h-6 rounded-full border border-white/20 bg-white/15 transition-colors duration-300 flex items-center px-0.5 cursor-pointer" title="Alternar entre Live Preview editable y Vista Previa de solo lectura">
-                    <span id="noteSwitchKnob" class="w-5 h-5 rounded-full bg-white text-[10px] shadow-md flex items-center justify-center transition-transform duration-300 ease-out" style="transform:translateX(0px);">✏️</span>
-                  </button>
-                  <span id="noteSwitchLabel" class="text-[11px] font-medium text-[#98989d]">Live Preview</span>
-                </div>
               </div>
             </div>
 
             <!-- Cuerpo principal de la nota (crece verticalmente hacia abajo) -->
-            <div class="flex-1 px-6 sm:px-10 py-5 space-y-4">
+            <div class="flex-1 px-6 sm:px-10 py-5 space-y-4 relative">
               <input id="noteTitleInput" type="text" placeholder="Título de la nota..." class="w-full bg-transparent border-0 outline-none text-2xl sm:text-3xl font-bold text-white placeholder-[#636366] focus:ring-0 p-0" />
 
-              <!-- Editor Markdown auto-creciente (visible al editar) -->
-              <div id="noteEditPane" class="hidden relative">
+              <!-- Live Preview línea por línea (default cuando Live Preview está activo) -->
+              <div id="noteLiveLines" class="min-h-[320px] space-y-0.5"></div>
+
+              <!-- Editor Markdown plano (cuando Live Preview está desactivado en Opciones) -->
+              <div id="noteEditPane" class="hidden">
                 <textarea id="noteBodyInput" rows="12" placeholder="Escribí tu nota en Markdown... Usá [[ para vincular propiedades, clientes, búsquedas, tareas, eventos o actividades." class="w-full bg-transparent border-0 outline-none focus:ring-0 text-[13px] font-mono-code text-[#e5e5ea] leading-relaxed resize-none overflow-hidden min-h-[320px] p-0"></textarea>
-                <div id="noteLinkAutocomplete" class="hidden absolute left-0 right-0 top-full mt-1 max-h-60 overflow-y-auto rounded-xl bg-[#1c1c1e] border border-[#0a84ff]/50 shadow-2xl z-30 py-1 divide-y divide-white/5"></div>
               </div>
 
-              <!-- Vista renderizada (Live Preview al salir de edición o Vista Previa no editable) -->
-              <div id="noteRenderedCanvas" class="min-h-[320px] cursor-text"></div>
+              <!-- Vista Previa completa no editable -->
+              <div id="noteRenderedCanvas" class="hidden min-h-[320px]"></div>
+
+              <!-- Popover compartido de autocompletado [[...]] -->
+              <div id="noteLinkAutocomplete" class="hidden sticky bottom-3 left-0 right-0 max-h-60 overflow-y-auto rounded-xl bg-[#1c1c1e] border border-[#0a84ff]/50 shadow-2xl z-30 py-1 divide-y divide-white/5"></div>
             </div>
 
-            <!-- Pie de Vínculos y Menciones no vinculadas (Entrantes y Salientes) -->
+            <!-- Pie de Vínculos internos (únicamente Salientes y Entrantes) -->
             <div class="px-6 sm:px-10 py-4 border-t border-white/10 bg-black/15 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div class="space-y-1">
                 <div class="text-[10px] font-semibold uppercase tracking-wider text-[#64d2ff]">Vínculos salientes</div>
@@ -1163,14 +1167,6 @@
               <div class="space-y-1">
                 <div class="text-[10px] font-semibold uppercase tracking-wider text-[#30d158]">Vínculos entrantes</div>
                 <div id="noteIncomingLinks" class="flex flex-wrap items-center gap-1.5"></div>
-              </div>
-              <div class="space-y-1">
-                <div class="text-[10px] font-semibold uppercase tracking-wider text-[#ff9f0a]">Menciones no vinculadas (salientes)</div>
-                <div id="noteUnlinkedOut" class="flex flex-wrap items-center gap-1.5"></div>
-              </div>
-              <div class="space-y-1">
-                <div class="text-[10px] font-semibold uppercase tracking-wider text-[#bf5af2]">Menciones no vinculadas (entrantes)</div>
-                <div id="noteUnlinkedIn" class="flex flex-wrap items-center gap-1.5"></div>
               </div>
             </div>
           </div>
@@ -1873,6 +1869,13 @@
   <script src="./js/hadron_v8_search.js"></script>
   <script src="./js/hadron_v8_shared_pdf.js"></script>
   <script src="./js/hadron_notes_md.js"></script>
+    <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
+  <div id="hadronStatusHud" class="fixed bottom-3 left-3 z-40 px-2.5 py-1 rounded-full bg-[#1c1c1e]/85 backdrop-blur-md border border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.0-nightly.9</span>
+    <span class="w-px h-3 bg-white/15"></span>
+    <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
+    <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>
+  </div>
   <div id="toastBox" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
 
   <script src="./js/hadron_core_app.js"></script>

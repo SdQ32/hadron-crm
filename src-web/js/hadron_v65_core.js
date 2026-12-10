@@ -493,8 +493,9 @@
         if (inqSel) {
           inqSel.innerHTML = '<option value="">Elegir consulta o búsqueda...</option>' +
             (self.app.state.inquiries || []).map(inq => {
-              const lbl = `${inq.date || 'S/F'} · ${inq.name || 'Lead'} (${inq.businessType || 'Compra'}${inq.propertyCode ? ' · ' + inq.propertyCode : ''})`;
-              return `<option value="${self.app.esc(inq.id)}">${self.app.esc(lbl)}</option>`;
+              const rawLbl = `${inq.date || 'S/F'} · ${inq.name || 'Lead'} (${inq.businessType || 'Compra'}${inq.propertyCode ? ' · ' + inq.propertyCode : ''})`;
+              const lbl = rawLbl.length > 52 ? rawLbl.slice(0, 51) + '…' : rawLbl;
+              return `<option value="${self.app.esc(inq.id)}" title="${self.app.esc(rawLbl)}">${self.app.esc(lbl)}</option>`;
             }).join('');
         }
         self.renderEditClientChips();
@@ -523,11 +524,12 @@
       const inqs = this.app.state.inquiries || [];
       box.innerHTML = this.editClientInquiries.map(iid => {
         const inq = inqs.find(x => x.id === iid);
-        const lbl = inq ? `${inq.date || ''} · ${inq.businessType || 'Búsqueda'}${inq.propertyCode ? ' (' + inq.propertyCode + ')' : ''}` : iid;
+        const rawLbl = inq ? `${inq.date || ''} · ${inq.name || ''} · ${inq.businessType || 'Búsqueda'}${inq.propertyCode ? ' (' + inq.propertyCode + ')' : ''}` : iid;
+        const lbl = rawLbl.length > 40 ? rawLbl.slice(0, 39) + '…' : rawLbl;
         return `
-          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#30d158]/20 text-[#30d158] text-[11px]">
-            <button type="button" data-jump-inq="${this.app.esc(iid)}" class="hover:underline">${this.app.esc(lbl)}</button>
-            <button type="button" data-rm-eci="${this.app.esc(iid)}" class="font-bold ml-0.5">×</button>
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#30d158]/20 text-[#30d158] text-[11px] max-w-full overflow-hidden" title="${this.app.esc(rawLbl)}">
+            <button type="button" data-jump-inq="${this.app.esc(iid)}" class="hover:underline truncate max-w-[260px]">${this.app.esc(lbl)}</button>
+            <button type="button" data-rm-eci="${this.app.esc(iid)}" class="font-bold ml-0.5 shrink-0">×</button>
           </span>`;
       }).join('');
       box.querySelectorAll('[data-rm-eci]').forEach(b => b.addEventListener('click', () => {
