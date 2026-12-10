@@ -1610,3 +1610,9 @@ pub fn cmd_notes_delete_category(
     let st = WorkspaceStorage::for_app(&app)?;
     crate::notes::delete_category(&st, &name, &mode, &target_category)
 }
+
+#[tauri::command]
+pub fn cmd_export_notes(app: tauri::AppHandle) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    crate::notes::export_notes_zip(&st)
+}

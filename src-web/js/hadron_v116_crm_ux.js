@@ -331,10 +331,7 @@
     const rightPane = document.createElement('div');
     rightPane.className = 'hadron-agenda-right cu-elevated p-3.5 space-y-2.5';
 
-    const stripWrap = document.createElement('div');
-    stripWrap.id = 'wkWeeklyCalendarStrip';
-    stripWrap.className = 'hadron-wk-strip';
-    rightPane.appendChild(stripWrap);
+    // Selector de días superior removido en v1.3.1 (se utiliza el selector integrado en la grilla semanal).
 
     // Configurar el form inline dentro del 50% derecho
     catSel.classList.add('hidden');
@@ -402,58 +399,7 @@
     const firstBtn = board.querySelector('.hadron-sector-btn');
     if (firstBtn) selectAction(firstBtn);
 
-    const renderStrip = () => {
-      const dateInp = document.getElementById('wkCalendarPick');
-      const activeIso = (dateInp && dateInp.value) || new Date().toISOString().slice(0, 10);
-      const base = new Date(activeIso + 'T12:00:00');
-      const dayIdx = base.getDay();
-      const diffMon = (dayIdx === 0 ? -6 : 1 - dayIdx);
-      const mon = new Date(base);
-      mon.setDate(base.getDate() + diffMon);
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const dayNames = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
-      const wkStartIso = mon.toISOString().slice(0, 10);
-      const state = window.HadronV5 && window.HadronV5.app ? window.HadronV5.app.state : null;
-      const wkRec = state && Array.isArray(state.weekly_activity)
-        ? state.weekly_activity.find((w) => w.weekStart === wkStartIso)
-        : null;
-      const wkActs = (wkRec && Array.isArray(wkRec.actions)) ? wkRec.actions : [];
-
-      const html = [];
-      for (let i = 0; i < 7; i++) {
-        const d = new Date(mon);
-        d.setDate(mon.getDate() + i);
-        const iso = d.toISOString().slice(0, 10);
-        const cnt = wkActs.filter((a) => String(a.date || '').slice(0, 10) === iso).length;
-        html.push(`
-          <button type="button" data-wk-strip-day="${iso}" class="hadron-wk-strip-day ${iso === activeIso ? 'active' : ''} ${iso === todayIso ? 'is-today' : ''}">
-            <span class="text-[9.5px] font-bold uppercase text-[#98989d]">${dayNames[i]}</span>
-            <span class="text-xs font-mono-code font-bold">${d.getDate()}</span>
-            <span class="text-[9px] font-mono-code ${cnt ? 'text-[#30d158] font-bold' : 'text-[#6e6e73]'}">${cnt ? cnt + ' act.' : '·'}</span>
-          </button>
-        `);
-      }
-      stripWrap.innerHTML = html.join('');
-      stripWrap.querySelectorAll('[data-wk-strip-day]').forEach((b) => {
-        b.addEventListener('click', () => {
-          if (dateInp) {
-            dateInp.value = b.dataset.wkStripDay;
-            dateInp.dispatchEvent(new Event('change'));
-          }
-          renderStrip();
-        });
-      });
-    };
-
-    if (window.HadronV5 && typeof window.HadronV5.renderWeeklyAgenda === 'function') {
-      const orig = window.HadronV5.renderWeeklyAgenda.bind(window.HadronV5);
-      window.HadronV5.renderWeeklyAgenda = function () {
-        orig();
-        renderStrip();
-      };
-    }
-    renderStrip();
   }
 
   function initDopamineGoalsObserver() {

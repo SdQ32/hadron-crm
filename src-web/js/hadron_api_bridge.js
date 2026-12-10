@@ -447,6 +447,7 @@
 
     // Notas Markdown (.md) interconectadas (Sprint Z)
     if (url === '/api/notes' && m === 'GET') return { cmd: 'cmd_notes_list', args: {} };
+    if (url === '/api/notes/export' && m === 'POST') return { cmd: 'cmd_export_notes', args: {} };
     if (url === '/api/notes/save' && m === 'POST') return { cmd: 'cmd_notes_save', args: { payload: bodyObj || {} } };
     if (url === '/api/notes/delete' && m === 'POST') return {
       cmd: 'cmd_notes_delete',

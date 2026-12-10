@@ -1,5 +1,15 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.1] — 2026-12-09 (Estable — Parche de UX, Corrector, Exportador de Notas y Ctrl+K)
+
+### Solucionado y Mejorado
+- **Calendario + Cronología unificados:** Se integraron ambos paneles dentro de una única tarjeta continua, con la **Cronología siempre a la izquierda** en pantallas amplias y apilándose automáticamente **debajo del calendario** cuando el ancho disponible es angosto.
+- **Agenda Semanal depurada:** Se eliminó el selector redundante de días (Lun–Dom) encima de las botoneras de contactaciones; se aumentó la altura vertical del selector de días integrado en las filas semanales y se diferenciaron visualmente las columnas `SEM` y `ACT.` con separadores y badges dedicados.
+- **Exportador independiente de Notas (.ZIP por categoría):** Nuevo comando nativo `cmd_export_notes` (`POST /api/notes/export`) accesible desde **Archivos y Exportaciones → Solo Notas (.ZIP)** y desde el menú `⋮` de **Notas**. Genera un archivo ZIP con subcarpetas por categoría, cada nota en `.md` con YAML Frontmatter, `INDICE_NOTAS.md` y `_categories.json`.
+- **Corrector ortográfico ampliado:** Diccionario offline ES/EN expandido a más de 1.900 raíces de español cotidiano, oficina, software e inmobiliario, con reglas morfológicas mejoradas para conjugaciones regulares, plurales y adverbios en `-mente`, eliminando falsos positivos como *corrector*, *texto* o *alquilar*.
+- **Paleta global `Ctrl+K` blindada:** Se corrigió la pérdida de foco y la destrucción del DOM al pasar el cursor (`mousemove`), migrando la navegación con flechas, `Enter` y `Escape` a escucha global en fase de captura y selección confiable en `mousedown`.
+- **Metadatos del instalador Windows:** Se completaron `publisher`, `shortDescription`, `copyright` y título de ventana para `v1.3.1` en `tauri.conf.json`.
+
 ## [1.3.0] — Lanzamiento Estable Multiplataforma (2026-12-09)
 Lanzamiento estable consolidado de la serie `v1.3.0` (integrando los Sprints W–AH y las 4 Auditorías de Calidad):
 - **Notas Markdown estilo Obsidian:** Live Preview línea por línea, pestañas múltiples tipo navegador, categorías personalizables con borrado/migración segura, vínculos bidireccionales `[[...]]`, creación rápida de clientes/consultas sin salir de la nota y corrector ortográfico offline ES/EN con diccionario personal reiniciable.

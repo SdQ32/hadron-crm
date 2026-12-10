@@ -611,8 +611,15 @@
     <!-- MAIN TAB: CALENDARIO (VISTA MENSUAL Y CRONOLOGÍA)                     -->
     <!-- ===================================================================== -->
     <section id="sectionCalendario" class="hidden space-y-4">
-      <div id="workspaceCalendar" class="grid grid-cols-1 lg:grid-cols-10 gap-4 items-start">
-        <div class="lg:col-span-7 cu-card p-4 space-y-3">
+      <div id="workspaceCalendar" class="cu-card overflow-hidden">
+        <aside id="calendarChronoAside" class="p-4 space-y-3 flex flex-col bg-black/20">
+          <div class="border-b border-white/10 pb-2 flex items-center gap-1.5">
+            <h3 id="calendarChronoTitle" class="text-xs font-semibold text-white">Cronología del Mes</h3>
+            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Clic en un día para centrar la cronología. Doble clic en una casilla para crear una tarea o evento ese día.">?</button>
+          </div>
+          <div id="calendarChronoList" class="overflow-y-auto flex-1 space-y-3 pr-1"></div>
+        </aside>
+        <div id="calendarMainPane" class="p-4 space-y-3 min-w-0">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <button id="btnCalPrev" type="button" class="cu-btn-secondary px-2.5 py-1 text-xs">‹</button>
@@ -632,13 +639,6 @@
           </div>
           <div id="calendarGridBody" class="grid grid-cols-7 gap-1.5"></div>
         </div>
-        <aside class="lg:col-span-3 cu-card p-4 space-y-3 max-h-[820px] flex flex-col">
-          <div class="border-b border-white/10 pb-2 flex items-center gap-1.5">
-            <h3 id="calendarChronoTitle" class="text-xs font-semibold text-white">Cronología del Mes</h3>
-            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Clic en un día para centrar la cronología. Doble clic en una casilla para crear una tarea o evento ese día.">?</button>
-          </div>
-          <div id="calendarChronoList" class="overflow-y-auto flex-1 space-y-3 pr-1"></div>
-        </aside>
       </div>
     </section>
 
@@ -996,7 +996,7 @@
               <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Exportaciones por Base de Datos (.XLSX)</span>
               <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Genera libros Excel independientes y filtrables para cada módulo del CRM (Vendido incluye gráficas nativas de Excel).">?</button>
             </div>
-            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
               <button id="btnExpCal" type="button" class="cu-btn-secondary py-2 px-2.5 text-xs font-medium inline-flex items-center justify-center gap-1.5">
                 <i data-lucide="calendar" class="w-3.5 h-3.5 text-[#64d2ff]"></i><span>Solo Calendario</span>
               </button>
@@ -1011,6 +1011,9 @@
               </button>
               <button id="btnExpSold" type="button" class="cu-btn-secondary py-2 px-2.5 text-xs font-medium inline-flex items-center justify-center gap-1.5">
                 <i data-lucide="bar-chart-3" class="w-3.5 h-3.5 text-[#30d158]"></i><span>Vendido + Gráficas</span>
+              </button>
+              <button id="btnExpNotes" type="button" class="cu-btn-secondary py-2 px-2.5 text-xs font-medium inline-flex items-center justify-center gap-1.5" title="Exporta únicamente tus notas en un archivo ZIP organizado en carpetas por categoría">
+                <i data-lucide="notebook-pen" class="w-3.5 h-3.5 text-[#64d2ff]"></i><span>Solo Notas (.ZIP)</span>
               </button>
             </div>
           </div>
@@ -1151,6 +1154,9 @@
                       <button id="btnSaveNoteNow" type="button" class="cu-btn-primary flex-1 py-1.5 text-xs font-semibold">Guardar</button>
                       <button id="btnDeleteNote" type="button" class="px-3 py-1.5 rounded-lg bg-[#ff453a]/15 hover:bg-[#ff453a]/30 text-[#ff453a] text-xs font-semibold transition">Eliminar</button>
                     </div>
+                    <button id="btnExportNotesFromTab" type="button" class="w-full py-1.5 px-2.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-[#64d2ff] text-[11px] font-semibold transition flex items-center justify-center gap-1.5" title="Exportar todas las notas agrupadas en carpetas por categoría">
+                      <span>📦</span><span>Exportar Notas (.ZIP por categoría)</span>
+                    </button>
                     <div class="pt-2 border-t border-white/10 space-y-1 text-[11px] text-[#98989d]">
                       <div class="flex items-center justify-between">
                         <span>Estado:</span>
@@ -2102,7 +2108,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.0</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.1</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>

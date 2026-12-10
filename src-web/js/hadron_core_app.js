@@ -1192,6 +1192,11 @@
       document.getElementById('btnExpInq')?.addEventListener('click', () => runPostExport('/api/export/excel-inquiries', 'Excel Consultas', 'Abrir Excel'));
       document.getElementById('btnExpAgenda')?.addEventListener('click', () => runPostExport('/api/export/excel-agenda', 'Excel Agenda Semanal', 'Abrir Excel'));
       document.getElementById('btnExpSold')?.addEventListener('click', () => runPostExport('/api/export/excel-sold', 'Excel Vendido y Gráficas', 'Abrir Excel'));
+      document.getElementById('btnExpNotes')?.addEventListener('click', () => runPostExport('/api/notes/export', 'Notas por Categoría (.ZIP)', 'Abrir ZIP de Notas'));
+      document.getElementById('btnExportNotesFromTab')?.addEventListener('click', () => {
+        document.getElementById('noteContextMenu')?.classList.add('hidden');
+        runPostExport('/api/notes/export', 'Notas por Categoría (.ZIP)', 'Abrir ZIP de Notas');
+      });
       document.getElementById('btnTableExportExcel').addEventListener('click', () => runPostExport('/api/export/excel', 'Excel Ejecutivo', 'Abrir Excel'));
       document.getElementById('btnClientExcel').addEventListener('click', () => {
         const p = state.properties.find(x => x.id === state.selectedId);

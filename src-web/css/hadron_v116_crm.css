@@ -194,17 +194,60 @@ body.hadron-mobile .hadron-crm-modal-backdrop {
   box-shadow: 0 4px 12px rgba(48, 209, 88, 0.35);
 }
 
-/* ==================== CALENDARIO AMPLIADO + CRONOLOGÍA JUNTA ==================== */
-#workspaceCalendar {
-  gap: 8px !important;
+/* ==================== CALENDARIO + CRONOLOGÍA UNIDOS EN UN SOLO BLOQUE ==================== */
+#sectionCalendario {
+  container-type: inline-size;
 }
-@media (min-width: 1024px) {
-  #workspaceCalendar > div:first-child {
-    grid-column: span 9 / span 9 !important;
+#workspaceCalendar {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: stretch !important;
+  gap: 0 !important;
+}
+#calendarChronoAside {
+  width: 30%;
+  min-width: 260px;
+  max-width: 350px;
+  flex-shrink: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  max-height: 820px;
+}
+#calendarMainPane {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+@container (max-width: 860px) {
+  #workspaceCalendar {
+    flex-direction: column !important;
   }
-  #workspaceCalendar > aside {
-    grid-column: span 3 / span 3 !important;
-    max-height: 78vh !important;
+  #calendarMainPane {
+    order: 1;
+  }
+  #calendarChronoAside {
+    order: 2;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    max-height: 440px;
+    border-right: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+  }
+}
+@media (max-width: 959px) {
+  #workspaceCalendar {
+    flex-direction: column !important;
+  }
+  #calendarMainPane {
+    order: 1;
+  }
+  #calendarChronoAside {
+    order: 2;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    max-height: 440px;
+    border-right: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
   }
 }
 
