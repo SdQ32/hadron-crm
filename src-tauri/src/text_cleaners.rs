@@ -59,18 +59,26 @@ pub fn deconcatenate_real_estate_text(raw: &str) -> String {
     const KEYS_PAT: &str = r"(?:Superficies\s+y\s+medidas|Superficie\s+y\s+medidas|Superficies|Superficie\s+total|Superficie\s+cubierta|Superficie\s+semicubierta|Superficie\s+descubierta|Superficie\s+terreno|Superficie\s+del\s+terreno|Superficie\s+del\s+lote|Superficie\s+exclusiva|Superficie\s+com[uú]n|Sup\.\s*total|Sup\.\s*cubierta|Sup\.\s*semicubierta|Sup\.\s*descubierta|Sup\.\s*terreno|Sup\.\s*lote|Medidas\s+del\s+terreno|Medida\s+del\s+terreno|Medidas\s+del\s+lote|Fondo\s+libre|Frente\s+y\s+fondo|Dormitorio/s|Dormitorios|Ba[nñ]o/s|Ba[nñ]os|Toilette/s|Toilettes|Ambiente/s|Ambientes|Cochera/s|Cocheras|Antig[uü]edad|Cant\.\s*plantas|Cantidad\s+de\s+plantas|Orientaci[oó]n|Disposici[oó]n|Luminosidad|Apto\s+cr[eé]dito|Apto\s+prof\.?|Apto\s+profesional|Estado\s*:|Agua\s+caliente|Calefacci[oó]n)";
     static RE1: OnceLock<Regex> = OnceLock::new();
     static RE2: OnceLock<Regex> = OnceLock::new();
+    static RE3: OnceLock<Regex> = OnceLock::new();
     let re = RE1.get_or_init(|| {
         Regex::new(&format!(r"(?i)([^\n\s])({KEYS_PAT})")).expect("valid RE1")
     });
     let step1 = re.replace_all(&fixed_phrases, "$1\n$2").to_string();
     let re2 = RE2.get_or_init(|| {
         Regex::new(&format!(
-            r"(?i)(m²|m2|\bmts?\b|\bm\b|a[nñ]os|\bS[ií]\b|\bNo\b|Muy\s+bueno|Excelente|Bueno|Regular|A\s+estrenar|Norte|Sur|Este|Oeste|\d+)\s+({KEYS_PAT})"
+            r"(?i)(m²|m2|\bmts?\b|\bm\b|a[nñ]os|\bS[ií]\b|\bNo\b|Muy\s+bueno|Excelente|Bueno|Regular|A\s+estrenar|Norte|Sur|Este|Oeste)\s+({KEYS_PAT})"
         ))
         .expect("valid RE2")
     });
     let step2 = re2.replace_all(&step1, "$1\n$2").to_string();
-    normalize_m2_breaks(&step2)
+    // Solo separar número + etiqueta si la etiqueta viene con ':' (ej. "Dormitorios: 3 Baños: 2"),
+    // preservando frases naturales como "2 dormitorios" o "3 ambientes".
+    let re3 = RE3.get_or_init(|| {
+        Regex::new(&format!(r"(?i)(\d+)\s+({KEYS_PAT}\s*:)"))
+            .expect("valid RE3")
+    });
+    let step3 = re3.replace_all(&step2, "$1\n$2").to_string();
+    normalize_m2_breaks(&step3)
 }
 
 fn is_surface_header(low: &str) -> bool {
@@ -1089,5 +1097,17 @@ mod tests {
         assert_eq!(classify_property_origin("DEMO-1024", "Web", "", "DEMO"), "Inmobiliaria propia");
         assert_eq!(classify_property_origin("ZP-5860", "ZonaProp", "https://www.zonaprop.com.ar/x", "DEMO"), "Red de corredores");
         assert_eq!(classify_property_origin("PART-99", "Manual", "", "DEMO"), "Vendedor directo");
+    }
+
+    #[test]
+    fn test_v134c_deconcatenate_preserves_count_noun_phrases() {
+        let natural = "3 ambientes | 2 dormitorios | 1 baño(s) | Apto crédito";
+        let out_nat = deconcatenate_real_estate_text(natural);
+        assert!(out_nat.contains("3 ambientes"), "got: {out_nat}");
+        assert!(out_nat.contains("2 dormitorios"), "got: {out_nat}");
+
+        let glued = "Dormitorios: 3 Baños: 2 Sup. total: 120 m²";
+        let out_glued = deconcatenate_real_estate_text(glued);
+        assert!(out_glued.contains("Dormitorios: 3\nBaños: 2\nSup. total: 120 m²"), "got: {out_glued}");
     }
 }

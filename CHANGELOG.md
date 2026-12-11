@@ -1,5 +1,10 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.4c] — 2026-12-11 (Estable — Corrección Desconcatenación ZonaProp/Adinco en Tests Unitarios)
+
+### Correcciones
+- **Extractor de Características (`text_cleaners.rs`):** Corregido el regex de `deconcatenate_real_estate_text` para que nunca parta frases naturales de cantidad + sustantivo (como `2 dormitorios` o `3 ambientes`), dividiendo solo cuando la etiqueta siguiente lleva `:` (ej. `Dormitorios: 3 Baños: 2`). Corrige los 2 tests fallidos de ZonaProp y Adinco (`24/24` tests).
+
 ## [1.3.4b] — 2026-12-11 (Estable — Fix Borrow E0716 + Auditoría Automática de 5 Anillos y AGENTS.md)
 
 ### Correcciones y Prevención
