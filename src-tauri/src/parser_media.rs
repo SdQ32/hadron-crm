@@ -7,8 +7,9 @@ use crate::constants::{
     LEGACY_SKIP_MIN_PHOTOS,
 };
 pub use crate::text_cleaners::{
-    cached_regex as rx, clean_services_with_context, extract_property_factors,
-    infer_contextual_property_type, is_auxiliary_asset_path, is_non_property_content,
+    build_featured_sale_title, cached_regex as rx, classify_property_origin,
+    clean_services_with_context, extract_property_factors, infer_contextual_property_type,
+    infer_property_type_scored, is_auxiliary_asset_path, is_non_property_content,
     sanitize_property_description, split_and_clean_features_and_surfaces,
 };
 use serde_json::{json, Map, Value};
@@ -434,33 +435,40 @@ fn extract_split_prices(price_str: &str, full_text: &str) -> (u64, u64) {
     let re_usd = rx(r"(?i)(?:U\$D|USD|US\$)\s*([\d.,]+)");
     let re_ars = rx(r"(?i)(?:ARS|AR\$|(?:^|[^A-Za-z])\$)\s*([\d.,]+)");
     let re_ars_strict = rx(r"(?i)(?:ARS|AR\$)\s*([\d.,]+)");
+    let skip_ctx = rx(r"(?i)(?:expensas?|cuotas?|anticipo|por\s*m2|por\s*m²|/\s*m2|/\s*m²|comisi[oó]n)");
 
-    let mut usd_val = re_usd
-        .captures(price_str)
-        .and_then(|c| c.get(1))
-        .map(|m| parse_arg_money_int(m.as_str()))
-        .unwrap_or(0);
-    let mut ars_val = re_ars
-        .captures(price_str)
-        .and_then(|c| c.get(1))
-        .map(|m| parse_arg_money_int(m.as_str()))
-        .unwrap_or(0);
+    let pick_valid = |haystack: &str, re: &regex::Regex, min_val: u64| -> u64 {
+        for cap in re.captures_iter(haystack) {
+            let Some(m_full) = cap.get(0) else { continue };
+            let Some(m_num) = cap.get(1) else { continue };
+            let val = parse_arg_money_int(m_num.as_str());
+            if val < min_val {
+                continue;
+            }
+            let ctx_start = m_full.start().saturating_sub(28);
+            let ctx_end = (m_full.end() + 22).min(haystack.len());
+            let mut s = ctx_start;
+            while s > 0 && !haystack.is_char_boundary(s) { s -= 1; }
+            let mut e = ctx_end;
+            while e < haystack.len() && !haystack.is_char_boundary(e) { e += 1; }
+            if skip_ctx.is_match(&haystack[s..e]) {
+                continue;
+            }
+            return val;
+        }
+        0
+    };
+
+    let mut usd_val = pick_valid(price_str, &re_usd, 100);
+    let mut ars_val = pick_valid(price_str, &re_ars, 10_000);
 
     if !full_text.is_empty() && !(usd_val > 0 && ars_val > 0) {
-        let head: String = full_text.chars().take(700).collect();
+        let head: String = full_text.chars().take(1200).collect();
         if usd_val == 0 {
-            usd_val = re_usd
-                .captures(&head)
-                .and_then(|c| c.get(1))
-                .map(|m| parse_arg_money_int(m.as_str()))
-                .unwrap_or(0);
+            usd_val = pick_valid(&head, &re_usd, 1_500);
         }
         if ars_val == 0 {
-            ars_val = re_ars_strict
-                .captures(&head)
-                .and_then(|c| c.get(1))
-                .map(|m| parse_arg_money_int(m.as_str()))
-                .unwrap_or(0);
+            ars_val = pick_valid(&head, &re_ars_strict, 50_000);
         }
     }
     (usd_val, ars_val)
@@ -521,54 +529,86 @@ fn format_thousands(n: u64) -> String {
 fn build_post_text(prop: &Map<String, Value>) -> String {
     let s = |k: &str| prop.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
     let clean_addr = strip_file_extension(&s("address"));
+    let sale_title = s("saleTitle");
     let ptype = {
         let t = s("type");
         if t.is_empty() { "Propiedad".to_string() } else { t }
     };
-    let mut lines = vec![format!("{ptype} — {clean_addr}")];
+    let headline = if !sale_title.is_empty() {
+        sale_title
+    } else {
+        format!("{} — {}", ptype.to_uppercase(), clean_addr.to_uppercase())
+    };
+    let mut lines = vec![headline];
+    if !clean_addr.is_empty() {
+        let loc = s("location");
+        let nb = s("neighborhood");
+        let loc_display = if !nb.is_empty() && !loc.to_lowercase().contains(&nb.to_lowercase()) {
+            format!("{clean_addr} · {nb}, {loc}")
+        } else if !loc.is_empty() {
+            format!("{clean_addr} · {loc}")
+        } else {
+            clean_addr.clone()
+        };
+        lines.push(format!("Ubicación: {loc_display}"));
+    }
     if !s("price").is_empty() {
         lines.push(format!("Valor: {}", s("price")));
     }
-    if !s("betweenStreets").is_empty() {
-        lines.push(format!("Ubicación: {clean_addr} ({}), {}", s("betweenStreets"), s("location")));
-    } else if !s("location").is_empty() {
-        lines.push(format!("Ubicación: {}", s("location")));
-    }
-    lines.push(String::new());
+
+    let mut tech_lines: Vec<String> = Vec::new();
     if !s("surfaces").is_empty() {
-        lines.push(format!("Superficies y medidas: {}", s("surfaces")));
-    }
-    if !s("features").is_empty() {
-        lines.push(format!("Características: {}", s("features")));
-    }
-    if !s("services").is_empty() {
-        let svcs_raw = s("services");
-        let svcs: Vec<&str> = svcs_raw
-            .split(|c| c == '-' || c == ',' || c == '•' || c == '|')
-            .map(|x| x.trim())
-            .filter(|x| !x.is_empty())
-            .collect();
-        if !svcs.is_empty() {
-            lines.push("Servicios:".to_string());
-            for sv in svcs {
-                lines.push(format!("- {sv}"));
+        for ln in s("surfaces").lines() {
+            let t = ln.trim();
+            if !t.is_empty() {
+                tech_lines.push(format!("• {t}"));
             }
         }
     }
-    if !s("description").is_empty() {
-        lines.push(String::new());
-        lines.push("Descripción:".to_string());
-        lines.push(s("description"));
+    if !s("features").is_empty() {
+        for tok in s("features").split(|c| c == '|' || c == '
+') {
+            let t = tok.trim();
+            if !t.is_empty() {
+                tech_lines.push(format!("• {t}"));
+            }
+        }
     }
-    lines.push(String::new());
-    lines.push(format!("Código: {}", s("code")));
+    if !tech_lines.is_empty() {
+        lines.push(String::new());
+        lines.push("Detalles principales:".to_string());
+        lines.extend(tech_lines);
+    }
+
+    if !s("services").is_empty() {
+        let svcs: Vec<&str> = s("services")
+            .split(|c| c == '·' || c == '|' || c == '
+')
+            .map(|x| x.trim().trim_start_matches('-').trim())
+            .filter(|x| !x.is_empty())
+            .collect();
+        if !svcs.is_empty() {
+            lines.push(format!("Servicios: {}", svcs.join(" · ")));
+        }
+    }
+
+    if !s("description").is_empty() {
+        let clean_desc = rx(r"(?im)^(?:UBICACI[OÓ]N|DESCRIPCI[OÓ]N)\s*:\s*")
+            .replace_all(&s("description"), "")
+            .trim()
+            .to_string();
+        if !clean_desc.is_empty() {
+            lines.push(String::new());
+            lines.push(clean_desc);
+        }
+    }
+
     if !s("url").is_empty() {
+        lines.push(String::new());
         lines.push(format!("Ficha web: {}", s("url")));
     }
-    if !s("agent").is_empty() {
-        lines.push(format!("Contacto: {}", s("agent")));
-    }
-    lines.join("\n").trim().to_string()
+    lines.join("
+").trim().to_string()
 }
 
 fn grab_section(lines: &[String], starts: &[&str], stops: &[&str]) -> String {
@@ -965,12 +1005,11 @@ pub fn parse_property_text(
     obj.insert("fileName".into(), json!(if stem.is_empty() { code.clone() } else { stem }));
     obj.insert("code".into(), json!(code));
     obj.insert("folderName".into(), json!(code));
-    let contextual_ptype = if norm_ptype.is_empty() || norm_ptype.eq_ignore_ascii_case("Casa") {
-        let probe = format!("{} {} {}", hints.get("saleTitle").cloned().unwrap_or_default(), clean_addr, &features);
-        infer_contextual_property_type(&probe).unwrap_or(&norm_ptype).to_string()
-    } else {
-        norm_ptype.clone()
-    };
+    let z1_title = format!("{} {} {}", hints.get("saleTitle").cloned().unwrap_or_default(), clean_addr, &prop_type);
+    let z2_specs = format!("{features} {surfaces}");
+    let contextual_ptype = infer_property_type_scored(&z1_title, &z2_specs, &description)
+        .map(str::to_string)
+        .unwrap_or_else(|| if norm_ptype.is_empty() { "Casa".to_string() } else { norm_ptype.clone() });
     obj.insert("propertyType".into(), json!(contextual_ptype));
     obj.insert("operationType".into(), json!(norm_op));
     obj.insert("type".into(), json!(format!("{contextual_ptype} · {norm_op}")));
@@ -1036,7 +1075,23 @@ pub fn parse_property_text(
     obj.insert("condition".into(), json!(factors.condition));
     obj.insert("antiquity".into(), json!(factors.antiquity));
     obj.insert("orientation".into(), json!(factors.orientation));
-    obj.insert("saleTitle".into(), json!(sale_title));
+    let effective_loc = if !factors.locality.is_empty() { &factors.locality } else { &loc_final };
+    let featured_title = build_featured_sale_title(
+        &contextual_ptype,
+        &norm_op,
+        &features_clean,
+        &services_clean,
+        &surfaces_clean,
+        &desc_clean,
+        &factors.neighborhood,
+        effective_loc,
+        final_apt_credit,
+        accepts_swap,
+    );
+    let final_sale_title = if !featured_title.is_empty() { featured_title } else { sale_title.to_uppercase() };
+    let origin = classify_property_origin(&code, &portal, &url, "");
+    obj.insert("saleTitle".into(), json!(final_sale_title));
+    obj.insert("propertyOrigin".into(), json!(origin));
     obj.insert("aptCredit".into(), json!(final_apt_credit));
     obj.insert("acceptsSwap".into(), json!(accepts_swap));
     obj.insert("sourcePortal".into(), json!(portal));

@@ -52,13 +52,23 @@ pub fn deconcatenate_real_estate_text(raw: &str) -> String {
         return String::new();
     }
     let norm = normalize_m2_breaks(raw);
-    let re = cached_regex(
-        r"(?i)([^\n\s])((?:Superficies\s+y\s+medidas|Superficie\s+y\s+medidas|Superficies|Superficie\s+total|Superficie\s+cubierta|Superficie\s+semicubierta|Superficie\s+descubierta|Superficie\s+terreno|Superficie\s+del\s+terreno|Superficie\s+del\s+lote|Superficie\s+exclusiva|Superficie\s+com[uú]n|Sup\.\s*total|Sup\.\s*cubierta|Sup\.\s*semicubierta|Sup\.\s*descubierta|Sup\.\s*terreno|Sup\.\s*lote|Medidas\s+del\s+terreno|Medida\s+del\s+terreno|Medidas\s+del\s+lote|Fondo\s+libre|Frente\s+y\s+fondo|Dormitorio/s|Dormitorios|Ba[nñ]o/s|Ba[nñ]os|Toilette/s|Toilettes|Ambiente/s|Ambientes|Cochera/s|Cocheras|Antig[uü]edad|Orientaci[oó]n|Disposici[oó]n|Luminosidad|Apto\s+cr[eé]dito|Apto\s+profesional))",
-    );
-    let step1 = re.replace_all(&norm, "$1\n$2").to_string();
-    let re2 = cached_regex(
-        r"(?i)(m²|m2|\bm\b|a[nñ]os)\s+((?:Superficies\s+y\s+medidas|Superficie\s+total|Superficie\s+cubierta|Superficie\s+semicubierta|Superficie\s+descubierta|Superficie\s+terreno|Superficie\s+del\s+terreno|Superficie\s+del\s+lote|Superficie\s+exclusiva|Superficie\s+com[uú]n|Sup\.\s*total|Sup\.\s*cubierta|Sup\.\s*semicubierta|Sup\.\s*descubierta|Sup\.\s*terreno|Sup\.\s*lote|Medidas\s+del\s+terreno|Medida\s+del\s+terreno|Fondo\s+libre|Frente\s*:|Fondo\s*:))",
-    );
+    // Reparar cortes erróneos como "Acondicionador de | aire"
+    let fixed_phrases = cached_regex(r"(?i)Acondicionador\s+de\s*\|\s*aire")
+        .replace_all(&norm, "Acondicionador de aire")
+        .to_string();
+    const KEYS_PAT: &str = r"(?:Superficies\s+y\s+medidas|Superficie\s+y\s+medidas|Superficies|Superficie\s+total|Superficie\s+cubierta|Superficie\s+semicubierta|Superficie\s+descubierta|Superficie\s+terreno|Superficie\s+del\s+terreno|Superficie\s+del\s+lote|Superficie\s+exclusiva|Superficie\s+com[uú]n|Sup\.\s*total|Sup\.\s*cubierta|Sup\.\s*semicubierta|Sup\.\s*descubierta|Sup\.\s*terreno|Sup\.\s*lote|Medidas\s+del\s+terreno|Medida\s+del\s+terreno|Medidas\s+del\s+lote|Fondo\s+libre|Frente\s+y\s+fondo|Dormitorio/s|Dormitorios|Ba[nñ]o/s|Ba[nñ]os|Toilette/s|Toilettes|Ambiente/s|Ambientes|Cochera/s|Cocheras|Antig[uü]edad|Cant\.\s*plantas|Cantidad\s+de\s+plantas|Orientaci[oó]n|Disposici[oó]n|Luminosidad|Apto\s+cr[eé]dito|Apto\s+prof\.?|Apto\s+profesional|Estado\s*:|Agua\s+caliente|Calefacci[oó]n)";
+    static RE1: OnceLock<Regex> = OnceLock::new();
+    static RE2: OnceLock<Regex> = OnceLock::new();
+    let re = RE1.get_or_init(|| {
+        Regex::new(&format!(r"(?i)([^\n\s])({KEYS_PAT})")).expect("valid RE1")
+    });
+    let step1 = re.replace_all(&fixed_phrases, "$1\n$2").to_string();
+    let re2 = RE2.get_or_init(|| {
+        Regex::new(&format!(
+            r"(?i)(m²|m2|\bmts?\b|\bm\b|a[nñ]os|\bS[ií]\b|\bNo\b|Muy\s+bueno|Excelente|Bueno|Regular|A\s+estrenar|Norte|Sur|Este|Oeste|\d+)\s+({KEYS_PAT})"
+        ))
+        .expect("valid RE2")
+    });
     let step2 = re2.replace_all(&step1, "$1\n$2").to_string();
     normalize_m2_breaks(&step2)
 }
@@ -213,17 +223,37 @@ pub fn clean_services_text(raw: &str) -> String {
             .trim()
             .to_string();
         let low = clean.to_lowercase();
-        if clean.len() < 2
+        let folded = fold_spanish_accents(&low);
+        let is_portal_junk = clean.len() > 42
+            || clean.contains('?')
+            || clean.contains('¿')
+            || folded.contains("publicar aviso")
+            || folded.contains("valua tu propiedad")
+            || folded.contains("comprar en pozo")
+            || folded.contains("otras operaciones")
+            || folded.contains("otras provincias")
+            || folded.contains("emprendimientos")
+            || folded.contains("mas tipos")
+            || folded.contains("propiedades e inmuebles")
+            || folded.contains("en alquiler")
+            || folded.contains("en venta")
+            || folded.contains("capital federal")
+            || folded.contains("gba ")
+            || folded.contains("recamaras")
+            || folded.contains("estacionamientos")
+            || folded.contains("que necesito")
+            || folded.contains("razones para")
+            || folded.contains("numeros de")
+            || folded == "alquilar"
+            || folded == "temporal"
+            || folded == "comprar";
+        if is_portal_junk
+            || clean.len() < 2
             || low == "no"
             || low == "si"
             || low == "sí"
-            || low == "otros"
             || low == "servicios"
-            || low == "adicionales"
-            || low.starts_with("compartir")
-            || low.starts_with("imprimir")
-            || low.contains("whatsapp")
-            || low.contains("adinco")
+            || low == "otros"
         {
             continue;
         }
@@ -466,12 +496,33 @@ pub fn fold_spanish_accents(raw: &str) -> String {
 
 /// Infiere la tipología inmobiliaria a partir de abreviaturas y sinónimos argentinos
 /// presentes en títulos o fichas HTML/PDF (ej.: `depto`, `semipiso`, `ph`, `lote`, `galpon`).
-pub fn infer_contextual_property_type(raw_text: &str) -> Option<&'static str> {
-    let norm = fold_spanish_accents(raw_text);
-    if norm.trim().is_empty() {
+/// Clasifica la tipología de un inmueble mediante scoring ponderado (evita falsos `Terreno`
+/// cuando una Casa o PH menciona `Medida del terreno` o `Superficie del terreno`).
+pub fn infer_property_type_scored(
+    title_or_portal: &str,
+    features_and_surfaces: &str,
+    description: &str,
+) -> Option<&'static str> {
+    let strip_terrain_specs = |s: &str| -> String {
+        let folded = fold_spanish_accents(s);
+        cached_regex(
+            r"(?i)(?:medidas?\s+del\s+terreno|superficie\s+del\s+terreno|sup\.\s*terreno|frente\s+del\s+terreno|largo\s+del\s+terreno|terreno\s*:\s*\d)",
+        )
+        .replace_all(&folded, " ")
+        .to_string()
+    };
+
+    let z1 = strip_terrain_specs(title_or_portal);
+    let z2 = strip_terrain_specs(features_and_surfaces);
+    let z3 = strip_terrain_specs(description);
+    let all_raw = fold_spanish_accents(&format!("{title_or_portal} {features_and_surfaces} {description}"));
+
+    if z1.trim().is_empty() && z2.trim().is_empty() && z3.trim().is_empty() {
         return None;
     }
+
     let rules: [(&[&str], &'static str); 9] = [
+        (&["casa interna", "casa de pasillo", "casa en venta", "casa a la venta", "casa en alquiler", "chalet", "vivienda", "casa"], "Casa"),
         (&["monoambiente", "semipiso", "departamento", "depto", "dpto", "piso exclusivo"], "Departamento"),
         (&["duplex", "triplex", "ph ", "propiedad horizontal"], "PH / Dúplex"),
         (&["terreno", "lote", "parcela", "fraccion"], "Terreno"),
@@ -480,14 +531,41 @@ pub fn infer_contextual_property_type(raw_text: &str) -> Option<&'static str> {
         (&["oficina", "consultorio", "estudio profesional"], "Oficina"),
         (&["local comercial", "local ", "salon comercial"], "Local"),
         (&["campo", "chacra", "quinta"], "Quinta / Campo"),
-        (&["casa", "chalet", "vivienda"], "Casa"),
     ];
+
+    let has_housing_structure = cached_regex(r"(?i)(?:dormitorio|dorm\.?\s*[:=]?\s*[1-9]|[1-9]\s*dorm|ba[nñ]o/s\s*:\s*[1-9]|[1-9]\s*ba[nñ]o|cant\.\s*plantas\s*:\s*[1-9]|sup\.\s*cubierta\s*:\s*[2-9]\d|sup\.\s*cubierta\s*:\s*\d{3})")
+        .is_match(&all_raw);
+
+    let mut best: Option<(&'static str, i32)> = None;
     for (keywords, canonical) in rules {
-        if keywords.iter().any(|k| norm.contains(k)) {
-            return Some(canonical);
+        let mut score = 0i32;
+        if keywords.iter().any(|k| z1.contains(k)) {
+            score += 12;
+        }
+        if keywords.iter().any(|k| z2.contains(k)) {
+            score += 5;
+        }
+        if keywords.iter().any(|k| z3.contains(k)) {
+            score += 4;
+        }
+        if canonical == "Terreno" && has_housing_structure {
+            // Si hay dormitorios, baños, plantas o >= 20 m² cubiertos, penalizar Terreno
+            score -= 18;
+        }
+        if canonical == "Casa" && has_housing_structure && score > 0 {
+            score += 3;
+        }
+        if score > 0 {
+            if best.map(|(_, bs)| score > bs).unwrap_or(true) {
+                best = Some((canonical, score));
+            }
         }
     }
-    None
+    best.map(|(c, _)| c)
+}
+
+pub fn infer_contextual_property_type(raw_text: &str) -> Option<&'static str> {
+    infer_property_type_scored(raw_text, "", "")
 }
 
 
@@ -530,7 +608,7 @@ pub fn resolve_specific_locality(raw_location: &str, address: &str, description:
         (&["rafaela"], "Rafaela, Santa Fe"),
         (&["reconquista"], "Reconquista, Santa Fe"),
         (&["santa fe capital", "ciudad de santa fe"], "Santa Fe Capital, Santa Fe"),
-        (&["rosario"], "Rosario, Santa Fe"),
+        (&["rosario", "saladillo", "echesortu", "pichincha", "abasto", "fisherton", "arroyito", "alberdi", "las delicias", "roque saenz pena", "parque regional sur", "puerto norte", "la florida", "bella vista", "azcuenaga", "luduena", "matheu", "refineria"], "Rosario, Santa Fe"),
     ];
     for (patterns, canonical) in cities {
         if patterns.iter().any(|p| norm.contains(p)) {
@@ -700,6 +778,129 @@ pub fn extract_property_factors(
     }
 }
 
+
+/// Clasifica el origen de la propiedad según su código y portal:
+/// `Inmobiliaria propia` (si coincide con el prefijo configurado), `Red de corredores` o `Vendedor directo`.
+pub fn classify_property_origin(
+    code: &str,
+    portal: &str,
+    url: &str,
+    agency_prefix: &str,
+) -> &'static str {
+    let code_up = code.trim().to_uppercase();
+    let pref_up = agency_prefix.trim().to_uppercase();
+    if !pref_up.is_empty() && code_up.starts_with(&pref_up) {
+        return "Inmobiliaria propia";
+    }
+    let p_low = portal.trim().to_lowercase();
+    let u_low = url.trim().to_lowercase();
+    if p_low.contains("zonaprop")
+        || p_low.contains("adinco")
+        || p_low.contains("argenprop")
+        || p_low.contains("propia")
+        || p_low.contains("inmobiliaria")
+        || u_low.contains("zonaprop")
+        || u_low.contains("adinco")
+        || u_low.contains("argenprop")
+        || u_low.contains("inmobiliaria")
+    {
+        return "Red de corredores";
+    }
+    "Vendedor directo"
+}
+
+/// Genera un título de venta destacado TODO EN MAYÚSCULAS usando un sistema de puntos
+/// para elegir los 2 atributos más atractivos:
+/// `$TIPOLOGIA$ EN $OPERACION$ · $DESTACADOS$ · $BARRIO$, $LOCALIDAD$`
+pub fn build_featured_sale_title(
+    property_type: &str,
+    operation_type: &str,
+    features: &str,
+    services: &str,
+    surfaces: &str,
+    description: &str,
+    neighborhood: &str,
+    location: &str,
+    apt_credit: bool,
+    accepts_swap: bool,
+) -> String {
+    let ctx = fold_spanish_accents(&format!("{features} {services} {surfaces} {description}"));
+    let ptype = if property_type.trim().is_empty() { "PROPIEDAD" } else { property_type.trim() };
+    let op = if operation_type.trim().is_empty() { "VENTA" } else { operation_type.trim() };
+
+    let mut scored: Vec<(i32, String)> = Vec::new();
+
+    // 1. Dormitorios (en viviendas)
+    if let Some(cap) = cached_regex(r"(?i)(?:dormitorio/s|dormitorios?)\s*[:=]?\s*(\d+)|(\d+)\s*(?:dormitorios?|dorm\.)").captures(&ctx) {
+        let n_str = cap.get(1).or_else(|| cap.get(2)).map(|m| m.as_str()).unwrap_or("");
+        if let Ok(n) = n_str.parse::<u32>() {
+            if n > 0 && n <= 10 {
+                scored.push((100, if n == 1 { "1 DORMITORIO".into() } else { format!("{n} DORMITORIOS") }));
+            }
+        }
+    }
+    if apt_credit || cached_regex(r"(?i)apto\s+credito\s*(?::\s*si)?").is_match(&ctx) && !ctx.contains("apto credito: no") {
+        scored.push((90, "APTO CRÉDITO".into()));
+    }
+    if ctx.contains("piscina") || ctx.contains("pileta") {
+        scored.push((85, "CON PISCINA".into()));
+    }
+    if cached_regex(r"(?i)cochera|garage|garaje").is_match(&ctx) && !ctx.contains("sin cochera") {
+        scored.push((80, "CON COCHERA".into()));
+    }
+    if ctx.contains("terraza") && ctx.contains("parrilla") {
+        scored.push((78, "TERRAZA Y PARRILLA".into()));
+    } else if ctx.contains("quincho") {
+        scored.push((76, "CON QUINCHO".into()));
+    } else if ctx.contains("terraza") {
+        scored.push((74, "CON TERRAZA".into()));
+    } else if ctx.contains("parrilla") || ctx.contains("parrillero") {
+        scored.push((72, "CON PARRILLA".into()));
+    }
+    if ctx.contains("patio") || ctx.contains("jardin") {
+        scored.push((70, "CON PATIO".into()));
+    }
+    if ctx.contains("a estrenar") {
+        scored.push((65, "A ESTRENAR".into()));
+    } else if ctx.contains("reciclad") {
+        scored.push((62, "RECICLADA".into()));
+    }
+    if accepts_swap || ctx.contains("acepta permuta") {
+        scored.push((55, "ACEPTA PERMUTA".into()));
+    }
+    if ctx.contains("balcon") {
+        scored.push((50, "CON BALCÓN".into()));
+    }
+
+    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    let top_highlights: Vec<String> = scored.into_iter().take(2).map(|(_, s)| s).collect();
+
+    let mut parts: Vec<String> = vec![format!("{} EN {}", ptype.to_uppercase(), op.to_uppercase())];
+    if !top_highlights.is_empty() {
+        parts.push(top_highlights.join(" + "));
+    }
+
+    let clean_nb = neighborhood.trim();
+    let city_short = location.split(',').next().unwrap_or("").trim();
+    let loc_bit = match (clean_nb.is_empty(), city_short.is_empty()) {
+        (false, false) => {
+            if fold_spanish_accents(clean_nb) == fold_spanish_accents(city_short) {
+                city_short.to_uppercase()
+            } else {
+                format!("{}, {}", clean_nb.to_uppercase(), city_short.to_uppercase())
+            }
+        }
+        (false, true) => clean_nb.to_uppercase(),
+        (true, false) => city_short.to_uppercase(),
+        (true, true) => String::new(),
+    };
+    if !loc_bit.is_empty() {
+        parts.push(loc_bit);
+    }
+
+    parts.join(" · ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -842,5 +1043,51 @@ mod tests {
         assert_eq!(resolve_specific_locality("Santa Fe, Argentina", "San Martín 900, San Lorenzo", ""), "San Lorenzo, Santa Fe");
         assert_eq!(resolve_specific_locality("Santa Fe, Argentina", "Av. San Martín 1400, Granadero Baigorria", ""), "Granadero Baigorria, Santa Fe");
         assert_eq!(resolve_specific_locality("Santa Fe, Argentina", "Belgrano 450, Carcarañá", ""), "Carcarañá, Santa Fe");
+    }
+
+    #[test]
+    fn test_v134_scored_property_type_prevents_casa_to_terreno() {
+        let ptype = infer_property_type_scored(
+            "Casa en Venta · De Riego 496, Rosario",
+            "Dormitorio/s: 3 | Baño/s: 2 | Sup. cubierta: 140 m² | Sup. terreno: 250 m²",
+            "Amplia casa familiar con lote parquizado y pileta.",
+        );
+        assert_eq!(ptype, Some("Casa"));
+    }
+
+    #[test]
+    fn test_v134_clean_services_strips_portal_navigation_junk() {
+        let raw = "Agua corriente · Publicar aviso para vender · Valuá tu propiedad · Propiedades e inmuebles en alquiler en Capital Federal · Gas natural · Cloacas · Departamentos en alquiler";
+        let cleaned = clean_services_text(raw);
+        assert!(cleaned.contains("Agua corriente"));
+        assert!(cleaned.contains("Gas natural"));
+        assert!(cleaned.contains("Cloacas"));
+        assert!(!cleaned.contains("Publicar aviso"));
+        assert!(!cleaned.contains("Capital Federal"));
+        assert!(!cleaned.contains("Departamentos en alquiler"));
+    }
+
+    #[test]
+    fn test_v134_featured_sale_title_and_origin_classification() {
+        let title = build_featured_sale_title(
+            "Casa",
+            "Venta",
+            "Dormitorios: 3 | Cochera",
+            "Agua corriente · Piscina",
+            "Sup. total: 210 m²",
+            "Excelente propiedad apto crédito.",
+            "Saladillo",
+            "Rosario, Santa Fe",
+            true,
+            false,
+        );
+        assert_eq!(title, title.to_uppercase());
+        assert!(title.contains("CASA EN VENTA"));
+        assert!(title.contains("3 DORMITORIOS"));
+        assert!(title.contains("SALADILLO, ROSARIO"));
+
+        assert_eq!(classify_property_origin("DEMO-1024", "Web", "", "DEMO"), "Inmobiliaria propia");
+        assert_eq!(classify_property_origin("ZP-5860", "ZonaProp", "https://www.zonaprop.com.ar/x", "DEMO"), "Red de corredores");
+        assert_eq!(classify_property_origin("PART-99", "Manual", "", "DEMO"), "Vendedor directo");
     }
 }

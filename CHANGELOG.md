@@ -1,5 +1,28 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.4] — 2026-12-11 (Estable — Scraper Inteligente, Georreferenciación SIG AR, Edición Masiva y Diccionario es_AR)
+
+### Novedades y Mejoras
+- **Scraper, Tipología y Texto de Publicación (Rust + IA):**
+  - Clasificador de tipología por zonas ponderadas (evita que casas con mención de terreno/lote se clasifiquen como Terreno).
+  - Extractor de precios con filtro de contexto (ignora expensas, cuotas y valores por m²) y anti-basura de navegación en `Servicios:`.
+  - Limpieza automática de descripciones y servicios duplicados (se eliminó el botón manual redundante).
+  - Prefijo de código configurable en Opciones (`agency_code_prefix`) para distinguir automáticamente **Inmobiliaria propia**, **Red de corredores** y **Vendedor directo**.
+  - Título de venta destacado TODO EN MAYÚSCULAS por sistema de puntos (`TIPOLOGÍA EN OPERACIÓN · DESTACADOS · BARRIO, LOCALIDAD`).
+  - Texto de publicación reorganizado sin la línea fija de `Contacto:` y depuración con Gemini limpia (sin saludos, separadores `---` ni códigos internos).
+- **Georreferenciación SIG, Matching y PDF Compartido:**
+  - Geocodificación multiproveedor con datos completos de la ficha: **Georef AR** (`apis.datos.gob.ar`) como fuente primaria, seguido de Photon y Nominatim con validación geográfica de Argentina.
+  - Matching inteligente en Consultas: excluye propiedades propias vinculadas al consultante y depura nombres propios de la consulta BM25.
+  - PDF compartido con páginas de continuación para descripciones extensas (sin cortes) y grilla fotográfica con tarjetas de altura fija y márgenes uniformes.
+- **Productividad, Ordenamiento y Backup Unificado:**
+  - Selección múltiple y barra flotante de edición/eliminación masiva en **Propiedades** y **Notas** (mover categoría, archivar, eliminar + botón **Archivar** en el menú `⋮` y filtro `Archivadas`).
+  - Ordenamiento por clic en encabezados de columnas en **Cartera de Clientes** (sin selector redundante A/B/C) y **Seguimiento de Consultas** (sin selector redundante de orden).
+  - Modal unificado de restauración de backups por módulos con opciones de **Combinar/Actualizar**, **Reemplazar módulos marcados** y **Eliminar todo y usar solo el backup**.
+- **Galería, Búsqueda en Notas y Corrector es_AR Masivo:**
+  - Reordenamiento fotográfico fluido mediante Pointer Events y separadores editables por categoría (`General`, `Fachada`, `Interiores`, `Diseño / Renders`, `Planos` o personalizados).
+  - Búsqueda contextual en Notas con extracto resaltado (`<mark>`) debajo de cada resultado y salto automático a la línea coincidente.
+  - Diccionario offline masivo `es_AR` (+105.000 términos, vocabulario inmobiliario/urbanístico y localidades argentinas) con carga asíncrona no bloqueante y reglas morfológicas ampliadas.
+
 ## [1.3.3] — 2026-12-10 (Estable — Workspace Diferido Real, Scraper ZonaProp/Adinco, Enlaces Obsidian y Fluidez Visual)
 
 ### Correcciones y mejoras

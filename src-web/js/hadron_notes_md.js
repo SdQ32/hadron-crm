@@ -420,6 +420,61 @@
         menuPop?.classList.add('hidden');
         this.saveActiveNote(true);
       });
+      document.getElementById('btnNoteArchive')?.addEventListener('click', async () => {
+        const note = this.getActiveNote();
+        if (!note) return;
+        const isArch = String(note.category || '').toLowerCase() === 'archivadas';
+        note.category = isArch ? 'General' : 'Archivadas';
+        document.getElementById('noteContextMenu')?.classList.add('hidden');
+        await this.saveActiveNote(true);
+        this.renderCategoriesSidebar();
+        this.renderNotesList();
+      });
+      document.getElementById('btnNotesBulkMove')?.addEventListener('click', async () => {
+        const ids = Array.from(this.selectedNoteIds || []);
+        const targetCat = document.getElementById('notesBulkCatSelect')?.value || 'General';
+        if (!ids.length) return;
+        for (const id of ids) {
+          const n = this.notes.find(x => x.id === id);
+          if (!n) continue;
+          n.category = targetCat;
+          await fetch('/api/notes/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(n) }).catch(() => {});
+        }
+        this.selectedNoteIds.clear();
+        this.renderCategoriesSidebar();
+        this.renderNotesList();
+      });
+      document.getElementById('btnNotesBulkArchive')?.addEventListener('click', async () => {
+        const ids = Array.from(this.selectedNoteIds || []);
+        if (!ids.length) return;
+        for (const id of ids) {
+          const n = this.notes.find(x => x.id === id);
+          if (!n) continue;
+          n.category = String(n.category || '').toLowerCase() === 'archivadas' ? 'General' : 'Archivadas';
+          await fetch('/api/notes/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(n) }).catch(() => {});
+        }
+        this.selectedNoteIds.clear();
+        this.renderCategoriesSidebar();
+        this.renderNotesList();
+      });
+      document.getElementById('btnNotesBulkDelete')?.addEventListener('click', async () => {
+        const ids = Array.from(this.selectedNoteIds || []);
+        if (!ids.length) return;
+        if (!window.confirm(`¿Eliminar ${ids.length} notas seleccionadas?`)) return;
+        for (const id of ids) {
+          const n = this.notes.find(x => x.id === id);
+          if (!n) continue;
+          await fetch('/api/notes/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: n.filename }) }).catch(() => {});
+        }
+        this.notes = this.notes.filter(n => !this.selectedNoteIds.has(n.id));
+        this.selectedNoteIds.clear();
+        if (!this.notes.some(n => n.id === this.activeNoteId)) {
+          this.activeNoteId = this.notes[0] ? this.notes[0].id : null;
+        }
+        this.renderCategoriesSidebar();
+        this.renderNotesList();
+        this.renderEditor();
+      });
       document.getElementById('btnDeleteNote')?.addEventListener('click', () => {
         menuPop?.classList.add('hidden');
         this.deleteActiveNote();
@@ -825,9 +880,13 @@
         : 'text-[#d1d1d6] hover:bg-white/5';
 
       box.innerHTML = `
-        <button type="button" data-cat-filter="ALL" class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs transition mb-1 border-b border-white/10 ${itemCls(this.activeCategory === 'ALL')}">
+        <button type="button" data-cat-filter="ALL" class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs transition mb-0.5 ${itemCls(this.activeCategory === 'ALL')}">
           <span class="truncate">📚 Todas las notas</span>
-          <span class="text-[10px] font-mono-code text-[#8e8e93]">${total}</span>
+          <span class="text-[10px] font-mono-code text-[#8e8e93]">${this.notes.filter(n => String(n.category || '').toLowerCase() !== 'archivadas').length}</span>
+        </button>
+        <button type="button" data-cat-filter="Archivadas" class="w-full flex items-center justify-between px-2 py-1 rounded-lg text-[11px] transition mb-1 border-b border-white/10 ${itemCls(this.activeCategory === 'Archivadas')}">
+          <span class="truncate">📦 Archivadas</span>
+          <span class="text-[10px] font-mono-code text-[#8e8e93]">${countFor('Archivadas')}</span>
         </button>
         <div id="notesDraggableCats" class="space-y-0.5">
         ${this.categories.map((c, idx) => {
@@ -960,12 +1019,36 @@
       }
     },
 
+    findNoteSearchMatch(note, query) {
+      if (!query) return null;
+      const tokens = query.toLowerCase().split(/\s+/).filter(t => t.length >= 2);
+      if (!tokens.length) return null;
+      const lines = String(note.body || '').replace(/\r\n/g, '\n').split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        const low = lines[i].toLowerCase();
+        const hitTok = tokens.find(t => low.includes(t));
+        if (hitTok) {
+          const pos = low.indexOf(hitTok);
+          const start = Math.max(0, pos - 28);
+          const end = Math.min(lines[i].length, pos + hitTok.length + 36);
+          const prefix = start > 0 ? '…' : '';
+          const suffix = end < lines[i].length ? '…' : '';
+          const rawFrag = lines[i].slice(start, end);
+          const re = new RegExp(`(${hitTok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'ig');
+          const htmlFrag = prefix + esc(rawFrag).replace(re, '<mark class="bg-[#ffd60a]/30 text-[#ffd60a] rounded px-0.5">$1</mark>') + suffix;
+          return { lineIdx: i, snippetHtml: htmlFrag };
+        }
+      }
+      return null;
+    },
+
     renderNotesList() {
       const box = document.getElementById('notesListSidebar');
       if (!box) return;
+      this.selectedNoteIds = this.selectedNoteIds || new Set();
       const q = (document.getElementById('notesSearchInput')?.value || '').trim();
       let filtered = this.activeCategory === 'ALL'
-        ? [...this.notes]
+        ? this.notes.filter(n => String(n.category || '').toLowerCase() !== 'archivadas')
         : this.notes.filter(n => (n.category || 'General') === this.activeCategory);
 
       if (q && window.HadronContextSearch) {
@@ -979,6 +1062,15 @@
         filtered = filtered.filter(n => `${n.title} ${n.category} ${n.body}`.toLowerCase().includes(ql));
       }
 
+      const bulkBar = document.getElementById('notesBulkBar');
+      const bulkCnt = document.getElementById('notesBulkCount');
+      const bulkCatSel = document.getElementById('notesBulkCatSelect');
+      if (bulkCatSel) {
+        bulkCatSel.innerHTML = (this.categories || []).map(c => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join('');
+      }
+      if (bulkBar) bulkBar.classList.toggle('hidden', this.selectedNoteIds.size === 0);
+      if (bulkCnt) bulkCnt.textContent = `${this.selectedNoteIds.size} sel.`;
+
       if (!filtered.length) {
         box.innerHTML = `<div class="text-[11px] text-[#8e8e93] text-center py-6 px-2">${q ? 'Sin notas coincidentes.' : 'Sin notas aquí. Creá una con +.'}</div>`;
         return;
@@ -986,21 +1078,44 @@
 
       box.innerHTML = filtered.map(n => {
         const active = n.id === this.activeNoteId;
+        const checked = this.selectedNoteIds.has(n.id);
+        const matchInfo = q ? this.findNoteSearchMatch(n, q) : null;
         return `
-          <div data-open-note="${esc(n.id)}" class="group flex items-center gap-2 px-2.5 py-2 cursor-pointer select-none border-b border-transparent hover:border-white/15 transition ${active ? 'bg-[#0a84ff]/15 text-white font-semibold' : 'text-[#d1d1d6] hover:bg-white/5'}">
-            <span class="text-xs shrink-0">${esc(n.categoryIcon || '📝')}</span>
-            <span data-note-title-span="${esc(n.id)}" class="text-xs truncate flex-1" title="Doble clic para renombrar">${esc(n.title)}</span>
+          <div data-open-note="${esc(n.id)}" data-match-line="${matchInfo ? matchInfo.lineIdx : -1}" class="group px-2 py-2 cursor-pointer select-none border-b border-transparent hover:border-white/15 transition ${active ? 'bg-[#0a84ff]/15 text-white font-semibold' : 'text-[#d1d1d6] hover:bg-white/5'}">
+            <div class="flex items-center gap-1.5">
+              <input type="checkbox" data-note-sel="${esc(n.id)}" class="accent-[#0a84ff] shrink-0" ${checked ? 'checked' : ''} />
+              <span class="text-xs shrink-0">${esc(n.categoryIcon || '📝')}</span>
+              <span data-note-title-span="${esc(n.id)}" class="text-xs truncate flex-1" title="Doble clic para renombrar">${esc(n.title)}</span>
+            </div>
+            ${matchInfo ? `<div class="mt-1 pl-5 text-[10.5px] text-[#aeaeb2] leading-snug line-clamp-2 font-normal">${matchInfo.snippetHtml}</div>` : ''}
           </div>`;
       }).join('');
+
+      box.querySelectorAll('[data-note-sel]').forEach(cb => {
+        cb.addEventListener('click', (e) => e.stopPropagation());
+        cb.addEventListener('change', () => {
+          if (cb.checked) this.selectedNoteIds.add(cb.dataset.noteSel);
+          else this.selectedNoteIds.delete(cb.dataset.noteSel);
+          if (bulkBar) bulkBar.classList.toggle('hidden', this.selectedNoteIds.size === 0);
+          if (bulkCnt) bulkCnt.textContent = `${this.selectedNoteIds.size} sel.`;
+        });
+      });
 
       box.querySelectorAll('[data-open-note]').forEach(row => {
         row.addEventListener('click', () => {
           const id = row.dataset.openNote;
-          if (this.activeNoteId !== id) {
-            this.activeNoteId = id;
-            this.activeLineIdx = -1;
-            this.renderNotesList();
-            this.renderEditor();
+          const targetLine = Number(row.dataset.matchLine);
+          this.activeNoteId = id;
+          this.activeLineIdx = targetLine >= 0 ? targetLine : -1;
+          this.renderNotesList();
+          this.renderEditor();
+          if (targetLine >= 0) {
+            setTimeout(() => {
+              const targetEl = document.querySelector(`[data-live-input="${targetLine}"], [data-live-line="${targetLine}"]`);
+              if (targetEl && targetEl.scrollIntoView) {
+                targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }
+            }, 60);
           }
         });
         row.addEventListener('dblclick', (e) => {

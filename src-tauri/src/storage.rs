@@ -26,6 +26,8 @@ pub struct HadronConfig {
     pub broker_agency: Option<String>,
     pub broker_credential: Option<String>,
     pub profile_configured: Option<bool>,
+    #[serde(default)]
+    pub agency_code_prefix: Option<String>,
 }
 
 pub struct WorkspaceStorage {

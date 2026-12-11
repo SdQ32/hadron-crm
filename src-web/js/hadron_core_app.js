@@ -236,6 +236,20 @@
           document.getElementById('brandStatusTooltip').title = `Proyecto: hadron (RAÍZ) v${state.version} · ${d.workspace_dir || ''}`;
           document.getElementById('workspacePathLabel').textContent = d.workspace_dir || '';
           document.getElementById('cfgBaseUrl').value = state.config.base_url || '';
+          const agPrefEl = document.getElementById('cfgAgencyPrefix');
+          if (agPrefEl) agPrefEl.value = state.config.agency_code_prefix || '';
+      window.HadronResolvePropertyOrigin = (prop) => {
+        if (!prop) return 'Vendedor directo';
+        const pref = String((state.config && state.config.agency_code_prefix) || '').trim().toUpperCase();
+        const codeUp = String(prop.code || '').trim().toUpperCase();
+        if (pref && codeUp.startsWith(pref)) return 'Inmobiliaria propia';
+        if (prop.propertyOrigin && prop.propertyOrigin !== 'Vendedor directo') return prop.propertyOrigin;
+        const pLow = String(prop.sourcePortal || '').toLowerCase();
+        const uLow = String(prop.url || '').toLowerCase();
+        if (/(zonaprop|adinco|argenprop|propia|inmobiliaria)/i.test(pLow + ' ' + uLow)) return 'Red de corredores';
+        return 'Vendedor directo';
+      };
+
           document.getElementById('cfgApiKey').value = state.config.gemini_api_key || '';
           document.getElementById('cfgModel').value = state.config.gemini_model || 'gemini-3.5-flash-lite';
           document.getElementById('cfgAutosave').value = state.config.autosave_seconds || 30;
@@ -556,19 +570,145 @@
         document.getElementById('discardedCount').textContent = String(allPhotos.length - activePhotos.length);
         const listToShow = state.showDiscarded ? allPhotos : activePhotos;
         const pg = document.getElementById('photoGrid');
-        pg.innerHTML = listToShow.length ? '' : '<p class="col-span-full text-xs text-[#98989d] py-8 text-center">Sin fotos cargadas. Usá el botón "Subir fotos a esta propiedad" arriba.</p>';
-        listToShow.forEach(ph => {
-          const card = document.createElement('div');
-          card.className = `rounded-xl overflow-hidden border cursor-pointer transition-all ${ph.included ? 'border-white/15 hover:border-[#0a84ff]' : 'border-[#ff453a]/40 opacity-55'}`;
-          card.innerHTML = `
-            <div class="relative aspect-[4/3] bg-black">
-              <img src="/api/photo/${encodeURIComponent(prop.folderName)}/${encodeURIComponent(ph.file || ph.name || '')}" class="w-full h-full object-cover" loading="lazy" />
-              <span class="absolute top-1.5 right-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${ph.included ? 'bg-[#30d158] text-black' : 'bg-[#ff453a] text-white'}">${ph.included ? 'OK' : 'Desc.'}</span>
-            </div>
-            <div class="p-2 bg-[#2c2c2e] text-[10px] text-[#d1d1d6] truncate font-mono-code">${ph.width || '?'}×${ph.height || '?'} · ${esc(ph.reason || '')}</div>`;
-          card.addEventListener('click', () => { ph.included = !ph.included; markDirty(); renderAll(); });
-          pg.appendChild(card);
+        if (!Array.isArray(prop.photoCategories) || !prop.photoCategories.length) {
+          prop.photoCategories = ['General', 'Fachada', 'Interiores', 'Diseño / Renders', 'Planos'];
+        }
+        const cats = prop.photoCategories;
+        pg.innerHTML = '';
+
+        // Barra superior de separadores de categoría (permite sumar categorías personalizadas)
+        const catToolbar = document.createElement('div');
+        catToolbar.className = 'col-span-full flex flex-wrap items-center justify-between gap-2 pb-2 mb-1 border-b border-white/10';
+        catToolbar.innerHTML = `
+          <div class="text-[11px] text-[#aeaeb2]">Arrastrá las fotos para reordenarlas o asignalas a un separador de categoría (ej. Diseño / Renders).</div>
+          <div class="flex items-center gap-1.5">
+            <input id="newPhotoCatInput" type="text" placeholder="Nuevo separador (ej. Renders)..." class="cu-input px-2 py-1 text-[11px] w-44" />
+            <button id="btnAddPhotoCat" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-semibold">+ Separador</button>
+          </div>`;
+        pg.appendChild(catToolbar);
+        catToolbar.querySelector('#btnAddPhotoCat')?.addEventListener('click', () => {
+          const inp = catToolbar.querySelector('#newPhotoCatInput');
+          const name = (inp && inp.value || '').trim();
+          if (!name) return;
+          if (!prop.photoCategories.includes(name)) {
+            prop.photoCategories.push(name);
+            markDirty();
+            renderAll();
+          }
         });
+
+        if (!listToShow.length) {
+          const emptyP = document.createElement('p');
+          emptyP.className = 'col-span-full text-xs text-[#98989d] py-8 text-center';
+          emptyP.textContent = 'Sin fotos cargadas. Usá el botón "Subir fotos a esta propiedad" arriba.';
+          pg.appendChild(emptyP);
+        } else {
+          // Agrupar fotos por categoría respetando el orden de separadores y el orden interno de prop.photos
+          const usedCats = [...new Set([...cats, ...listToShow.map(ph => ph.category || 'General')])];
+          let suppressPhotoClick = false;
+          const allCards = [];
+
+          usedCats.forEach(catName => {
+            const itemsInCat = listToShow.filter(ph => (ph.category || 'General') === catName);
+            if (!itemsInCat.length && catName !== 'General') return;
+            if (!itemsInCat.length && usedCats.some(cn => cn !== 'General' && listToShow.some(ph => (ph.category || 'General') === cn))) return;
+
+            const sep = document.createElement('div');
+            sep.className = 'col-span-full flex items-center gap-2 pt-2 pb-1';
+            sep.innerHTML = `<span class="text-[11px] font-bold uppercase tracking-wider text-[#64d2ff]">${esc(catName)}</span><span class="text-[10px] text-[#8e8e93] font-mono-code">(${itemsInCat.length})</span><div class="flex-1 h-px bg-white/10"></div>`;
+            pg.appendChild(sep);
+
+            itemsInCat.forEach(ph => {
+              const globalIdx = allPhotos.indexOf(ph);
+              const card = document.createElement('div');
+              card.dataset.photoGlobalIdx = String(globalIdx);
+              card.className = `rounded-xl overflow-hidden border select-none cursor-grab active:cursor-grabbing transition-all ${ph.included ? 'border-white/15 hover:border-[#0a84ff]' : 'border-[#ff453a]/40 opacity-55'}`;
+              card.innerHTML = `
+                <div class="relative aspect-[4/3] bg-black">
+                  <img src="/api/photo/${encodeURIComponent(prop.folderName)}/${encodeURIComponent(ph.file || ph.name || '')}" class="w-full h-full object-cover pointer-events-none" loading="lazy" />
+                  <span class="absolute top-1.5 left-1.5 text-[10px] font-mono-code px-1.5 py-0.5 rounded-md bg-black/70 text-white">#${globalIdx + 1}</span>
+                  <button type="button" data-toggle-inc="1" class="absolute top-1.5 right-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${ph.included ? 'bg-[#30d158] text-black' : 'bg-[#ff453a] text-white'}">${ph.included ? 'OK' : 'Desc.'}</button>
+                </div>
+                <div class="p-1.5 bg-[#2c2c2e] flex items-center justify-between gap-1">
+                  <span class="text-[10px] text-[#d1d1d6] truncate font-mono-code">${ph.width || '?'}×${ph.height || '?'}</span>
+                  <select data-photo-cat="1" class="bg-black/50 border border-white/10 rounded px-1 py-0.5 text-[10px] text-[#64d2ff] max-w-[115px]">
+                    ${prop.photoCategories.map(cn => `<option value="${esc(cn)}" ${(ph.category || 'General') === cn ? 'selected' : ''}>${esc(cn)}</option>`).join('')}
+                  </select>
+                </div>`;
+
+              card.querySelector('[data-toggle-inc]')?.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                ph.included = !ph.included;
+                markDirty();
+                renderAll();
+              });
+              const catSel = card.querySelector('[data-photo-cat]');
+              catSel?.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+              catSel?.addEventListener('click', (ev) => ev.stopPropagation());
+              catSel?.addEventListener('change', (ev) => {
+                ev.stopPropagation();
+                ph.category = catSel.value;
+                markDirty();
+                renderAll();
+              });
+
+              // Reordenamiento fluido con Pointer Events (inmune a WebView2)
+              card.addEventListener('pointerdown', (e) => {
+                if (e.button !== 0) return;
+                if (e.target && e.target.closest && e.target.closest('select, button')) return;
+                const startX = e.clientX, startY = e.clientY;
+                let dragging = false;
+                let targetIdx = globalIdx;
+
+                const onMove = (ev) => {
+                  if (!dragging && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 8) return;
+                  dragging = true;
+                  card.classList.add('opacity-50', 'ring-2', 'ring-[#0a84ff]');
+                  allCards.forEach(cEl => cEl.classList.remove('ring-2', 'ring-[#30d158]'));
+                  const hit = allCards.find(cEl => {
+                    const r = cEl.getBoundingClientRect();
+                    return ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+                  });
+                  if (hit && hit !== card) {
+                    targetIdx = Number(hit.dataset.photoGlobalIdx);
+                    hit.classList.add('ring-2', 'ring-[#30d158]');
+                  }
+                };
+                const onUp = () => {
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', onUp);
+                  window.removeEventListener('pointercancel', onUp);
+                  card.classList.remove('opacity-50', 'ring-2', 'ring-[#0a84ff]');
+                  allCards.forEach(cEl => cEl.classList.remove('ring-2', 'ring-[#30d158]'));
+                  if (!dragging) return;
+                  suppressPhotoClick = true;
+                  setTimeout(() => { suppressPhotoClick = false; }, 100);
+                  if (!Number.isNaN(targetIdx) && targetIdx !== globalIdx && targetIdx >= 0 && targetIdx < prop.photos.length) {
+                    const [moved] = prop.photos.splice(globalIdx, 1);
+                    if (moved) {
+                      prop.photos.splice(targetIdx, 0, moved);
+                      markDirty();
+                      renderAll();
+                    }
+                  }
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+                window.addEventListener('pointercancel', onUp);
+              });
+
+              card.addEventListener('click', () => {
+                if (suppressPhotoClick) return;
+                ph.included = !ph.included;
+                markDirty();
+                renderAll();
+              });
+
+              allCards.push(card);
+              pg.appendChild(card);
+            });
+          });
+        }
 
         // Sub-tab visibility
         document.querySelectorAll('.tab-btn').forEach(b => {
@@ -614,8 +754,14 @@
           const m = computeMetrics(p), sp = getSplitPrices(p);
           const tr = document.createElement('tr');
           tr.className = 'hover:bg-white/5';
+          const originLbl = window.HadronResolvePropertyOrigin ? window.HadronResolvePropertyOrigin(p) : (p.propertyOrigin || 'Vendedor directo');
+          const originCls = originLbl === 'Inmobiliaria propia' ? 'bg-[#30d158]/20 text-[#30d158]' : (originLbl === 'Red de corredores' ? 'bg-[#0a84ff]/20 text-[#64d2ff]' : 'bg-[#ff9f0a]/20 text-[#ff9f0a]');
+          const originShort = originLbl === 'Inmobiliaria propia' ? 'Propia' : (originLbl === 'Red de corredores' ? 'Red' : 'Directo');
+          window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
+          const isChecked = window._hadronSelectedPropIds.has(p.id);
           tr.innerHTML = `
-            <td class="py-2.5 px-3 font-mono-code font-bold text-[#64d2ff] whitespace-nowrap">${esc(p.code)}</td>
+            <td class="py-2.5 px-2 text-center"><input type="checkbox" data-prop-sel="${esc(p.id)}" class="accent-[#0a84ff]" ${isChecked ? 'checked' : ''} /></td>
+            <td class="py-2.5 px-3 font-mono-code font-bold text-[#64d2ff] whitespace-nowrap"><div>${esc(p.code)}</div><span class="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9.5px] font-sans font-semibold ${originCls}">${originShort}</span></td>
             <td class="py-2.5 px-3 text-[#d1d1d6]">${esc((p.tracking && p.tracking.owner) || '—')}</td>
             <td class="py-2.5 px-3"><div class="font-semibold text-white">${esc(p.address)}</div><div class="text-[11px] text-[#98989d]">${esc(p.location)}</div></td>
             <td class="py-2.5 px-3 text-right font-mono-code whitespace-nowrap text-[#30d158] font-semibold">${sp.usd > 0 ? 'U$D ' + sp.usd.toLocaleString('es-AR') : '—'}</td>
@@ -645,7 +791,26 @@
         document.getElementById('crmQuickSummary').textContent = `${state.clients.length} clientes · ${state.inquiries.length} consultas · ${state.weekly_activity.length} semanas · ${state.sold_records.length} vendidos`;
 
         // 1. Clientes
-        const rF = document.getElementById('filterClientRating').value;
+        // Sincronizar checkboxes de selección múltiple de propiedades
+        const refreshPropBulkBar = () => {
+          window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
+          const bar = document.getElementById('propBulkBar');
+          const cnt = document.getElementById('propBulkCount');
+          const n = window._hadronSelectedPropIds.size;
+          if (bar) bar.classList.toggle('hidden', n === 0);
+          if (cnt) cnt.textContent = `${n} seleccionada(s)`;
+        };
+        document.querySelectorAll('[data-prop-sel]').forEach(cb => {
+          cb.addEventListener('change', () => {
+            window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
+            if (cb.checked) window._hadronSelectedPropIds.add(cb.dataset.propSel);
+            else window._hadronSelectedPropIds.delete(cb.dataset.propSel);
+            refreshPropBulkBar();
+          });
+        });
+        refreshPropBulkBar();
+
+        const rF = document.getElementById('filterClientRating')?.value || 'ALL';
         const qC = document.getElementById('searchClients').value.trim().toLowerCase();
         const clBody = document.getElementById('clientsTableBody');
         const ratingStyle = { A: 'bg-[#30d158]/20 text-[#30d158]', B: 'bg-[#0a84ff]/20 text-[#64d2ff]', C: 'bg-[#ff9f0a]/20 text-[#ff9f0a]' };
@@ -658,7 +823,19 @@
               { get: c => c.notes || '', weight: 1.0 }
             ])
           : clByRating.filter(c => !qC || `${c.name} ${c.phone} ${c.email} ${c.location} ${c.profession} ${c.notes}`.toLowerCase().includes(qC));
-        clBody.innerHTML = clFiltered.length ? clFiltered.map(c => `
+        window._hadronClientSort = window._hadronClientSort || { col: 'rating', dir: 'asc' };
+        const cs = window._hadronClientSort;
+        const clSorted = [...clFiltered].sort((a, b) => {
+          const va = String(a[cs.col] || '').trim();
+          const vb = String(b[cs.col] || '').trim();
+          const cmp = va.localeCompare(vb, 'es', { sensitivity: 'base', numeric: true });
+          return cs.dir === 'asc' ? cmp : -cmp;
+        });
+        document.querySelectorAll('[data-cl-sort]').forEach(th => {
+          const ind = th.querySelector('.cl-sort-ind');
+          if (ind) ind.textContent = th.dataset.clSort === cs.col ? (cs.dir === 'asc' ? '▲' : '▼') : '';
+        });
+        clBody.innerHTML = clSorted.length ? clSorted.map(c => `
           <tr data-open-cl="${esc(c.id)}" class="hover:bg-white/10 cursor-pointer transition-colors">
             <td class="py-2 px-2"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${ratingStyle[c.rating] || ratingStyle.B}">${esc(c.rating || 'B')}</span></td>
             <td class="py-2 px-2 font-semibold text-white">${esc(c.name)}<div class="text-[10px] text-[#98989d]">${esc(c.relationship || '')}</div></td>
@@ -704,12 +881,31 @@
               { get: q => `${q.notes || ''} ${q.date || ''} ${q.budget || ''} ${q.currency || ''}`, weight: 1.2 }
             ])
           : [...(state.inquiries || [])];
-        const sortInqMode = document.getElementById('sortInquiriesSelect')?.value || 'date_desc';
-        const sortedInquiries = qInq ? baseInquiries : baseInquiries.sort((a, b) => {
-          if (sortInqMode === 'date_asc') return String(a.date || '').localeCompare(String(b.date || ''));
-          if (sortInqMode === 'name_asc') return String(a.name || '').localeCompare(String(b.name || ''), 'es', { sensitivity: 'base' });
-          if (sortInqMode === 'name_desc') return String(b.name || '').localeCompare(String(a.name || ''), 'es', { sensitivity: 'base' });
-          return String(b.date || '').localeCompare(String(a.date || ''));
+        window._hadronInqSort = window._hadronInqSort || { col: 'date', dir: 'desc' };
+        const is = window._hadronInqSort;
+        const inqMatchCounts = new Map();
+        baseInquiries.forEach(q => {
+          const m = window.HadronV65 ? window.HadronV65.getMatchingPropertiesForInquiry(q) : [];
+          inqMatchCounts.set(q.id, m.length);
+        });
+        const sortedInquiries = qInq ? baseInquiries : [...baseInquiries].sort((a, b) => {
+          let cmp = 0;
+          if (is.col === 'budget') {
+            cmp = (Number(a.budget) || 0) - (Number(b.budget) || 0);
+          } else if (is.col === 'matches') {
+            cmp = (inqMatchCounts.get(a.id) || 0) - (inqMatchCounts.get(b.id) || 0);
+          } else if (is.col === 'channel') {
+            cmp = `${a.channel || ''} ${a.leadTag || ''}`.localeCompare(`${b.channel || ''} ${b.leadTag || ''}`, 'es', { sensitivity: 'base' });
+          } else if (is.col === 'name') {
+            cmp = String(a.name || '').localeCompare(String(b.name || ''), 'es', { sensitivity: 'base' });
+          } else {
+            cmp = String(a.date || '').localeCompare(String(b.date || ''));
+          }
+          return is.dir === 'asc' ? cmp : -cmp;
+        });
+        document.querySelectorAll('[data-inq-sort]').forEach(th => {
+          const ind = th.querySelector('.inq-sort-ind');
+          if (ind) ind.textContent = th.dataset.inqSort === is.col ? (is.dir === 'asc' ? '▲' : '▼') : '';
         });
         inqBody.innerHTML = sortedInquiries.length ? sortedInquiries.map(inq => {
           const budget = Number(inq.budget) || 0;
@@ -1271,7 +1467,85 @@
         fullWarnModal.classList.toggle('hidden', !open);
         fullWarnModal.classList.toggle('flex', open);
       };
-      document.getElementById('btnOptBackupRestore').addEventListener('click', () => { toggleOptionsModal(false); toggleFullWarnModal(true); });
+      document.getElementById('btnOptBackupRestore').addEventListener('click', () => { toggleOptionsModal(false); toggleSelRestoreModal(true); });
+
+      // Ordenamiento por clic en encabezados de Clientes y Consultas
+      document.querySelectorAll('[data-cl-sort]').forEach(th => {
+        th.addEventListener('click', () => {
+          window._hadronClientSort = window._hadronClientSort || { col: 'rating', dir: 'asc' };
+          const col = th.dataset.clSort;
+          if (window._hadronClientSort.col === col) {
+            window._hadronClientSort.dir = window._hadronClientSort.dir === 'asc' ? 'desc' : 'asc';
+          } else {
+            window._hadronClientSort = { col, dir: 'asc' };
+          }
+          renderCrm();
+        });
+      });
+      document.querySelectorAll('[data-inq-sort]').forEach(th => {
+        th.addEventListener('click', () => {
+          window._hadronInqSort = window._hadronInqSort || { col: 'date', dir: 'desc' };
+          const col = th.dataset.inqSort;
+          if (window._hadronInqSort.col === col) {
+            window._hadronInqSort.dir = window._hadronInqSort.dir === 'asc' ? 'desc' : 'asc';
+          } else {
+            window._hadronInqSort = { col, dir: (col === 'budget' || col === 'matches' || col === 'date') ? 'desc' : 'asc' };
+          }
+          renderCrm();
+        });
+      });
+
+      // Acciones en lote sobre Propiedades seleccionadas
+      document.getElementById('chkSelectAllProps')?.addEventListener('change', (e) => {
+        window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
+        document.querySelectorAll('[data-prop-sel]').forEach(cb => {
+          cb.checked = e.target.checked;
+          if (e.target.checked) window._hadronSelectedPropIds.add(cb.dataset.propSel);
+          else window._hadronSelectedPropIds.delete(cb.dataset.propSel);
+        });
+        const n = window._hadronSelectedPropIds.size;
+        document.getElementById('propBulkBar')?.classList.toggle('hidden', n === 0);
+        const cnt = document.getElementById('propBulkCount');
+        if (cnt) cnt.textContent = `${n} seleccionada(s)`;
+      });
+      document.getElementById('btnPropBulkClear')?.addEventListener('click', () => {
+        if (window._hadronSelectedPropIds) window._hadronSelectedPropIds.clear();
+        const chkAll = document.getElementById('chkSelectAllProps');
+        if (chkAll) chkAll.checked = false;
+        renderTable();
+      });
+      document.getElementById('btnPropBulkApply')?.addEventListener('click', () => {
+        const ids = window._hadronSelectedPropIds || new Set();
+        if (!ids.size) return;
+        const field = document.getElementById('propBulkField')?.value || 'marketStatus';
+        const val = (document.getElementById('propBulkValue')?.value || '').trim();
+        if (!val) { toast('Ingresá el nuevo valor para aplicar en lote.', 'warn'); return; }
+        let updated = 0;
+        state.properties.forEach(p => {
+          if (!ids.has(p.id)) return;
+          if (field === 'marketStatus') {
+            p.tracking = p.tracking || {};
+            p.tracking.marketStatus = val;
+          } else {
+            p[field] = val;
+            if (field === 'operationType') p.type = `${p.propertyType || 'Propiedad'} · ${val}`;
+          }
+          updated += 1;
+        });
+        markDirty();
+        renderAll();
+        toast(`Actualizadas ${updated} propiedades.`, 'ok');
+      });
+      document.getElementById('btnPropBulkDelete')?.addEventListener('click', () => {
+        const ids = window._hadronSelectedPropIds || new Set();
+        if (!ids.size) return;
+        if (!window.confirm(`¿Eliminar ${ids.size} propiedades seleccionadas de la cartera?`)) return;
+        state.properties = state.properties.filter(p => !ids.has(p.id));
+        ids.clear();
+        markDirty();
+        renderAll();
+        toast('Propiedades eliminadas.', 'ok');
+      });
       document.getElementById('btnCloseFullWarnModal')?.addEventListener('click', () => toggleFullWarnModal(false));
       document.getElementById('btnCancelFullWarnModal')?.addEventListener('click', () => toggleFullWarnModal(false));
       window.bindSafeBackdropClose?.(fullWarnModal, () => toggleFullWarnModal(false));
@@ -1307,10 +1581,50 @@
       document.getElementById('btnCloseSelRestoreModal')?.addEventListener('click', () => toggleSelRestoreModal(false));
       document.getElementById('btnCancelSelRestoreModal')?.addEventListener('click', () => toggleSelRestoreModal(false));
       window.bindSafeBackdropClose?.(selRestoreModal, () => toggleSelRestoreModal(false));
-      document.getElementById('btnRunSelectiveRestore')?.addEventListener('click', async () => {
+      const executeSelectiveRestore = async (mode) => {
         const mods = Array.from(document.querySelectorAll('.sel-restore-mod:checked')).map(el => el.value);
         if (!mods.length) { toast('Marcá al menos un módulo para recuperar.', 'warn'); return; }
-        const mode = document.getElementById('selRestoreMode')?.value || 'merge';
+        toggleSelRestoreModal(false);
+        try {
+          toast('Seleccioná el archivo .ZIP de respaldo...', 'info');
+          const res = await fetch('/api/backup/restore-selective', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ modules: mods, mode })
+          });
+          const data = await res.json();
+          if (data.status === 'cancelled') return;
+          if (!res.ok || data.detail) throw new Error(data.detail || 'Error en recuperación selectiva');
+          const dbRes = await fetch('/api/database');
+          if (dbRes.ok) {
+            const db = await dbRes.json();
+            Object.assign(state, {
+              properties: db.properties || [],
+              clients: db.clients || [],
+              inquiries: db.inquiries || [],
+              weekly_activity: db.weekly_activity || [],
+              sold_records: db.sold_records || [],
+              tasks: db.tasks || [],
+              calendar_events: db.calendar_events || []
+            });
+          }
+          if (window.HadronNotes && window.HadronNotes.loadNotes) await window.HadronNotes.loadNotes();
+          renderAll();
+          toast(mode === 'replace' ? 'Módulos reemplazados desde backup.' : 'Módulos sumados y actualizados desde backup.', 'ok');
+        } catch (err) {
+          toast(String(err.message || err), 'err');
+        }
+      };
+      document.getElementById('btnRunSelectiveRestore')?.addEventListener('click', () => executeSelectiveRestore('merge'));
+      document.getElementById('btnRunSelectiveReplace')?.addEventListener('click', () => executeSelectiveRestore('replace'));
+      document.getElementById('btnRunFullWipeRestore')?.addEventListener('click', () => {
+        toggleSelRestoreModal(false);
+        toggleFullWarnModal(true);
+      });
+      if (false) document.getElementById('btnRunSelectiveRestore')?.addEventListener('click', async () => {
+        const mods = Array.from(document.querySelectorAll('.sel-restore-mod:checked')).map(el => el.value);
+        if (!mods.length) { toast('Marcá al menos un módulo para recuperar.', 'warn'); return; }
+        const mode = 'merge';
         toggleSelRestoreModal(false);
         try {
           toast('Seleccioná el archivo .ZIP de respaldo...', 'info');
@@ -1366,7 +1680,7 @@
         if (d.status === 'ok') { await loadFromBackend(); toast('Carpeta de trabajo actualizada.', 'success'); }
       });
       document.getElementById('btnSaveConfig').addEventListener('click', async () => {
-        const payload = { base_url: document.getElementById('cfgBaseUrl').value.trim(), gemini_api_key: document.getElementById('cfgApiKey').value.trim(), gemini_model: document.getElementById('cfgModel').value, autosave_seconds: Number(document.getElementById('cfgAutosave').value) || 30 };
+        const payload = { base_url: document.getElementById('cfgBaseUrl').value.trim(), agency_code_prefix: (document.getElementById('cfgAgencyPrefix')?.value || '').trim().toUpperCase(), gemini_api_key: document.getElementById('cfgApiKey').value.trim(), gemini_model: document.getElementById('cfgModel').value, autosave_seconds: Number(document.getElementById('cfgAutosave').value) || 30 };
         const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         if (r.ok) { toggleOptionsModal(false); toast('Configuración guardada.', 'success'); }
       });
