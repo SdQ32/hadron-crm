@@ -8,7 +8,7 @@ use crate::constants::{
 };
 pub use crate::text_cleaners::{
     build_featured_sale_title, cached_regex as rx, classify_property_origin,
-    clean_services_with_context, extract_property_factors, infer_contextual_property_type,
+    clean_services_with_context, extract_property_factors,
     infer_property_type_scored, is_auxiliary_asset_path, is_non_property_content,
     sanitize_property_description, split_and_clean_features_and_surfaces,
 };
@@ -566,8 +566,7 @@ fn build_post_text(prop: &Map<String, Value>) -> String {
         }
     }
     if !s("features").is_empty() {
-        for tok in s("features").split(|c| c == '|' || c == '
-') {
+        for tok in s("features").split(|c| c == '|' || c == '\n') {
             let t = tok.trim();
             if !t.is_empty() {
                 tech_lines.push(format!("• {t}"));
@@ -582,8 +581,7 @@ fn build_post_text(prop: &Map<String, Value>) -> String {
 
     if !s("services").is_empty() {
         let svcs: Vec<&str> = s("services")
-            .split(|c| c == '·' || c == '|' || c == '
-')
+            .split(|c| c == '·' || c == '|' || c == '\n')
             .map(|x| x.trim().trim_start_matches('-').trim())
             .filter(|x| !x.is_empty())
             .collect();

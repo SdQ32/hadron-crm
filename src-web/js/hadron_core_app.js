@@ -1140,7 +1140,7 @@
         toast(linkedProp ? `Venta registrada y ${code} marcada como Vendida.` : 'Venta registrada.', 'success');
       });
 
-      ['filterClientRating', 'searchClients'].forEach(id => document.getElementById(id).addEventListener('input', renderCrm));
+      document.getElementById('searchClients')?.addEventListener('input', renderCrm);
 
       // ---------- MANUAL PROPERTY CREATION + MANUAL PHOTO UPLOAD ----------
       function toggleNewPropModal(show) {
@@ -1605,7 +1605,9 @@
               weekly_activity: db.weekly_activity || [],
               sold_records: db.sold_records || [],
               tasks: db.tasks || [],
-              calendar_events: db.calendar_events || []
+              calendar_events: db.calendar_events || [],
+              goals: db.goals || [],
+              speeches: db.speeches || []
             });
           }
           if (window.HadronNotes && window.HadronNotes.loadNotes) await window.HadronNotes.loadNotes();
@@ -1620,42 +1622,6 @@
       document.getElementById('btnRunFullWipeRestore')?.addEventListener('click', () => {
         toggleSelRestoreModal(false);
         toggleFullWarnModal(true);
-      });
-      if (false) document.getElementById('btnRunSelectiveRestore')?.addEventListener('click', async () => {
-        const mods = Array.from(document.querySelectorAll('.sel-restore-mod:checked')).map(el => el.value);
-        if (!mods.length) { toast('Marcá al menos un módulo para recuperar.', 'warn'); return; }
-        const mode = 'merge';
-        toggleSelRestoreModal(false);
-        try {
-          toast('Seleccioná el archivo .ZIP de respaldo...', 'info');
-          const res = await fetch('/api/backup/restore-selective', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ modules: mods, mode })
-          });
-          const data = await res.json();
-          if (data.status === 'cancelled') return;
-          if (!res.ok || data.detail) throw new Error(data.detail || 'Error en recuperación selectiva');
-          const dbRes = await fetch('/api/database');
-          if (dbRes.ok) {
-            const db = await dbRes.json();
-            Object.assign(state, {
-              properties: db.properties || [],
-              clients: db.clients || [],
-              inquiries: db.inquiries || [],
-              weekly_activity: db.weekly_activity || [],
-              sold_records: db.sold_records || [],
-              tasks: db.tasks || [],
-              goals: db.goals || [],
-              speeches: db.speeches || []
-            });
-            renderAll();
-          }
-          const summary = Object.entries(data.restored_counts || {}).map(([k, v]) => `${k}: ${v}`).join(' · ');
-          toast(`Recuperación selectiva completada (${summary}). Se creó backup preventivo.`, 'success');
-        } catch (err) {
-          toast(`Error al recuperar selectivamente: ${err.message || err}`, 'error');
-        }
       });
 
       // Relational Cross-Database Auto-Fill (Clientes <-> Consultas <-> Propiedades <-> Vendidos)

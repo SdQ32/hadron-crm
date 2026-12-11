@@ -1,5 +1,16 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.4a] — 2026-12-11 (Estable — Corrección de Compilación Rust CI y Auditoría Integral)
+
+### Correcciones
+- **Compilación Rust (`cargo check` / `cargo test`):**
+  - Escapados correctamente los literales de carácter `\n` en `build_post_text` (`src-tauri/src/parser_media.rs`).
+  - Completado el campo `agency_code_prefix` en la restauración combinada de `HadronConfig` (`src-tauri/src/backups.rs`).
+  - Eliminado import no utilizado `infer_contextual_property_type` en `src-tauri/src/parser_media.rs` (0 errores, 0 warnings).
+- **Auditoría Frontend y Estabilidad:**
+  - Corregida referencia nula residual a `#filterClientRating` al inicializar listeners en `hadron_core_app.js` (que podía interrumpir la inicialización de eventos).
+  - Eliminado bloque muerto en el modal de restauración selectiva y asegurada la recarga de `goals` y `speeches` tras restaurar módulos.
+
 ## [1.3.4] — 2026-12-11 (Estable — Scraper Inteligente, Georreferenciación SIG AR, Edición Masiva y Diccionario es_AR)
 
 ### Novedades y Mejoras
