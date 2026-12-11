@@ -6,6 +6,8 @@ on:
     paths:
       - "src-tauri/**"
       - "src-web/js/**"
+      - "src-web/index.html"
+      - "scripts/**"
   workflow_dispatch:
 
 permissions:
@@ -18,6 +20,9 @@ jobs:
     steps:
       - name: Checkout repositorio
         uses: actions/checkout@v6
+
+      - name: Auditoría estática de 5 anillos (HADRON)
+        run: python3 scripts/audit_hadron.py
 
       - name: Dependencias de sistema Tauri (Linux)
         run: |

@@ -579,8 +579,9 @@ fn build_post_text(prop: &Map<String, Value>) -> String {
         lines.extend(tech_lines);
     }
 
-    if !s("services").is_empty() {
-        let svcs: Vec<&str> = s("services")
+    let raw_svcs = s("services");
+    if !raw_svcs.is_empty() {
+        let svcs: Vec<&str> = raw_svcs
             .split(|c| c == '·' || c == '|' || c == '\n')
             .map(|x| x.trim().trim_start_matches('-').trim())
             .filter(|x| !x.is_empty())

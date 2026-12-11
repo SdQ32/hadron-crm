@@ -1,5 +1,11 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.4b] — 2026-12-11 (Estable — Fix Borrow E0716 + Auditoría Automática de 5 Anillos y AGENTS.md)
+
+### Correcciones y Prevención
+- **Compilación Rust (`cargo check`):** Corregido `error[E0716]` (temporary value dropped while borrowed) en `build_post_text` (`src-tauri/src/parser_media.rs`) mediante vinculación previa `let raw_svcs = s("services");`.
+- **Modelo de Prevención en Repositorio:** Agregados `AGENTS.md` (guía contextual e invariantes) y `scripts/audit_hadron.py` (auditor estático de 5 anillos concéntricos) integrado como compuerta automática en `.github/workflows/check-rust.yml`.
+
 ## [1.3.4a] — 2026-12-11 (Estable — Corrección de Compilación Rust CI y Auditoría Integral)
 
 ### Correcciones
