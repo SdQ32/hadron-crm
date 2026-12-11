@@ -437,6 +437,9 @@ pub fn restore_manual_backup_bytes(
             profile_configured: restored_cfg
                 .profile_configured
                 .or(current_cfg.profile_configured),
+            agency_code_prefix: restored_cfg
+                .agency_code_prefix
+                .or(current_cfg.agency_code_prefix),
         };
         if WorkspaceStorage::save_config(app_handle, &merged_cfg).is_ok() {
             config_restored = true;

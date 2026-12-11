@@ -1,19 +1,80 @@
 /**
  * src-web/js/hadron_linkify.js
- * HADRON v1.3.2 — Detección global de enlaces y apertura en el navegador predeterminado del sistema
- * Compatible con todas las plataformas (Windows, macOS, Linux y Android vía tauri-plugin-opener).
+ * HADRON v1.3.3 — Detección inteligente de enlaces, acortador sin tracking,
+ * soporte Obsidian [[URL|Nombre]] y apertura en navegador predeterminado del sistema.
  */
 (function () {
   'use strict';
 
-  const URL_RE = /\b((?:https?:\/\/|www\.)[^\s<>"'`)\]]+)/gi;
+  const WIKILINK_OR_URL_RE = /\[\[((?:https?:\/\/|www\.)[^\]|]+)\|([^\]]+)\]\]|\b((?:https?:\/\/|www\.)[^\s<>"'`)\]]+)|(?<![/@\w])((?:[a-z0-9-]+\.)+(?:com(?:\.ar)?|net|org|ar|io)\/[^\s<>"'`)\]]+)/gi;
   const CLEAN_TRAIL_RE = /[.,;:!?]+$/;
+  const TRACKING_PARAMS = [
+    'n_src', 'n_pg', 'n_pos', 'n_search_id', 'utm_source', 'utm_medium',
+    'utm_campaign', 'utm_term', 'utm_content', 'fbclid', 'gclid', 'mc_cid', 'mc_eid'
+  ];
 
   function normalizeUrl(raw) {
     let u = String(raw || '').trim().replace(CLEAN_TRAIL_RE, '');
     if (!u) return '';
-    if (/^www\./i.test(u)) u = 'https://' + u;
+    if (!/^https?:\/\//i.test(u) && !/^(mailto:|tel:)/i.test(u)) {
+      u = 'https://' + u;
+    }
     return u;
+  }
+
+  function cleanTrackingUrl(raw) {
+    const norm = normalizeUrl(raw);
+    if (!norm || /^(mailto:|tel:)/i.test(norm)) return norm;
+    try {
+      const u = new URL(norm);
+      TRACKING_PARAMS.forEach((p) => u.searchParams.delete(p));
+      let out = u.toString();
+      if (out.endsWith('?')) out = out.slice(0, -1);
+      return out;
+    } catch (_) {
+      return norm;
+    }
+  }
+
+  function shortenUrlLabel(raw) {
+    const clean = cleanTrackingUrl(raw);
+    if (!clean) return '';
+    try {
+      const u = new URL(clean);
+      const host = u.hostname.replace(/^www\./i, '');
+      const segments = u.pathname.split('/').filter(Boolean);
+      if (!segments.length) return host;
+      let last = decodeURIComponent(segments[segments.length - 1])
+        .replace(/\.(html?|php|aspx?)$/i, '')
+        .replace(/^veclcain-|^aviso-|^clasificado-/i, '')
+        .replace(/--?\d{5,}$/, '')
+        .replace(/[-_]+/g, ' ')
+        .trim();
+      if (last.length > 44) last = last.slice(0, 41).trim() + '…';
+      return last ? `${host} · ${last}` : `${host}/${segments[0]}`;
+    } catch (_) {
+      const stripped = clean.replace(/^https?:\/\/(?:www\.)?/i, '');
+      return stripped.length > 48 ? stripped.slice(0, 45) + '…' : stripped;
+    }
+  }
+
+  function suggestTitleFromUrl(raw) {
+    const clean = cleanTrackingUrl(raw);
+    try {
+      const u = new URL(clean);
+      const segments = u.pathname.split('/').filter(Boolean);
+      const slug = segments[segments.length - 1] || u.hostname.replace(/^www\./i, '');
+      const cleaned = decodeURIComponent(slug)
+        .replace(/\.(html?|php|aspx?)$/i, '')
+        .replace(/^(?:veclcain|veclphin|vecldein|aviso|clasificado)-/i, '')
+        .replace(/--?\d{5,}$/, '')
+        .replace(/[-_]+/g, ' ')
+        .trim();
+      if (!cleaned) return u.hostname.replace(/^www\./i, '');
+      return cleaned.replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 72);
+    } catch (_) {
+      return shortenUrlLabel(clean);
+    }
   }
 
   function isExternalHref(href) {
@@ -22,8 +83,14 @@
   }
 
   async function openExternal(rawUrl) {
-    const url = isExternalHref(rawUrl) ? (/^www\./i.test(rawUrl.trim()) ? 'https://' + rawUrl.trim() : rawUrl.trim()) : normalizeUrl(rawUrl);
+    const url = cleanTrackingUrl(rawUrl);
     if (!url || url === '#') return;
+    if (window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') {
+      try {
+        await window.__TAURI__.core.invoke('cmd_open_url', { url });
+        return;
+      } catch (_) {}
+    }
     try {
       const r = await fetch('/api/open-url', {
         method: 'POST',
@@ -47,32 +114,43 @@
 
   function linkifyTextNode(textNode) {
     const text = textNode.nodeValue;
-    if (!text || !/(?:https?:\/\/|www\.)/i.test(text)) return;
-    URL_RE.lastIndex = 0;
+    if (!text) return;
+    WIKILINK_OR_URL_RE.lastIndex = 0;
     let m;
     let lastIdx = 0;
     const frag = document.createDocumentFragment();
     let changed = false;
 
-    while ((m = URL_RE.exec(text)) !== null) {
-      const rawMatch = m[1];
-      const cleaned = rawMatch.replace(CLEAN_TRAIL_RE, '');
-      const trail = rawMatch.slice(cleaned.length);
-      const href = normalizeUrl(cleaned);
-      if (!href) continue;
+    while ((m = WIKILINK_OR_URL_RE.exec(text)) !== null) {
+      let href = '';
+      let display = '';
+      let trail = '';
 
+      if (m[1] && m[2]) {
+        // Obsidian style: [[URL|Nombre]]
+        href = cleanTrackingUrl(m[1]);
+        display = m[2].trim();
+      } else {
+        const rawMatch = m[3] || m[4] || '';
+        const cleaned = rawMatch.replace(CLEAN_TRAIL_RE, '');
+        trail = rawMatch.slice(cleaned.length);
+        href = cleanTrackingUrl(cleaned);
+        display = shortenUrlLabel(href);
+      }
+
+      if (!href) continue;
       if (m.index > lastIdx) {
         frag.appendChild(document.createTextNode(text.slice(lastIdx, m.index)));
       }
       const a = document.createElement('a');
       a.href = href;
-      a.textContent = cleaned;
+      a.textContent = `↗ ${display}`;
       a.dataset.extUrl = href;
-      a.className = 'hadron-ext-link text-[#64d2ff] underline decoration-[#64d2ff]/60 hover:text-white transition cursor-pointer break-all';
+      a.className = 'hadron-ext-link inline-flex items-center gap-0.5 text-[#64d2ff] underline decoration-[#64d2ff]/50 hover:text-white transition cursor-pointer';
       a.title = `Abrir en navegador: ${href}`;
       frag.appendChild(a);
       if (trail) frag.appendChild(document.createTextNode(trail));
-      lastIdx = m.index + rawMatch.length;
+      lastIdx = m.index + m[0].length;
       changed = true;
     }
 
@@ -85,18 +163,20 @@
     }
   }
 
-  const SKIP_TAGS = new Set(['A', 'SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION', 'CODE', 'PRE']);
+  const SKIP_TAGS = new Set(['A', 'SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION', 'CODE', 'PRE', 'BUTTON']);
 
   function linkifyContainer(root) {
     if (!root) return;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
-        if (!node.nodeValue || !/(?:https?:\/\/|www\.)/i.test(node.nodeValue)) {
+        if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
+        const v = node.nodeValue;
+        if (!/(?:https?:\/\/|www\.|\[\[|\.com|\.net|\.org)/i.test(v)) {
           return NodeFilter.FILTER_REJECT;
         }
         let p = node.parentNode;
         while (p && p !== root) {
-          if (SKIP_TAGS.has(p.nodeName) || (p.isContentEditable)) {
+          if (SKIP_TAGS.has(p.nodeName) || p.isContentEditable) {
             return NodeFilter.FILTER_REJECT;
           }
           p = p.parentNode;
@@ -110,21 +190,33 @@
     nodes.forEach(linkifyTextNode);
   }
 
-  function extractUrls(text) {
-    if (!text || !/(?:https?:\/\/|www\.)/i.test(text)) return [];
+  function extractLinks(text) {
+    if (!text) return [];
     const found = [];
     const seen = new Set();
-    URL_RE.lastIndex = 0;
+    WIKILINK_OR_URL_RE.lastIndex = 0;
     let m;
-    while ((m = URL_RE.exec(text)) !== null) {
-      const href = normalizeUrl(m[1]);
+    while ((m = WIKILINK_OR_URL_RE.exec(text)) !== null) {
+      let href = '';
+      let label = '';
+      if (m[1] && m[2]) {
+        href = cleanTrackingUrl(m[1]);
+        label = m[2].trim();
+      } else {
+        href = cleanTrackingUrl(m[3] || m[4] || '');
+        label = shortenUrlLabel(href);
+      }
       if (href && !seen.has(href)) {
         seen.add(href);
-        found.push(href);
+        found.push({ href, label });
         if (found.length >= 6) break;
       }
     }
     return found;
+  }
+
+  function extractUrls(text) {
+    return extractLinks(text).map((x) => x.href);
   }
 
   function bindTextareaLinkChips() {
@@ -137,17 +229,16 @@
       ta.insertAdjacentElement('afterend', bar);
 
       const refresh = () => {
-        const urls = extractUrls(ta.value);
-        if (!urls.length) {
+        const links = extractLinks(ta.value);
+        if (!links.length) {
           bar.classList.add('hidden');
           bar.innerHTML = '';
           return;
         }
         bar.classList.remove('hidden');
-        bar.innerHTML = `<span class="text-[10px] text-[#8e8e93]">Enlaces:</span>` + urls.map((u) => {
-          const shortLbl = u.replace(/^https?:\/\//i, '').slice(0, 42) + (u.length > 50 ? '…' : '');
-          return `<a href="${escAttr(u)}" data-ext-url="${escAttr(u)}" class="hadron-ext-link inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0a84ff]/15 border border-[#0a84ff]/35 text-[#64d2ff] hover:bg-[#0a84ff]/30 hover:text-white transition text-[10.5px] max-w-[260px] truncate" title="Abrir ${escAttr(u)} en el navegador">↗ ${escAttr(shortLbl)}</a>`;
-        }).join('');
+        bar.innerHTML = `<span class="text-[10px] text-[#8e8e93]">Enlaces:</span>` + links.map((it) =>
+          `<a href="${escAttr(it.href)}" data-ext-url="${escAttr(it.href)}" class="hadron-ext-link inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0a84ff]/15 border border-[#0a84ff]/35 text-[#64d2ff] hover:bg-[#0a84ff]/30 hover:text-white transition text-[10.5px] max-w-[280px] truncate" title="Abrir ${escAttr(it.href)} en el navegador">↗ ${escAttr(it.label)}</a>`
+        ).join('');
       };
 
       let t = null;
@@ -161,7 +252,8 @@
   const OBSERVED_IDS = [
     'calendarChronoList', 'inquiriesTableBody', 'clientsTableBody',
     'wkColContactacion', 'wkColSeguimientos', 'wkColComercializacion',
-    'edInqMatchesBox', 'railTasksList', 'noteLiveLines', 'notePreviewPane'
+    'edInqMatchesBox', 'railTasksList', 'noteLiveLines', 'notePreviewPane',
+    'inspDescription', 'inspFeatures', 'inspServices'
   ];
 
   function observeContainers() {
@@ -191,6 +283,7 @@
     document.addEventListener('click', (e) => {
       const target = e.target && e.target.closest ? e.target.closest('a[href], [data-ext-url]') : null;
       if (!target) return;
+      if (target.id === 'btnOpenWeb') return; // handled by hadron_api_bridge wireExternalWebLink
       const href = target.dataset.extUrl || target.getAttribute('href') || '';
       if (!isExternalHref(href)) return;
       e.preventDefault();
@@ -213,7 +306,11 @@
 
   window.HadronLinkify = {
     openExternal,
+    cleanTrackingUrl,
+    shortenUrlLabel,
+    suggestTitleFromUrl,
     linkifyContainer,
-    extractUrls
+    extractUrls,
+    extractLinks
   };
 })();

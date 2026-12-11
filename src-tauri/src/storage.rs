@@ -26,6 +26,8 @@ pub struct HadronConfig {
     pub broker_agency: Option<String>,
     pub broker_credential: Option<String>,
     pub profile_configured: Option<bool>,
+    #[serde(default)]
+    pub agency_code_prefix: Option<String>,
 }
 
 pub struct WorkspaceStorage {
@@ -136,7 +138,10 @@ impl WorkspaceStorage {
     }
 
     pub fn for_app(app: &tauri::AppHandle) -> Result<Self, String> {
-        let (root, _, _) = Self::resolve_workspace_for_app(app);
+        let (root, _, needs_setup) = Self::resolve_workspace_for_app(app);
+        if needs_setup {
+            return Err("Workspace pendiente de configuración inicial.".into());
+        }
         Self::new(root)
     }
 

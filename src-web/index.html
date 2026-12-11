@@ -580,10 +580,23 @@
             <button id="btnTableExportExcel" type="button" class="cu-btn-green px-3.5 py-1.5 text-xs font-semibold">Exportar Excel</button>
           </div>
         </div>
-        <div class="overflow-x-auto">
+                <div id="propBulkBar" class="hidden flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-[#0a84ff]/15 border border-[#0a84ff]/35 text-xs mb-2">
+          <span id="propBulkCount" class="font-semibold text-[#64d2ff]">0 seleccionadas</span>
+          <select id="propBulkField" class="cu-input px-2 py-1 text-xs">
+            <option value="marketStatus">Estado comercial</option>
+            <option value="operationType">Operación (Venta/Alquiler)</option>
+            <option value="propertyOrigin">Origen (Propia/Red/Directo)</option>
+            <option value="location">Localidad</option>
+          </select>
+          <input id="propBulkValue" type="text" placeholder="Nuevo valor (ej. Reservada, Venta, Rosario...)" class="cu-input px-2.5 py-1 text-xs min-w-[200px]" />
+          <button id="btnPropBulkApply" type="button" class="cu-btn-primary px-3 py-1 text-xs font-semibold">Aplicar a todas</button>
+          <button id="btnPropBulkDelete" type="button" class="cu-btn-danger px-3 py-1 text-xs font-semibold">Eliminar seleccionadas</button>
+          <button id="btnPropBulkClear" type="button" class="cu-btn-secondary px-2 py-1 text-xs">Limpiar</button>
+        </div>
+<div class="overflow-x-auto">
           <table class="w-full text-left border-collapse text-xs">
             <thead class="bg-[#1c1c1e] border-b border-white/10 text-[#98989d] font-semibold whitespace-nowrap">
-              <tr>
+              <tr><th class="py-2.5 px-2 w-8 text-center"><input id="chkSelectAllProps" type="checkbox" class="accent-[#0a84ff]" title="Seleccionar todas" /></th>
                 <th data-sort-col="code" class="py-2.5 px-2.5">Código<span class="sort-ind"> ▲</span></th>
                 <th data-sort-col="owner" class="py-2.5 px-2.5">Propietario<span class="sort-ind"></span></th>
                 <th data-sort-col="address" class="py-2.5 px-2.5">Dirección<span class="sort-ind"></span></th>
@@ -667,9 +680,6 @@
             </div>
           </div>
           <div class="flex items-center gap-2">
-            <select id="filterClientRating" class="cu-input px-2.5 py-1.5 text-xs">
-              <option value="ALL">Todas (A/B/C)</option><option value="A">Calificación A</option><option value="B">Calificación B</option><option value="C">Calificación C</option>
-            </select>
             <input id="searchClients" type="text" placeholder="Buscar cliente..." class="cu-input px-3 py-1.5 text-xs" />
           </div>
         </div>
@@ -699,7 +709,7 @@
         <div class="overflow-x-auto">
           <table class="w-full text-xs text-left border-collapse">
             <thead class="text-[#98989d] border-b border-white/10">
-              <tr><th class="py-2 px-2">Calif.</th><th class="py-2 px-2">Nombre</th><th class="py-2 px-2">Tipo</th><th class="py-2 px-2">Teléfono / Email</th><th class="py-2 px-2">Localidad / Profesión</th><th class="py-2 px-2">Propiedad / Notas</th><th class="py-2 px-2 w-10"></th></tr>
+              <tr><th data-cl-sort="rating" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Calif.<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="name" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Nombre<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="clientType" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Tipo<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="phone" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Teléfono / Email<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="location" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Localidad / Profesión<span class="cl-sort-ind ml-1"></span></th><th class="py-2 px-2">Propiedad / Notas</th><th class="py-2 px-2 w-16"></th></tr>
             </thead>
             <tbody id="clientsTableBody" class="divide-y divide-white/5"></tbody>
           </table>
@@ -714,14 +724,7 @@
             <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Registrá cada consulta o búsqueda (C = Comprador, BDD = Base de Datos, POT = Potencial), vinculala con clientes y cruzá automáticamente su presupuesto con tu cartera activa.">?</button>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <input id="searchInquiries" type="text" placeholder="Buscar consultas o seguimientos (contextual)..." class="cu-input px-2.5 py-1 text-xs min-w-[210px]" />
-            <label for="sortInquiriesSelect" class="text-[11px] text-[#98989d]">Ordenar por:</label>
-            <select id="sortInquiriesSelect" class="cu-input px-2.5 py-1 text-xs">
-              <option value="date_desc">Fecha (más recientes)</option>
-              <option value="date_asc">Fecha (más antiguas)</option>
-              <option value="name_asc">Lead (A → Z)</option>
-              <option value="name_desc">Lead (Z → A)</option>
-            </select>
+            <input id="searchInquiries" type="text" placeholder="Buscar consultas o seguimientos (contextual)..." class="cu-input px-2.5 py-1 text-xs min-w-[220px]" />
           </div>
         </div>
         <form id="formAddInquiry" class="cu-elevated p-4 grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
@@ -755,7 +758,7 @@
         <div class="overflow-x-auto">
           <table class="w-full text-xs text-left border-collapse">
             <thead class="text-[#98989d] border-b border-white/10">
-              <tr><th class="py-2 px-2">Fecha</th><th class="py-2 px-2">Lead</th><th class="py-2 px-2">Medio / Tag</th><th class="py-2 px-2">Propiedad / Búsqueda</th><th class="py-2 px-2 text-right">Presupuesto</th><th class="py-2 px-2">Matching Cartera</th><th class="py-2 px-2 w-10"></th></tr>
+              <tr><th data-inq-sort="date" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Fecha<span class="inq-sort-ind ml-1"></span></th><th data-inq-sort="name" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Lead<span class="inq-sort-ind ml-1"></span></th><th data-inq-sort="channel" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Medio / Tag<span class="inq-sort-ind ml-1"></span></th><th class="py-2 px-2">Propiedad / Búsqueda</th><th data-inq-sort="budget" class="py-2 px-2 text-right cursor-pointer hover:text-white select-none whitespace-nowrap">Presupuesto<span class="inq-sort-ind ml-1"></span></th><th data-inq-sort="matches" class="py-2 px-2 min-w-[148px] whitespace-nowrap cursor-pointer hover:text-white select-none">Matching Cartera<span class="inq-sort-ind ml-1"></span></th><th class="py-2 px-2 w-20"></th></tr>
             </thead>
             <tbody id="inquiriesTableBody" class="divide-y divide-white/5"></tbody>
           </table>
@@ -1089,6 +1092,13 @@
               <input id="notesSearchInput" type="search" placeholder="Buscar notas..." class="cu-input flex-1 min-w-0 px-2.5 py-1.5 text-xs" />
               <button id="btnNewNote" type="button" class="cu-btn-primary w-8 h-8 shrink-0 rounded-lg text-base font-bold flex items-center justify-center" title="Nueva nota">+</button>
             </div>
+            <div id="notesBulkBar" class="hidden flex flex-wrap items-center gap-1.5 px-2 py-1.5 mb-1.5 rounded-lg bg-[#0a84ff]/15 border border-[#0a84ff]/35 text-[11px]">
+              <span id="notesBulkCount" class="font-semibold text-[#64d2ff]">0 sel.</span>
+              <select id="notesBulkCatSelect" class="cu-input px-1.5 py-0.5 text-[10.5px] flex-1 min-w-[80px]"></select>
+              <button id="btnNotesBulkMove" type="button" class="px-1.5 py-0.5 rounded bg-[#0a84ff]/25 text-white hover:bg-[#0a84ff]/40 text-[10px]">Mover</button>
+              <button id="btnNotesBulkArchive" type="button" class="px-1.5 py-0.5 rounded bg-[#ff9f0a]/25 text-[#ff9f0a] hover:bg-[#ff9f0a]/40 text-[10px]">📦</button>
+              <button id="btnNotesBulkDelete" type="button" class="px-1.5 py-0.5 rounded bg-[#ff453a]/25 text-[#ff453a] hover:bg-[#ff453a]/40 text-[10px]">🗑️</button>
+            </div>
             <div id="notesListSidebar" class="flex-1 overflow-y-auto pr-0.5"></div>
           </div>
         </aside>
@@ -1158,7 +1168,8 @@
                     </div>
                     <div class="flex items-center gap-1.5 pt-1">
                       <button id="btnSaveNoteNow" type="button" class="cu-btn-primary flex-1 py-1.5 text-xs font-semibold">Guardar</button>
-                      <button id="btnDeleteNote" type="button" class="px-3 py-1.5 rounded-lg bg-[#ff453a]/15 hover:bg-[#ff453a]/30 text-[#ff453a] text-xs font-semibold transition">Eliminar</button>
+                      <button id="btnNoteArchive" type="button" class="px-2.5 py-1.5 rounded-lg bg-[#ff9f0a]/15 hover:bg-[#ff9f0a]/30 text-[#ff9f0a] text-xs font-semibold transition" title="Archivar o desarchivar esta nota">📦 Archivar</button>
+                      <button id="btnDeleteNote" type="button" class="px-2.5 py-1.5 rounded-lg bg-[#ff453a]/15 hover:bg-[#ff453a]/30 text-[#ff453a] text-xs font-semibold transition">Eliminar</button>
                     </div>
                     <button id="btnExportNotesFromTab" type="button" class="w-full py-1.5 px-2.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-[#64d2ff] text-[11px] font-semibold transition flex items-center justify-center gap-1.5" title="Exportar todas las notas agrupadas en carpetas por categoría">
                       <span>📦</span><span>Exportar Notas (.ZIP por categoría)</span>
@@ -1475,9 +1486,12 @@
   <!-- MODAL FLOTANTE: VER Y EDITAR CONSULTA -->
   <div id="inquiryDetailModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
     <form id="formEditInquiry" class="cu-card shadow-2xl max-w-4xl w-full p-6 space-y-4 my-auto">
-      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3 gap-2">
         <h3 class="text-sm font-semibold text-white">Detalle y Edición de Consulta</h3>
-        <button id="btnCloseInqModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+        <div class="flex items-center gap-2">
+          <button id="btnInqOpenNote" type="button" class="px-2.5 py-1 rounded-lg bg-[#bf5af2]/20 border border-[#bf5af2]/40 text-[#d8b4fe] hover:bg-[#bf5af2]/35 text-[11px] font-semibold transition" title="Abrir o crear nota vinculada a esta consulta">📝 Nota</button>
+          <button id="btnCloseInqModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+        </div>
       </div>
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-3 content-start">
@@ -1512,9 +1526,12 @@
   <!-- MODAL FLOTANTE: EDITAR CLIENTE -->
   <div id="clientEditModal" class="fixed inset-0 bg-black/75 backdrop-blur-md z-50 hidden items-center justify-center p-4 overflow-y-auto">
     <form id="formEditClient" class="cu-card shadow-2xl max-w-xl w-full p-6 space-y-4 my-auto">
-      <div class="flex items-center justify-between border-b border-white/10 pb-3">
+      <div class="flex items-center justify-between border-b border-white/10 pb-3 gap-2">
         <h3 class="text-sm font-semibold text-white">Ficha y Edición de Cliente</h3>
-        <button id="btnCloseClientModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+        <div class="flex items-center gap-2">
+          <button id="btnClientOpenNote" type="button" class="px-2.5 py-1 rounded-lg bg-[#bf5af2]/20 border border-[#bf5af2]/40 text-[#d8b4fe] hover:bg-[#bf5af2]/35 text-[11px] font-semibold transition" title="Abrir o crear nota vinculada a este cliente">📝 Nota</button>
+          <button id="btnCloseClientModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
+        </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div class="sm:col-span-2"><label class="block text-[11px] text-[#98989d] mb-1">Nombre y Apellido *</label><input id="edClName" type="text" required class="cu-input w-full px-3 py-1.5 text-xs" /></div>
@@ -1618,16 +1635,15 @@
         <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="weekly_activity" checked /><span><strong>Agenda Semanal</strong> (actividades registradas)</span></label>
         <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="notes" checked /><span><strong>Notas (.md)</strong> (notas Markdown y categorías)</span></label>
       </div>
-      <div class="space-y-1.5">
-        <label for="selRestoreMode" class="block text-[11px] text-[#98989d]">Modo de recuperación</label>
-        <select id="selRestoreMode" class="cu-input w-full px-3 py-1.5 text-xs">
-          <option value="merge">Sumar y actualizar (agrega datos del backup y actualiza los ya existentes sin borrar lo actual)</option>
-          <option value="replace">Reemplazar completamente solo los módulos marcados</option>
-        </select>
-      </div>
-      <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
-        <button id="btnCancelSelRestoreModal" type="button" class="cu-btn-secondary px-4 py-1.5 text-xs">Cancelar</button>
-        <button id="btnRunSelectiveRestore" type="button" class="cu-btn-primary px-5 py-1.5 text-xs font-semibold">Elegir .ZIP y Recuperar</button>
+      <div class="flex flex-col gap-2 pt-2 border-t border-white/10">
+        <button id="btnRunSelectiveRestore" type="button" class="cu-btn-primary w-full py-2 text-xs font-semibold">Sumar y actualizar módulos marcados (.ZIP)</button>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button id="btnRunSelectiveReplace" type="button" class="cu-btn-secondary py-1.5 text-xs font-semibold text-[#ff9f0a]">Reemplazar módulos marcados</button>
+          <button id="btnRunFullWipeRestore" type="button" class="cu-btn-danger py-1.5 text-xs font-semibold">Eliminar todo y usar solo el backup</button>
+        </div>
+        <div class="flex justify-end">
+          <button id="btnCancelSelRestoreModal" type="button" class="cu-btn-secondary px-4 py-1 text-xs">Cancelar</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1732,6 +1748,10 @@
             <label class="block text-[10px] text-[#98989d] mb-1">Corredor y Matrícula</label>
             <input id="cfgBrokerCredential" type="text" value="" placeholder="Ej.: Corredor Inmobiliario Mat. N° XXXX" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
           </div>
+          <div class="sm:col-span-2">
+            <label class="block text-[10px] text-[#98989d] mb-1">Prefijo de códigos propios de tu inmobiliaria (para separar cartera propia vs. red de corredores)</label>
+            <input id="cfgAgencyPrefix" type="text" value="" placeholder="Ej.: INMO- (separa códigos que inicien con este prefijo como Inmobiliaria propia)" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code uppercase" />
+          </div>
         </div>
       </div>
 
@@ -1777,9 +1797,6 @@
             <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i><span>Restaurar Backup (.ZIP)</span>
           </button>
         </div>
-        <button id="btnOptBackupSelective" type="button" class="cu-btn-secondary w-full py-2 text-xs font-semibold text-[#ff9f0a] inline-flex items-center justify-center gap-1.5">
-          <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i><span>Recuperación de Backup selectivo (.ZIP)</span>
-        </button>
       </div>
 
       <div data-opt-group="respaldos" class="cu-elevated p-4 space-y-2.5">
@@ -1792,9 +1809,6 @@
         </button>
         <button id="btnRevertOptimization" type="button" class="cu-btn-secondary w-full py-2 text-xs font-semibold text-[#64d2ff] inline-flex items-center justify-center gap-1.5">
           <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i><span>Revertir optimización (recuperar fotos en frío)</span>
-        </button>
-        <button id="btnCleanupTexts" type="button" class="cu-btn-secondary w-full py-2 text-xs font-semibold text-[#ffd60a] inline-flex items-center justify-center gap-1.5">
-          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span>Limpiar descripciones y servicios duplicados</span>
         </button>
         <div id="optimizeResultBox" class="hidden text-[11px] font-mono-code text-[#64d2ff] bg-black/40 border border-white/10 rounded-lg p-2"></div>
       </div>
@@ -2119,7 +2133,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.2</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.4c</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>

@@ -1,6 +1,6 @@
 /**
  * src-web/js/hadron_spellcheck.js
- * HADRON v1.3.0-nightly.13 — Corrector Ortográfico Offline (Español + Inglés)
+ * HADRON v1.3.4 — Corrector Ortográfico Offline (es_AR Masivo + Inglés)
  * Actúa en Notas y campos de texto largo (descripciones, observaciones, speech).
  * Incluye subrayado rojo ondulado, popover al pasar el mouse con sugerencias
  * (Damerau-Levenshtein) y diccionario personal reiniciable desde Opciones → General.
@@ -300,6 +300,10 @@
     abl cloacas asfalto pavimento solarium pergola loft penthouse chalet cabana chacra consultorio
     cruzada cruzado integrado integrada equipado equipada amoblado amoblada cubierto cubierta semicubierto semicubierta descubierto descubierta
  balcones terrazas patios jardines cocheras bauleras vestidores placares lavaderos quinchos parrilleros
+    baldio baldios ferreas ferreo cercar cercado electrica electrico factibilidad esenciales esencial
+    expansion emplaza emplazado emplazamiento consolidada consolidado proyeccion urbanistica urbanistico entorno
+    catastral catastro mensura subdivision loteo parcelario escrituracion fideicomiso medianera contrafrente
+    cloacal pavimentado vereda consorcio copropiedad honorarios matricula locacion garante preventa
   `;
 
   // Tabla de correcciones frecuentes (solo errores reales de tipeo en ES/EN)
@@ -325,16 +329,44 @@
 
   const BASE_SET = new Set();
   const BASE_LIST = [];
-  BASE_WORDS_RAW.split(/\s+/).forEach(w => {
-    const clean = w.trim().toLowerCase();
-    if (!clean) return;
+  const SUGGEST_BUCKETS = new Map(); // key: `${firstChar}_${len}` -> string[]
+  let _extLexiconLoaded = false;
+
+  function addWordToLexicon(rawWord, addToCoreList) {
+    const clean = rawWord.trim().toLowerCase();
+    if (!clean || clean.length < 3) return;
+    const noAcc = stripAccents(clean);
     if (!BASE_SET.has(clean)) {
       BASE_SET.add(clean);
-      BASE_LIST.push(clean);
+      if (addToCoreList) BASE_LIST.push(clean);
+      const bKey = `${noAcc[0]}_${noAcc.length}`;
+      let arr = SUGGEST_BUCKETS.get(bKey);
+      if (!arr) { arr = []; SUGGEST_BUCKETS.set(bKey, arr); }
+      if (arr.length < 600) arr.push(clean);
     }
-    const noAcc = stripAccents(clean);
     if (!BASE_SET.has(noAcc)) BASE_SET.add(noAcc);
-  });
+  }
+
+  BASE_WORDS_RAW.split(/\s+/).forEach(w => addWordToLexicon(w, true));
+
+  async function loadExtendedLexicon() {
+    if (_extLexiconLoaded) return;
+    _extLexiconLoaded = true;
+    try {
+      const resp = await fetch('data/es_ar_dict.txt', { cache: 'force-cache' });
+      if (!resp.ok) return;
+      const text = await resp.text();
+      if (!text) return;
+      const lines = text.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const w = lines[i];
+        if (w && w.length >= 3) addWordToLexicon(w, false);
+      }
+      document.dispatchEvent(new CustomEvent('hadron:spellcheck-updated'));
+    } catch (_) {
+      // Fallback silencioso a BASE_WORDS_RAW + reglas morfológicas
+    }
+  }
 
   function isEnabled() {
     try {
@@ -474,10 +506,14 @@
     // Reglas morfológicas nominales, adjetivales y adverbiales ES/EN
     const nounAdjSuffixes = [
       'amientos', 'imientos', 'amiento', 'imiento', 'aciones', 'iciones', 'acion', 'icion',
-      'mente', 'idades', 'idad', 'dades', 'dad', 'ismos', 'ismo', 'istas', 'ista',
+      'bilidades', 'bilidad', 'idades', 'idad', 'dades', 'dad', 'tades', 'tad',
+      'mente', 'ismos', 'ismo', 'istas', 'ista',
       'isimos', 'isimas', 'isimo', 'isima', 'adores', 'adoras', 'ador', 'adora',
       'itos', 'itas', 'ito', 'ita', 'ciones', 'siones', 'cion', 'sion',
-      'es', 's', 'os', 'as', 'a', 'o', 'e',
+      'ables', 'ibles', 'able', 'ible', 'bles', 'ble',
+      'icos', 'icas', 'ico', 'ica', 'osos', 'osas', 'oso', 'osa',
+      'ivos', 'ivas', 'ivo', 'iva', 'arios', 'arias', 'ario', 'aria',
+      'ales', 'al', 'es', 's', 'os', 'as', 'a', 'o', 'e',
       'ing', 'ed', 'er', 'ly'
     ];
     for (const suf of nounAdjSuffixes) {
@@ -542,7 +578,15 @@
 
     const q = stripAccents(low);
     const candidates = [];
-    const pool = [...BASE_LIST, ...getCustomDict()];
+    const bucketPool = [];
+    if (q.length >= 2) {
+      const ch = q[0];
+      for (let dl = -1; dl <= 1; dl++) {
+        const b = SUGGEST_BUCKETS.get(`${ch}_${q.length + dl}`);
+        if (b) bucketPool.push(...b);
+      }
+    }
+    const pool = [...getCustomDict(), ...BASE_LIST, ...bucketPool];
     for (const cand of pool) {
       if (cand === low || out.includes(cand)) continue;
       if (Math.abs(cand.length - q.length) > 2) continue;
@@ -760,6 +804,7 @@
   }
 
   function init() {
+    loadExtendedLexicon();
     bindLongTextareas();
     bindGlobalNoteHover();
     bindOptionsControls();

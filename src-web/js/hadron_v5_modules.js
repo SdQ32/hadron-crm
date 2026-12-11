@@ -602,6 +602,13 @@
     bindInquiryModal() {
       const close = () => { const m = document.getElementById('inquiryDetailModal'); m.classList.add('hidden'); m.classList.remove('flex'); this.editingInquiryId = null; };
       document.getElementById('btnCloseInqModal')?.addEventListener('click', close);
+      document.getElementById('btnInqOpenNote')?.addEventListener('click', () => {
+        const id = this.editingInquiryId;
+        close();
+        if (id && window.HadronNotes && window.HadronNotes.openOrCreateEntityNote) {
+          window.HadronNotes.openOrCreateEntityNote('inquiry', id);
+        }
+      });
       document.getElementById('btnCancelInqModal')?.addEventListener('click', close);
       window.bindSafeBackdropClose?.(document.getElementById('inquiryDetailModal'), close);
       document.getElementById('formEditInquiry')?.addEventListener('submit', e => {

@@ -55,7 +55,15 @@
       }
       let kind = 'note';
       let id = target;
-      if (target.includes(':')) {
+      if (/^(https?:\/\/|www\.)/i.test(target)) {
+        kind = 'url';
+        id = (window.HadronLinkify && window.HadronLinkify.cleanTrackingUrl)
+          ? window.HadronLinkify.cleanTrackingUrl(target)
+          : (/^www\./i.test(target) ? 'https://' + target : target);
+        if (label === target && window.HadronLinkify && window.HadronLinkify.shortenUrlLabel) {
+          label = window.HadronLinkify.shortenUrlLabel(id);
+        }
+      } else if (target.includes(':')) {
         const idx = target.indexOf(':');
         const prefix = target.slice(0, idx).trim().toLowerCase();
         if (['prop', 'client', 'inquiry', 'task', 'activity', 'note'].includes(prefix)) {
@@ -75,6 +83,7 @@
       case 'inquiry': return { icon: '💬', cls: 'bg-[#30d158]/20 text-[#30d158] border-[#30d158]/40', name: 'Búsqueda' };
       case 'task': return { icon: '✅', cls: 'bg-[#ff9f0a]/20 text-[#ff9f0a] border-[#ff9f0a]/40', name: 'Tarea/Evento' };
       case 'activity': return { icon: '🗓️', cls: 'bg-[#5e5ce6]/20 text-[#a5a4ff] border-[#5e5ce6]/40', name: 'Actividad' };
+      case 'url': return { icon: '↗', cls: 'bg-[#0a84ff]/20 text-[#64d2ff] border-[#0a84ff]/40', name: 'Enlace web' };
       default: return { icon: '📝', cls: 'bg-white/10 text-[#f2f2f7] border-white/20', name: 'Nota' };
     }
   }
@@ -85,6 +94,9 @@
       const parsed = extractWikilinks(`[[${inner}]]`)[0];
       if (!parsed) return `[[${inner}]]`;
       const meta = kindBadgeMeta(parsed.kind);
+      if (parsed.kind === 'url') {
+        return `<a href="${esc(parsed.id)}" data-ext-url="${esc(parsed.id)}" class="hadron-ext-link inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md border text-[11px] font-medium align-baseline hover:brightness-125 transition cursor-pointer ${meta.cls}" title="Abrir en navegador: ${esc(parsed.id)}">${meta.icon} ${esc(parsed.label)}</a>`;
+      }
       return `<button type="button" data-md-link-kind="${esc(parsed.kind)}" data-md-link-id="${esc(parsed.id)}" data-md-link-label="${esc(parsed.label)}" class="inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-md border text-[11px] font-medium align-baseline hover:brightness-125 transition ${meta.cls}">${meta.icon} ${esc(parsed.label)}</button>`;
     });
     s = s.replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-black/50 text-[#64d2ff] font-mono-code text-[11px]">$1</code>');
@@ -408,6 +420,61 @@
         menuPop?.classList.add('hidden');
         this.saveActiveNote(true);
       });
+      document.getElementById('btnNoteArchive')?.addEventListener('click', async () => {
+        const note = this.getActiveNote();
+        if (!note) return;
+        const isArch = String(note.category || '').toLowerCase() === 'archivadas';
+        note.category = isArch ? 'General' : 'Archivadas';
+        document.getElementById('noteContextMenu')?.classList.add('hidden');
+        await this.saveActiveNote(true);
+        this.renderCategoriesSidebar();
+        this.renderNotesList();
+      });
+      document.getElementById('btnNotesBulkMove')?.addEventListener('click', async () => {
+        const ids = Array.from(this.selectedNoteIds || []);
+        const targetCat = document.getElementById('notesBulkCatSelect')?.value || 'General';
+        if (!ids.length) return;
+        for (const id of ids) {
+          const n = this.notes.find(x => x.id === id);
+          if (!n) continue;
+          n.category = targetCat;
+          await fetch('/api/notes/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(n) }).catch(() => {});
+        }
+        this.selectedNoteIds.clear();
+        this.renderCategoriesSidebar();
+        this.renderNotesList();
+      });
+      document.getElementById('btnNotesBulkArchive')?.addEventListener('click', async () => {
+        const ids = Array.from(this.selectedNoteIds || []);
+        if (!ids.length) return;
+        for (const id of ids) {
+          const n = this.notes.find(x => x.id === id);
+          if (!n) continue;
+          n.category = String(n.category || '').toLowerCase() === 'archivadas' ? 'General' : 'Archivadas';
+          await fetch('/api/notes/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(n) }).catch(() => {});
+        }
+        this.selectedNoteIds.clear();
+        this.renderCategoriesSidebar();
+        this.renderNotesList();
+      });
+      document.getElementById('btnNotesBulkDelete')?.addEventListener('click', async () => {
+        const ids = Array.from(this.selectedNoteIds || []);
+        if (!ids.length) return;
+        if (!window.confirm(`¿Eliminar ${ids.length} notas seleccionadas?`)) return;
+        for (const id of ids) {
+          const n = this.notes.find(x => x.id === id);
+          if (!n) continue;
+          await fetch('/api/notes/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: n.filename }) }).catch(() => {});
+        }
+        this.notes = this.notes.filter(n => !this.selectedNoteIds.has(n.id));
+        this.selectedNoteIds.clear();
+        if (!this.notes.some(n => n.id === this.activeNoteId)) {
+          this.activeNoteId = this.notes[0] ? this.notes[0].id : null;
+        }
+        this.renderCategoriesSidebar();
+        this.renderNotesList();
+        this.renderEditor();
+      });
       document.getElementById('btnDeleteNote')?.addEventListener('click', () => {
         menuPop?.classList.add('hidden');
         this.deleteActiveNote();
@@ -484,6 +551,35 @@
         const pos = cursorPos !== null ? Math.max(0, Math.min(cursorPos, activeTa.value.length)) : activeTa.value.length;
         activeTa.focus();
         activeTa.setSelectionRange(pos, pos);
+
+        activeTa.addEventListener('paste', (e) => {
+          const pasted = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+          const trimmed = pasted.trim();
+          if (/^(?:https?:\/\/|www\.)\S+$/i.test(trimmed) && !trimmed.includes('[[')) {
+            e.preventDefault();
+            const cleanUrl = (window.HadronLinkify && window.HadronLinkify.cleanTrackingUrl)
+              ? window.HadronLinkify.cleanTrackingUrl(trimmed)
+              : trimmed;
+            const title = (window.HadronLinkify && window.HadronLinkify.suggestTitleFromUrl)
+              ? window.HadronLinkify.suggestTitleFromUrl(cleanUrl)
+              : cleanUrl;
+            const token = `[[${cleanUrl}|${title}]]`;
+            const s0 = activeTa.selectionStart ?? activeTa.value.length;
+            const s1 = activeTa.selectionEnd ?? activeTa.value.length;
+            const nextVal = activeTa.value.slice(0, s0) + token + activeTa.value.slice(s1);
+            activeTa.value = nextVal;
+            const newPos = s0 + token.length;
+            activeTa.setSelectionRange(newPos, newPos);
+            const idx = Number(activeTa.dataset.liveInput);
+            const curLines = String(note.body || '').replace(/\r\n/g, '\n').split('\n');
+            curLines[idx] = nextVal;
+            note.body = curLines.join('\n');
+            this.updateWordCount(note);
+            this.renderLinks(note);
+            this.scheduleSave();
+            resizeOne();
+          }
+        });
 
         activeTa.addEventListener('input', () => {
           resizeOne();
@@ -784,16 +880,20 @@
         : 'text-[#d1d1d6] hover:bg-white/5';
 
       box.innerHTML = `
-        <button type="button" data-cat-filter="ALL" class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs transition mb-1 border-b border-white/10 ${itemCls(this.activeCategory === 'ALL')}">
+        <button type="button" data-cat-filter="ALL" class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs transition mb-0.5 ${itemCls(this.activeCategory === 'ALL')}">
           <span class="truncate">📚 Todas las notas</span>
-          <span class="text-[10px] font-mono-code text-[#8e8e93]">${total}</span>
+          <span class="text-[10px] font-mono-code text-[#8e8e93]">${this.notes.filter(n => String(n.category || '').toLowerCase() !== 'archivadas').length}</span>
+        </button>
+        <button type="button" data-cat-filter="Archivadas" class="w-full flex items-center justify-between px-2 py-1 rounded-lg text-[11px] transition mb-1 border-b border-white/10 ${itemCls(this.activeCategory === 'Archivadas')}">
+          <span class="truncate">📦 Archivadas</span>
+          <span class="text-[10px] font-mono-code text-[#8e8e93]">${countFor('Archivadas')}</span>
         </button>
         <div id="notesDraggableCats" class="space-y-0.5">
         ${this.categories.map((c, idx) => {
           const canDelete = String(c.name || '').toLowerCase() !== 'general';
           return `
-            <div draggable="true" data-cat-drag-idx="${idx}" class="group flex items-center gap-0.5 rounded-lg border border-transparent transition cursor-grab active:cursor-grabbing ${itemCls(this.activeCategory === c.name)}">
-              <span class="pl-1.5 text-[10px] text-[#636366] group-hover:text-[#aeaeb2] select-none shrink-0" title="Arrastrá para reordenar">⋮⋮</span>
+            <div data-cat-drag-idx="${idx}" class="group flex items-center gap-0.5 rounded-lg border-2 border-transparent transition select-none cursor-grab active:cursor-grabbing ${itemCls(this.activeCategory === c.name)}">
+              <span class="pl-1.5 text-[10px] text-[#636366] group-hover:text-[#aeaeb2] select-none shrink-0" title="Arrastrá hacia arriba o abajo para reordenar">⋮⋮</span>
               <button type="button" data-cat-filter="${esc(c.name)}" class="flex-1 min-w-0 flex items-center justify-between px-1.5 py-1.5 text-xs text-left">
                 <span class="truncate">${esc(c.icon || '📁')} ${esc(c.name)}</span>
                 <span class="text-[10px] font-mono-code text-[#8e8e93] ml-1">${countFor(c.name)}</span>
@@ -803,7 +903,13 @@
         }).join('')}
         </div>`;
 
-      box.querySelectorAll('[data-cat-filter]').forEach(b => b.addEventListener('click', () => {
+      let suppressCatClick = false;
+      box.querySelectorAll('[data-cat-filter]').forEach(b => b.addEventListener('click', (e) => {
+        if (suppressCatClick) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         this.activeCategory = b.dataset.catFilter;
         this.renderCategoriesSidebar();
         this.renderNotesList();
@@ -814,48 +920,94 @@
         this.openDeleteCategoryModal(b.dataset.delCat);
       }));
 
-      // Drag-and-drop para reordenar categorías (manteniendo "Todas las notas" fija arriba)
-      let dragFromIdx = null;
-      const dragRows = box.querySelectorAll('[data-cat-drag-idx]');
+      // Reordenamiento vertical fluido basado en Pointer Events (inmune a WebView2 dragDropEnabled)
+      const dragRows = Array.from(box.querySelectorAll('[data-cat-drag-idx]'));
       dragRows.forEach((row) => {
-        row.addEventListener('dragstart', (e) => {
-          dragFromIdx = Number(row.dataset.catDragIdx);
-          row.classList.add('opacity-50');
-          if (e.dataTransfer) {
-            e.dataTransfer.effectAllowed = 'move';
-            e.dataTransfer.setData('text/plain', String(dragFromIdx));
-          }
-        });
-        row.addEventListener('dragover', (e) => {
-          if (dragFromIdx === null) return;
-          e.preventDefault();
-          if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-          row.classList.add('border-t-[#0a84ff]', 'bg-[#0a84ff]/15');
-        });
-        row.addEventListener('dragleave', () => {
-          row.classList.remove('border-t-[#0a84ff]', 'bg-[#0a84ff]/15');
-        });
-        row.addEventListener('drop', async (e) => {
-          e.preventDefault();
-          row.classList.remove('border-t-[#0a84ff]', 'bg-[#0a84ff]/15');
-          const toIdx = Number(row.dataset.catDragIdx);
-          if (dragFromIdx === null || Number.isNaN(toIdx) || dragFromIdx === toIdx) return;
-          const [moved] = this.categories.splice(dragFromIdx, 1);
-          if (!moved) return;
-          this.categories.splice(toIdx, 0, moved);
-          dragFromIdx = null;
-          this.renderCategoriesSidebar();
-          try {
-            await fetch('/api/notes/categories', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ categories: this.categories })
+        row.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0) return;
+          if (e.target && e.target.closest && e.target.closest('[data-del-cat]')) return;
+          const fromIdx = Number(row.dataset.catDragIdx);
+          if (Number.isNaN(fromIdx)) return;
+          const startY = e.clientY;
+          let activeDrag = false;
+          let targetIdx = fromIdx;
+          let placeAfter = false;
+
+          const clearIndicators = () => {
+            dragRows.forEach((r) => {
+              r.classList.remove('opacity-50', 'border-t-[#0a84ff]', 'border-b-[#0a84ff]', 'bg-[#0a84ff]/15');
             });
-          } catch (_) {}
-        });
-        row.addEventListener('dragend', () => {
-          dragFromIdx = null;
-          dragRows.forEach((r) => r.classList.remove('opacity-50', 'border-t-[#0a84ff]', 'bg-[#0a84ff]/15'));
+          };
+
+          const onMove = (ev) => {
+            if (!activeDrag && Math.abs(ev.clientY - startY) < 6) return;
+            if (!activeDrag) {
+              activeDrag = true;
+              row.classList.add('opacity-50');
+            }
+            ev.preventDefault();
+            clearIndicators();
+            row.classList.add('opacity-50');
+
+            // Determinar sobre qué fila está el puntero verticalmente
+            for (let i = 0; i < dragRows.length; i++) {
+              const r = dragRows[i];
+              const rect = r.getBoundingClientRect();
+              if (ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
+                targetIdx = i;
+                placeAfter = ev.clientY > (rect.top + rect.height / 2);
+                if (i !== fromIdx) {
+                  r.classList.add(placeAfter ? 'border-b-[#0a84ff]' : 'border-t-[#0a84ff]', 'bg-[#0a84ff]/15');
+                }
+                return;
+              }
+            }
+            if (dragRows.length) {
+              const firstRect = dragRows[0].getBoundingClientRect();
+              const lastRect = dragRows[dragRows.length - 1].getBoundingClientRect();
+              if (ev.clientY < firstRect.top) {
+                targetIdx = 0;
+                placeAfter = false;
+                dragRows[0].classList.add('border-t-[#0a84ff]', 'bg-[#0a84ff]/15');
+              } else if (ev.clientY > lastRect.bottom) {
+                targetIdx = dragRows.length - 1;
+                placeAfter = true;
+                dragRows[dragRows.length - 1].classList.add('border-b-[#0a84ff]', 'bg-[#0a84ff]/15');
+              }
+            }
+          };
+
+          const onUp = async () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onUp);
+            clearIndicators();
+            if (!activeDrag) return;
+            suppressCatClick = true;
+            setTimeout(() => { suppressCatClick = false; }, 100);
+
+            let insertIdx = placeAfter ? targetIdx + 1 : targetIdx;
+            if (insertIdx > fromIdx) insertIdx -= 1;
+            if (insertIdx < 0) insertIdx = 0;
+            if (insertIdx >= this.categories.length) insertIdx = this.categories.length - 1;
+            if (insertIdx === fromIdx) return;
+
+            const [moved] = this.categories.splice(fromIdx, 1);
+            if (!moved) return;
+            this.categories.splice(insertIdx, 0, moved);
+            this.renderCategoriesSidebar();
+            try {
+              await fetch('/api/notes/categories', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ categories: this.categories })
+              });
+            } catch (_) {}
+          };
+
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onUp);
         });
       });
 
@@ -867,12 +1019,36 @@
       }
     },
 
+    findNoteSearchMatch(note, query) {
+      if (!query) return null;
+      const tokens = query.toLowerCase().split(/\s+/).filter(t => t.length >= 2);
+      if (!tokens.length) return null;
+      const lines = String(note.body || '').replace(/\r\n/g, '\n').split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        const low = lines[i].toLowerCase();
+        const hitTok = tokens.find(t => low.includes(t));
+        if (hitTok) {
+          const pos = low.indexOf(hitTok);
+          const start = Math.max(0, pos - 28);
+          const end = Math.min(lines[i].length, pos + hitTok.length + 36);
+          const prefix = start > 0 ? '…' : '';
+          const suffix = end < lines[i].length ? '…' : '';
+          const rawFrag = lines[i].slice(start, end);
+          const re = new RegExp(`(${hitTok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'ig');
+          const htmlFrag = prefix + esc(rawFrag).replace(re, '<mark class="bg-[#ffd60a]/30 text-[#ffd60a] rounded px-0.5">$1</mark>') + suffix;
+          return { lineIdx: i, snippetHtml: htmlFrag };
+        }
+      }
+      return null;
+    },
+
     renderNotesList() {
       const box = document.getElementById('notesListSidebar');
       if (!box) return;
+      this.selectedNoteIds = this.selectedNoteIds || new Set();
       const q = (document.getElementById('notesSearchInput')?.value || '').trim();
       let filtered = this.activeCategory === 'ALL'
-        ? [...this.notes]
+        ? this.notes.filter(n => String(n.category || '').toLowerCase() !== 'archivadas')
         : this.notes.filter(n => (n.category || 'General') === this.activeCategory);
 
       if (q && window.HadronContextSearch) {
@@ -886,6 +1062,15 @@
         filtered = filtered.filter(n => `${n.title} ${n.category} ${n.body}`.toLowerCase().includes(ql));
       }
 
+      const bulkBar = document.getElementById('notesBulkBar');
+      const bulkCnt = document.getElementById('notesBulkCount');
+      const bulkCatSel = document.getElementById('notesBulkCatSelect');
+      if (bulkCatSel) {
+        bulkCatSel.innerHTML = (this.categories || []).map(c => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join('');
+      }
+      if (bulkBar) bulkBar.classList.toggle('hidden', this.selectedNoteIds.size === 0);
+      if (bulkCnt) bulkCnt.textContent = `${this.selectedNoteIds.size} sel.`;
+
       if (!filtered.length) {
         box.innerHTML = `<div class="text-[11px] text-[#8e8e93] text-center py-6 px-2">${q ? 'Sin notas coincidentes.' : 'Sin notas aquí. Creá una con +.'}</div>`;
         return;
@@ -893,21 +1078,44 @@
 
       box.innerHTML = filtered.map(n => {
         const active = n.id === this.activeNoteId;
+        const checked = this.selectedNoteIds.has(n.id);
+        const matchInfo = q ? this.findNoteSearchMatch(n, q) : null;
         return `
-          <div data-open-note="${esc(n.id)}" class="group flex items-center gap-2 px-2.5 py-2 cursor-pointer select-none border-b border-transparent hover:border-white/15 transition ${active ? 'bg-[#0a84ff]/15 text-white font-semibold' : 'text-[#d1d1d6] hover:bg-white/5'}">
-            <span class="text-xs shrink-0">${esc(n.categoryIcon || '📝')}</span>
-            <span data-note-title-span="${esc(n.id)}" class="text-xs truncate flex-1" title="Doble clic para renombrar">${esc(n.title)}</span>
+          <div data-open-note="${esc(n.id)}" data-match-line="${matchInfo ? matchInfo.lineIdx : -1}" class="group px-2 py-2 cursor-pointer select-none border-b border-transparent hover:border-white/15 transition ${active ? 'bg-[#0a84ff]/15 text-white font-semibold' : 'text-[#d1d1d6] hover:bg-white/5'}">
+            <div class="flex items-center gap-1.5">
+              <input type="checkbox" data-note-sel="${esc(n.id)}" class="accent-[#0a84ff] shrink-0" ${checked ? 'checked' : ''} />
+              <span class="text-xs shrink-0">${esc(n.categoryIcon || '📝')}</span>
+              <span data-note-title-span="${esc(n.id)}" class="text-xs truncate flex-1" title="Doble clic para renombrar">${esc(n.title)}</span>
+            </div>
+            ${matchInfo ? `<div class="mt-1 pl-5 text-[10.5px] text-[#aeaeb2] leading-snug line-clamp-2 font-normal">${matchInfo.snippetHtml}</div>` : ''}
           </div>`;
       }).join('');
+
+      box.querySelectorAll('[data-note-sel]').forEach(cb => {
+        cb.addEventListener('click', (e) => e.stopPropagation());
+        cb.addEventListener('change', () => {
+          if (cb.checked) this.selectedNoteIds.add(cb.dataset.noteSel);
+          else this.selectedNoteIds.delete(cb.dataset.noteSel);
+          if (bulkBar) bulkBar.classList.toggle('hidden', this.selectedNoteIds.size === 0);
+          if (bulkCnt) bulkCnt.textContent = `${this.selectedNoteIds.size} sel.`;
+        });
+      });
 
       box.querySelectorAll('[data-open-note]').forEach(row => {
         row.addEventListener('click', () => {
           const id = row.dataset.openNote;
-          if (this.activeNoteId !== id) {
-            this.activeNoteId = id;
-            this.activeLineIdx = -1;
-            this.renderNotesList();
-            this.renderEditor();
+          const targetLine = Number(row.dataset.matchLine);
+          this.activeNoteId = id;
+          this.activeLineIdx = targetLine >= 0 ? targetLine : -1;
+          this.renderNotesList();
+          this.renderEditor();
+          if (targetLine >= 0) {
+            setTimeout(() => {
+              const targetEl = document.querySelector(`[data-live-input="${targetLine}"], [data-live-line="${targetLine}"]`);
+              if (targetEl && targetEl.scrollIntoView) {
+                targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }
+            }, 60);
           }
         });
         row.addEventListener('dblclick', (e) => {
@@ -1222,7 +1430,72 @@
       this.acTargetInput = null;
     },
 
+    countNotesForEntity(kind, id) {
+      const needle = `[[${kind}:${id}|`.toLowerCase();
+      return (this.notes || []).filter((n) => String(n.body || '').toLowerCase().includes(needle)).length;
+    },
+
+    async openOrCreateEntityNote(kind, id) {
+      if (!this._loaded && typeof this.loadNotes === 'function') {
+        await this.loadNotes();
+      }
+      const needle = `[[${kind}:${id}|`.toLowerCase();
+      const existing = (this.notes || []).find((n) => String(n.body || '').toLowerCase().includes(needle));
+      if (typeof window.switchMainTab === 'function') {
+        window.switchMainTab('notas');
+      } else {
+        document.querySelector('[data-main-tab="notas"]')?.click();
+      }
+      if (existing) {
+        this.jumpToNote(existing.id);
+        return existing;
+      }
+      const st = window.state || {};
+      let title = '';
+      let cat = 'General';
+      let body = '';
+      if (kind === 'client') {
+        const cl = (st.clients || []).find((c) => String(c.id) === String(id));
+        const name = (cl && cl.name) || 'Cliente';
+        const hasClientsCat = (this.categories || []).some((c) => String(c.name || '').toLowerCase() === 'clientes');
+        if (hasClientsCat) cat = this.categories.find((c) => String(c.name || '').toLowerCase() === 'clientes').name;
+        title = `👤 ${name}`;
+        body = `[[client:${id}|${name}]]\n` +
+          (cl && cl.phone ? `Tel: ${cl.phone}\n` : '') +
+          (cl && cl.email ? `Email: ${cl.email}\n` : '') +
+          (cl && cl.location ? `Zona: ${cl.location}\n` : '') +
+          (cl && cl.notes ? `\n${cl.notes}\n` : '\n');
+      } else if (kind === 'inquiry') {
+        const inq = (st.inquiries || []).find((q) => String(q.id) === String(id));
+        const name = (inq && inq.name) || 'Consulta';
+        const hasInqCat = (this.categories || []).some((c) => String(c.name || '').toLowerCase().includes('consulta') || String(c.name || '').toLowerCase().includes('búsqueda'));
+        if (hasInqCat) cat = this.categories.find((c) => String(c.name || '').toLowerCase().includes('consulta') || String(c.name || '').toLowerCase().includes('búsqueda')).name;
+        const propBit = (inq && inq.propertyCode) ? ` · ${inq.propertyCode}` : '';
+        title = `💬 ${name}${propBit}`;
+        body = `[[inquiry:${id}|${name}${propBit}]]\n` +
+          (inq && inq.propertyCode ? `Propiedad: [[prop:${inq.propertyCode}|${inq.propertyCode}]]\n` : '') +
+          (inq && inq.phone ? `Tel: ${inq.phone}\n` : '') +
+          (inq && Number(inq.budget) > 0 ? `Presupuesto: ${inq.currency || 'USD'} ${Number(inq.budget).toLocaleString('es-AR')}\n` : '') +
+          (inq && inq.notes ? `\n${inq.notes}\n` : '\n');
+      }
+      this.activeCategory = 'ALL';
+      const created = await this.createNewNote(title, body);
+      if (created && cat !== 'General') {
+        created.category = cat;
+        await this.saveActiveNote(true);
+        this.renderCategoriesSidebar();
+        this.renderNotesList();
+      }
+      return created;
+    },
+
     openEntityLink(kind, id, label) {
+      if (kind === 'url') {
+        if (window.HadronLinkify && window.HadronLinkify.openExternal) {
+          window.HadronLinkify.openExternal(id);
+        }
+        return;
+      }
       if (kind === 'prop') {
         if (window.HadronV5) window.HadronV5.jumpToPropertyByCode(id);
       } else if (kind === 'client') {

@@ -508,6 +508,16 @@
         }
         self.renderEditClientChips();
         self.renderEditClientInqChips();
+        const btnClNote = document.getElementById('btnClientOpenNote');
+        if (btnClNote) {
+          btnClNote.onclick = () => {
+            const mEl = document.getElementById('clientEditModal');
+            if (mEl) { mEl.classList.add('hidden'); mEl.classList.remove('flex'); }
+            if (window.HadronNotes && window.HadronNotes.openOrCreateEntityNote) {
+              window.HadronNotes.openOrCreateEntityNote('client', cl.id);
+            }
+          };
+        }
         const m = document.getElementById('clientEditModal');
         m.classList.remove('hidden'); m.classList.add('flex');
       };
@@ -565,7 +575,8 @@
         return window.HadronContextSearch.matchPropertiesForInquiry(
           inq,
           this.app.state.properties || [],
-          p => window.HadronV5.resolveEffectivePrice(p)
+          p => window.HadronV5.resolveEffectivePrice(p),
+          this.app.state.clients || []
         );
       }
       const budget = Number(inq.budget) || 0;
@@ -683,8 +694,14 @@
       rows.forEach(({ p, m, eff }) => {
         const tr = document.createElement('tr');
         tr.className = 'hover:bg-white/10 cursor-pointer transition-colors';
+        const originLbl = window.HadronResolvePropertyOrigin ? window.HadronResolvePropertyOrigin(p) : (p.propertyOrigin || 'Vendedor directo');
+        const originCls = originLbl === 'Inmobiliaria propia' ? 'bg-[#30d158]/20 text-[#30d158]' : (originLbl === 'Red de corredores' ? 'bg-[#0a84ff]/20 text-[#64d2ff]' : 'bg-[#ff9f0a]/20 text-[#ff9f0a]');
+        const originShort = originLbl === 'Inmobiliaria propia' ? 'Propia' : (originLbl === 'Red de corredores' ? 'Red' : 'Directo');
+        window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
+        const isChecked = window._hadronSelectedPropIds.has(p.id);
         tr.innerHTML = `
-          <td class="py-2.5 px-2.5 font-mono-code font-bold text-[#64d2ff] whitespace-nowrap">${esc(p.code)}</td>
+          <td class="py-2.5 px-2 text-center"><input type="checkbox" data-prop-sel="${esc(p.id)}" class="accent-[#0a84ff]" ${isChecked ? 'checked' : ''} /></td>
+          <td class="py-2.5 px-2.5 font-mono-code font-bold text-[#64d2ff] whitespace-nowrap"><div>${esc(p.code)}</div><span class="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9.5px] font-sans font-semibold ${originCls}">${originShort}</span></td>
           <td class="py-2.5 px-2.5 text-[#d1d1d6] whitespace-nowrap">${esc((p.tracking && p.tracking.owner) || '—')}</td>
           <td class="py-2.5 px-2.5 font-semibold text-white">${esc(p.address)}</td>
           <td class="py-2.5 px-2.5 text-[#98989d]">${esc(p.location || '—')}</td>
@@ -699,7 +716,21 @@
           <td class="py-2.5 px-2.5 text-right font-mono-code font-semibold text-[#30d158]">${m.totalInq}</td>
           <td class="py-2.5 px-2.5 text-right font-mono-code">${m.totalShowings}</td>
           <td class="py-2.5 px-2.5 text-center font-mono-code">${(p.photos || []).filter(x => x.included).length}</td>`;
+        const cb = tr.querySelector('[data-prop-sel]');
+        if (cb) {
+          cb.addEventListener('click', (ev) => ev.stopPropagation());
+          cb.addEventListener('change', () => {
+            window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
+            if (cb.checked) window._hadronSelectedPropIds.add(p.id);
+            else window._hadronSelectedPropIds.delete(p.id);
+            const n = window._hadronSelectedPropIds.size;
+            document.getElementById('propBulkBar')?.classList.toggle('hidden', n === 0);
+            const cnt = document.getElementById('propBulkCount');
+            if (cnt) cnt.textContent = `${n} seleccionada(s)`;
+          });
+        }
         tr.addEventListener('click', (ev) => {
+          if (ev.target && ev.target.closest && ev.target.closest('input, select, button, a')) return;
           if (ev.target.closest('select, a')) return;
           app.state.selectedId = p.id;
           app.state.viewMode = 'split';

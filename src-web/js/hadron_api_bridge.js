@@ -196,7 +196,10 @@
             source: 'DolarAPI Oficial',
             updated_at: d.fechaActualizacion || new Date().toISOString()
           };
-          window.__TAURI__.core.invoke('cmd_save_config', { payload: { dollar_cache: payload } }).catch(() => {});
+          const needsSetup = Boolean(window.state && window.state.config && window.state.config.needs_workspace_setup);
+          if (!needsSetup) {
+            window.__TAURI__.core.invoke('cmd_save_config', { payload: { dollar_cache: payload } }).catch(() => {});
+          }
           logContractAudit('DOLLAR_OFFICIAL', 'Obtener cotización oficial > 0 y guardar caché', `avg=${avg} (compra=${buy}, venta=${sell})`, 'OK');
           return payload;
         }
@@ -219,7 +222,23 @@
     const prop = (state.properties || []).find((p) => p.code === code);
     if (!prop) throw new Error(`Propiedad ${code} no encontrada.`);
 
-    const prompt = `Redactá una ficha comercial clara, formal e informativa para publicar esta propiedad inmobiliaria (sin emojis excesivos ni frases exageradas):\nCódigo: ${prop.code}\nTítulo: ${prop.title || ''}\nDirección: ${prop.address || ''}\nOperación: ${prop.operation || ''}\nPrecio: ${prop.currency || 'USD'} ${prop.price || ''}\nAmbientes/Dormitorios: ${prop.rooms || ''} / ${prop.bedrooms || ''}\nSuperficie: ${prop.totalArea || prop.coveredArea || ''}\nDescripción original: ${prop.description || ''}`;
+    const prompt = [
+      'Reescribí y depurá ÚNICAMENTE la ficha comercial lista para publicar de esta propiedad inmobiliaria en español rioplatense profesional y claro.',
+      'REGLAS ESTRICTAS:',
+      '- Respondé DIRECTAMENTE con el texto de la propiedad. NO escribas saludos, introducciones ni frases como "Aquí tenés una propuesta...".',
+      '- NO uses líneas separadoras como "---" ni comentarios meta.',
+      '- NO incluyas códigos internos, referencias de sistema, teléfonos, WhatsApp ni emails de contacto.',
+      '- NO repitas en la descripción narrativa datos que ya estén en el bloque técnico.',
+      '',
+      `Título sugerido: ${prop.saleTitle || prop.mpTitle || ''}`,
+      `Tipología y operación: ${prop.propertyType || ''} · ${prop.operationType || ''}`,
+      `Dirección: ${prop.address || ''} ${prop.neighborhood ? '(' + prop.neighborhood + ')' : ''} - ${prop.location || ''}`,
+      `Valor: ${prop.price || ''}`,
+      `Superficies: ${prop.surfaces || ''}`,
+      `Características: ${prop.features || ''}`,
+      `Servicios: ${prop.services || ''}`,
+      `Descripción original: ${prop.description || ''}`
+    ].join('\n');
 
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const r = await nativeFetch(url, {
@@ -231,7 +250,14 @@
     if (!r.ok) {
       throw new Error((d && d.error && d.error.message) || 'Error consultando Gemini API.');
     }
-    const postText = d?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+    let postText = d?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+    // Eliminar cualquier preámbulo conversacional, separadores ---, códigos internos o líneas de contacto
+    postText = postText
+      .replace(/^(?:aqu[ií]\s+ten[eé]s|claro|por\s+supuesto|a\s+continuaci[oó]n|te\s+dejo|propuesta\s+de)[^\n]*\n+/i, '')
+      .replace(/^[-*_]{3,}\s*\n+/gm, '')
+      .replace(/\n+[-*_]{3,}\s*$/g, '')
+      .replace(/^\s*(?:C[oó]digo|Ref\.?|Contacto|WhatsApp)\s*:[^\n]*\n?/gim, '')
+      .trim();
     if (!postText) throw new Error('Gemini no devolvió texto.');
     logContractAudit('GEMINI_REFINE', 'Depurar texto comercial con Gemini API', `Generados ${postText.length} caracteres para ${code}`, 'OK');
     return { status: 'ok', postText };
@@ -442,6 +468,10 @@
       cmd: 'cmd_open_path',
       args: { path: (bodyObj && bodyObj.path) || '', reveal: Boolean(bodyObj && bodyObj.reveal) }
     };
+    if (url === '/api/open-url' && m === 'POST') return {
+      cmd: 'cmd_open_url',
+      args: { url: (bodyObj && bodyObj.url) || '' }
+    };
     if (url === '/api/pick-folder' && m === 'POST') return { cmd: 'cmd_pick_folder', args: {} };
     if (url === '/api/dollar-official' && m === 'GET') return { cmd: 'cmd_dollar_official', args: {} };
 
@@ -597,7 +627,8 @@
       const a = e.target && e.target.closest ? e.target.closest('#btnOpenWeb') : null;
       if (!a) return;
       e.preventDefault();
-      let href = (a.getAttribute('href') || '').trim();
+      e.stopPropagation();
+      let href = (a.dataset.extUrl || a.getAttribute('href') || '').trim();
       if (!href || href === '#') {
         const base = (document.getElementById('cfgBaseUrl')?.value || '').trim();
         const code = (document.getElementById('inspCode')?.textContent || '').trim();
@@ -611,7 +642,7 @@
           await window.__TAURI__.core.invoke('cmd_open_url', { url: href });
         } catch (_) {}
       }
-    });
+    }, true);
   }
 
   if (typeof document !== 'undefined') {

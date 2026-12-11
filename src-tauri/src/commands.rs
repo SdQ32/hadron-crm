@@ -129,6 +129,7 @@ pub fn cmd_load_state(app: tauri::AppHandle) -> Result<Value, String> {
                 "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-3.5-flash-lite".into()),
                 "broker_agency": cfg.broker_agency.clone().unwrap_or_default(),
                 "broker_credential": cfg.broker_credential.clone().unwrap_or_default(),
+            "agency_code_prefix": cfg.agency_code_prefix.clone().unwrap_or_default(),
                 "needs_profile_setup": !cfg.profile_configured.unwrap_or(false)
             }),
         );
@@ -555,6 +556,9 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
     if let Some(pc) = payload.get("profile_configured").and_then(|v| v.as_bool()) {
         cfg.profile_configured = Some(pc);
     }
+    if let Some(ap) = payload.get("agency_code_prefix").and_then(|v| v.as_str()) {
+        cfg.agency_code_prefix = Some(ap.trim().to_uppercase());
+    }
     if payload
         .get("first_run_configured")
         .and_then(|v| v.as_bool())
@@ -570,6 +574,25 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
         }
     }
     WorkspaceStorage::save_config(&app, &cfg)?;
+    let (_, _, needs_setup) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    if needs_setup {
+        return Ok(json!({
+            "status": "ok",
+            "config": {
+                "workspace_dir": "",
+                "autosave_seconds": cfg.autosave_seconds.unwrap_or(30),
+                "needs_workspace_setup": true,
+                "is_mobile": WorkspaceStorage::is_mobile(),
+                "base_url": WorkspaceStorage::effective_base_url(&cfg),
+                "gemini_api_key": cfg.gemini_api_key.unwrap_or_default(),
+                "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-3.5-flash-lite".into()),
+                "broker_agency": cfg.broker_agency.unwrap_or_default(),
+                "broker_credential": cfg.broker_credential.unwrap_or_default(),
+                "agency_code_prefix": cfg.agency_code_prefix.unwrap_or_default(),
+                "needs_profile_setup": !cfg.profile_configured.unwrap_or(false)
+            }
+        }));
+    }
     let st = WorkspaceStorage::for_app(&app)?;
     append_structured_log(
         &st.log_file(),
@@ -594,6 +617,7 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
             "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-3.5-flash-lite".into()),
             "broker_agency": cfg.broker_agency.unwrap_or_default(),
             "broker_credential": cfg.broker_credential.unwrap_or_default(),
+                "agency_code_prefix": cfg.agency_code_prefix.unwrap_or_default(),
             "needs_profile_setup": !cfg.profile_configured.unwrap_or(false)
         }
     }))

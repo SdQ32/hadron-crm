@@ -142,61 +142,104 @@
       .trim();
   }
 
+  function extractAddressHintsFromCard(p) {
+    const hints = [];
+    const addr = cleanAddressForGeocode(p.address || '');
+    if (addr) hints.push(addr);
+    const desc = String(p.description || '');
+    const mAl = desc.match(/(?:sobre|ubicad[oa]\s+en|emplazad[oa]\s+sobre|calle)\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+){0,3})\s+(?:al\s+)?(\d{2,5})/i);
+    if (mAl) {
+      hints.push(cleanAddressForGeocode(`${mAl[1]} ${mAl[2]}`));
+    }
+    const between = String(p.betweenStreets || '').trim();
+    if (addr && between) {
+      const streetOnly = addr.replace(/\s+\d+.*$/, '').trim();
+      const firstCross = between.split(/\s+y\s+|\s*-\s*|,/i)[0].trim();
+      if (streetOnly && firstCross) hints.push(`${streetOnly} y ${firstCross}`);
+    }
+    return [...new Set(hints.filter(Boolean))];
+  }
+
   function buildGeocodeQueries(p) {
-    const cleanAddr = cleanAddressForGeocode(p.address || '');
+    const addrHints = extractAddressHintsFromCard(p);
     const rawLoc = String(p.location || '').trim();
     const lowLoc = foldAccents(rawLoc);
+    const nb = String(p.neighborhood || '').trim();
     const effectiveLoc = (!rawLoc || lowLoc === 'santa fe' || lowLoc === 'santa fe, argentina' || lowLoc === 'argentina')
       ? 'Rosario, Santa Fe, Argentina'
       : (lowLoc.includes('argentina') ? rawLoc : `${rawLoc}, Argentina`);
 
     const queries = [];
-    if (cleanAddr) {
-      queries.push(`${cleanAddr}, ${effectiveLoc}`);
-      // Variante sin altura exacta por si el número no figura en OSM
-      const streetOnly = cleanAddr.replace(/\s+\d+.*$/, '').trim();
-      if (streetOnly && streetOnly.length >= 4 && streetOnly !== cleanAddr) {
+    for (const h of addrHints) {
+      queries.push(`${h}, ${effectiveLoc}`);
+      if (nb && !foldAccents(effectiveLoc).includes(foldAccents(nb))) {
+        queries.push(`${h}, ${nb}, ${effectiveLoc}`);
+      }
+      const streetOnly = h.replace(/\s+\d+.*$/, '').trim();
+      if (streetOnly && streetOnly.length >= 4 && streetOnly !== h) {
         queries.push(`${streetOnly}, ${effectiveLoc}`);
       }
-      if (!foldAccents(effectiveLoc).includes('rosario') && !foldAccents(cleanAddr).includes(',')) {
-        queries.push(`${cleanAddr}, Rosario, Santa Fe, Argentina`);
+      if (!foldAccents(effectiveLoc).includes('rosario') && !foldAccents(h).includes(',')) {
+        queries.push(`${h}, Rosario, Santa Fe, Argentina`);
       }
-    } else if (rawLoc) {
-      queries.push(effectiveLoc);
     }
+    if (!queries.length && nb) queries.push(`${nb}, ${effectiveLoc}`);
+    if (!queries.length && rawLoc) queries.push(effectiveLoc);
     return [...new Set(queries)];
   }
 
+  function isValidArgentinaCoord(lat, lng) {
+    return Number.isFinite(lat) && Number.isFinite(lng) && lat >= -55.5 && lat <= -21.0 && lng >= -74.0 && lng <= -53.0;
+  }
+
   async function queryGeocoders(query) {
-    // 1. Photon (Komoot/OSM): CORS libre, rápido y sesgado a Rosario/Santa Fe
+    // 1. API oficial Georef Argentina (datos.gob.ar): máxima precisión para calles y alturas argentinas
     try {
-      const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=3&lat=-32.9468&lon=-60.6393`);
-      if (r.ok) {
-        const data = await r.json();
-        const feats = Array.isArray(data && data.features) ? data.features : [];
-        const arFeat = feats.find((f) => {
-          const cc = String(f && f.properties && f.properties.countrycode || '').toUpperCase();
-          return !cc || cc === 'AR';
-        }) || feats[0];
-        if (arFeat && arFeat.geometry && Array.isArray(arFeat.geometry.coordinates)) {
-          const lng = Number(arFeat.geometry.coordinates[0]);
-          const lat = Number(arFeat.geometry.coordinates[1]);
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            return { lat, lng, provider: 'Photon' };
+      const parts = String(query || '').split(',').map((s) => s.trim()).filter(Boolean);
+      const streetPart = parts[0] || '';
+      const locPart = parts[1] || 'Rosario';
+      if (streetPart && /\d/.test(streetPart)) {
+        const gUrl = `https://apis.datos.gob.ar/georef/api/direcciones?direccion=${encodeURIComponent(streetPart)}&localidad=${encodeURIComponent(locPart)}&provincia=Santa%20Fe&max=3`;
+        const rg = await fetch(gUrl);
+        if (rg && rg.ok) {
+          const gd = await rg.json();
+          const dirs = Array.isArray(gd && gd.direcciones) ? gd.direcciones : [];
+          const hit = dirs.find((d) => d && d.ubicacion && isValidArgentinaCoord(Number(d.ubicacion.lat), Number(d.ubicacion.lon)));
+          if (hit) {
+            return { lat: Number(hit.ubicacion.lat), lng: Number(hit.ubicacion.lon), provider: 'Georef AR' };
           }
         }
       }
     } catch (_) {}
 
-    // 2. Nominatim fallback (restringido a Argentina)
+    // 2. Photon (Komoot/OSM): CORS libre, rápido y sesgado a Rosario/Santa Fe
     try {
-      const r2 = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ar&q=${encodeURIComponent(query)}`);
+      const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=4&lat=-32.9468&lon=-60.6393`);
+      if (r.ok) {
+        const data = await r.json();
+        const feats = Array.isArray(data && data.features) ? data.features : [];
+        const arFeat = feats.find((f) => {
+          const cc = String(f && f.properties && f.properties.countrycode || '').toUpperCase();
+          const coords = f && f.geometry && f.geometry.coordinates;
+          return (!cc || cc === 'AR') && Array.isArray(coords) && isValidArgentinaCoord(Number(coords[1]), Number(coords[0]));
+        });
+        if (arFeat) {
+          const lng = Number(arFeat.geometry.coordinates[0]);
+          const lat = Number(arFeat.geometry.coordinates[1]);
+          return { lat, lng, provider: 'Photon' };
+        }
+      }
+    } catch (_) {}
+
+    // 3. Nominatim fallback (restringido a Argentina)
+    try {
+      const r2 = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=2&countrycodes=ar&q=${encodeURIComponent(query)}`);
       if (r2.ok) {
         const arr = await r2.json();
         if (Array.isArray(arr) && arr.length > 0) {
           const lat = parseFloat(arr[0].lat);
           const lng = parseFloat(arr[0].lon);
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          if (isValidArgentinaCoord(lat, lng)) {
             return { lat, lng, provider: 'OSM' };
           }
         }
@@ -558,24 +601,61 @@
     }
   }
 
+  let mapInitPromise = null;
+  let mapResizeObs = null;
+
+  function ensureMapResizeObserver(el) {
+    if (!el || mapResizeObs || typeof ResizeObserver !== 'function') return;
+    let rzTimer = null;
+    mapResizeObs = new ResizeObserver(() => {
+      clearTimeout(rzTimer);
+      rzTimer = setTimeout(() => {
+        try {
+          if (mapInstance && el.offsetWidth > 0 && el.offsetHeight > 0) {
+            mapInstance.invalidateSize({ animate: false });
+          }
+        } catch (_) {}
+      }, 70);
+    });
+    mapResizeObs.observe(el);
+  }
+
   async function updateLeafletPosition(lat, lng, recenter) {
+    if (mapInitPromise) {
+      await mapInitPromise.catch(() => {});
+    }
     const el = document.getElementById('hadronLeafletMap');
     if (!el) return;
     // Evitar inicializar Leaflet mientras el contenedor está oculto (0x0 px)
     if (el.offsetWidth === 0 || el.offsetHeight === 0) return;
 
-    const ok = await ensureLeaflet();
-    if (!ok || !window.L) return;
+    let releaseLock;
+    mapInitPromise = new Promise((res) => { releaseLock = res; });
+    try {
+      const ok = await ensureLeaflet();
+      if (!ok || !window.L) return;
 
-    const SIG_CFG = (window.HADRON_CONSTANTS && window.HADRON_CONSTANTS.SIG_MAP) || { DEFAULT_LAT: -32.94682, DEFAULT_LNG: -60.63932, ZOOM_PIN: 16, ZOOM_CITY: 13 };
-    const hasPoint = (typeof lat === 'number' && Number.isFinite(lat) && Math.abs(lat) > 0.001)
-      && (typeof lng === 'number' && Number.isFinite(lng) && Math.abs(lng) > 0.001);
-    const useLat = hasPoint ? lat : SIG_CFG.DEFAULT_LAT;
-    const useLng = hasPoint ? lng : SIG_CFG.DEFAULT_LNG;
-    const targetZoom = hasPoint ? (SIG_CFG.ZOOM_PIN || 16) : (SIG_CFG.ZOOM_CITY || 13);
+      const SIG_CFG = (window.HADRON_CONSTANTS && window.HADRON_CONSTANTS.SIG_MAP) || { DEFAULT_LAT: -32.94682, DEFAULT_LNG: -60.63932, ZOOM_PIN: 16, ZOOM_CITY: 13 };
+      const hasPoint = (typeof lat === 'number' && Number.isFinite(lat) && Math.abs(lat) > 0.001)
+        && (typeof lng === 'number' && Number.isFinite(lng) && Math.abs(lng) > 0.001);
+      const useLat = hasPoint ? lat : SIG_CFG.DEFAULT_LAT;
+      const useLng = hasPoint ? lng : SIG_CFG.DEFAULT_LNG;
+      const targetZoom = hasPoint ? (SIG_CFG.ZOOM_PIN || 16) : (SIG_CFG.ZOOM_CITY || 13);
 
-    if (!mapInstance) {
-      mapInstance = window.L.map(el, { zoomControl: true }).setView([useLat, useLng], targetZoom);
+      // Si el contenedor perdió su instancia válida pero conservó _leaflet_id, resetear limpio
+      if (mapInstance && mapInstance.getContainer && mapInstance.getContainer() !== el) {
+        try { mapInstance.remove(); } catch (_) {}
+        mapInstance = null;
+        markerInstance = null;
+      }
+      if (!mapInstance && el._leaflet_id) {
+        try { delete el._leaflet_id; } catch (_) { el._leaflet_id = undefined; }
+        el.innerHTML = '';
+      }
+
+      if (!mapInstance) {
+        mapInstance = window.L.map(el, { zoomControl: true }).setView([useLat, useLng], targetZoom);
+        ensureMapResizeObserver(el);
       window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap'
@@ -615,16 +695,20 @@
     }
 
     // Reconfirmar tamaño y centro tras el repintado del DOM
-    setTimeout(() => {
-      try {
-        if (!mapInstance) return;
-        mapInstance.invalidateSize(true);
-        if (recenter) {
-          markerInstance.setLatLng([useLat, useLng]);
-          mapInstance.setView([useLat, useLng], targetZoom, { animate: false });
-        }
-      } catch (_) {}
-    }, 120);
+      setTimeout(() => {
+        try {
+          if (!mapInstance) return;
+          mapInstance.invalidateSize(true);
+          if (recenter) {
+            markerInstance.setLatLng([useLat, useLng]);
+            mapInstance.setView([useLat, useLng], targetZoom, { animate: false });
+          }
+        } catch (_) {}
+      }, 120);
+    } finally {
+      if (releaseLock) releaseLock();
+      mapInitPromise = null;
+    }
   }
 
   function syncFieldsFromSelectedProp(forceRecenter = false) {

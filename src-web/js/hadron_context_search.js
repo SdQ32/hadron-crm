@@ -377,11 +377,34 @@
    * Evalúa y ordena propiedades activas compatibles con una Consulta / Búsqueda,
    * combinando presupuesto/moneda + tipo de operación + afinidad contextual BM25 de los requerimientos.
    */
-  function matchPropertiesForInquiry(inquiry, properties, resolvePriceFn) {
+  function matchPropertiesForInquiry(inquiry, properties, resolvePriceFn, clients) {
     if (!inquiry || !Array.isArray(properties)) return [];
     const budget = Number(inquiry.budget) || 0;
     const excluded = new Set((inquiry.excludedMatches || []).map(x => String(x).toUpperCase()));
-    const queryText = [inquiry.notes || '', inquiry.propertyCode || ''].join(' ').trim();
+
+    // Excluir propiedades propias del consultante (si es cliente vendedor/locador en la cartera)
+    const inqNameNorm = normalize(inquiry.name || '');
+    const clientList = Array.isArray(clients) ? clients : ((typeof window !== 'undefined' && window.state && Array.isArray(window.state.clients)) ? window.state.clients : []);
+    clientList.forEach((cl) => {
+      if (!cl) return;
+      const sameId = inquiry.clientId && String(cl.id) === String(inquiry.clientId);
+      const sameName = inqNameNorm.length >= 4 && normalize(cl.name || '') === inqNameNorm;
+      if (sameId || sameName) {
+        if (Array.isArray(cl.linkedProperties)) {
+          cl.linkedProperties.forEach((c) => excluded.add(String(c || '').toUpperCase()));
+        }
+        if (cl.linkedProperty) excluded.add(String(cl.linkedProperty).toUpperCase());
+      }
+    });
+
+    // Remover tokens del nombre del consultante del texto de búsqueda para evitar falsos matches por homonimia
+    const nameTokens = new Set(inqNameNorm.split(/\s+/).filter((t) => t.length >= 3));
+    const rawQuery = [inquiry.notes || '', inquiry.propertyCode || ''].join(' ').trim();
+    const queryText = rawQuery
+      .split(/\s+/)
+      .filter((w) => !nameTokens.has(normalize(w)))
+      .join(' ')
+      .trim();
     const bizNorm = normalize(inquiry.businessType || '');
     const wantsRent = bizNorm.includes('alquiler');
     const wantsBuy = bizNorm.includes('compra') || bizNorm.includes('inversion');

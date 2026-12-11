@@ -135,8 +135,8 @@
     const rawPreferredDesc = String(prop.postText || '').trim() || String(prop.description || '').trim();
     const desc = sanitizeCommercialText(rawPreferredDesc);
     const hasMap = Boolean(opts && opts.staticMapDataUrl);
-    const PDF_CFG = (window.HADRON_CONSTANTS && window.HADRON_CONSTANTS.PDF_A4) || { MAX_P1_CHARS_WITH_MAP: 480, MAX_P1_CHARS_NO_MAP: 880 };
-    const maxP1Chars = hasMap ? PDF_CFG.MAX_P1_CHARS_WITH_MAP : PDF_CFG.MAX_P1_CHARS_NO_MAP;
+    const PDF_CFG = (window.HADRON_CONSTANTS && window.HADRON_CONSTANTS.PDF_A4) || { MAX_P1_CHARS_WITH_MAP: 380, MAX_P1_CHARS_NO_MAP: 740 };
+    const maxP1Chars = hasMap ? Math.min(380, PDF_CFG.MAX_P1_CHARS_WITH_MAP) : Math.min(740, PDF_CFG.MAX_P1_CHARS_NO_MAP);
     let descPage1 = desc;
     let descOverflow = '';
     if (desc.length > maxP1Chars) {
@@ -166,7 +166,22 @@
       galleryPages.push([heroPhoto]);
     }
 
-    const totalPages = 1 + galleryPages.length;
+    // Si la descripción excede la página 1, generar página(s) dedicadas de texto sin recortes
+    const descOverflowPages = [];
+    if (descOverflow) {
+      let rem = descOverflow;
+      const chunkMax = 2100;
+      while (rem.length > chunkMax) {
+        let cut = rem.lastIndexOf('\n', chunkMax);
+        if (cut < chunkMax * 0.5) cut = rem.lastIndexOf('. ', chunkMax);
+        if (cut < chunkMax * 0.5) cut = rem.lastIndexOf(' ', chunkMax);
+        if (cut < 200) cut = chunkMax;
+        descOverflowPages.push(rem.slice(0, cut + 1).trim());
+        rem = rem.slice(cut + 1).trim();
+      }
+      if (rem) descOverflowPages.push(rem);
+    }
+    const totalPages = 1 + descOverflowPages.length + galleryPages.length;
     const compactSpecs = specs.slice(0, 6);
 
     const footerHtml = (pageNum) => `
@@ -215,8 +230,25 @@
         ${footerHtml(1)}
       </section>`;
 
-    const galleryPagesHtml = galleryPages.map((chunk, idx) => {
+    const descPagesHtml = descOverflowPages.map((chunkText, idx) => {
       const pageNum = idx + 2;
+      return `
+        <section class="pdf-page">
+          <header class="p2-header">
+            <div class="p2-addr-wrap">
+              <div class="p2-kicker">Descripción Completa · ${escHtml(typePill)}</div>
+              <div class="p2-address">${escHtml(address)}${location ? ` · ${escHtml(location)}` : ''}</div>
+            </div>
+            <div class="p2-price">${escHtml(priceTxt)}</div>
+          </header>
+          <div class="section-title" style="margin-top:0;">Descripción (continuación)</div>
+          <div class="desc-box-cont">${escHtml(chunkText).replace(/\n/g, '<br/>')}</div>
+          ${footerHtml(pageNum)}
+        </section>`;
+    }).join('');
+
+    const galleryPagesHtml = descPagesHtml + galleryPages.map((chunk, idx) => {
+      const pageNum = idx + 2 + descOverflowPages.length;
       const gridCols = chunk.length === 1 ? 'grid-1' : (chunk.length <= 4 ? 'grid-2x2' : 'grid-2x3');
       return `
         <section class="pdf-page">
@@ -227,10 +259,6 @@
             </div>
             <div class="p2-price">${escHtml(priceTxt)}</div>
           </header>
-
-          ${(idx === 0 && descOverflow) ? `
-            <div class="section-title" style="margin-top:0;">Descripción (continuación)</div>
-            <div class="desc-box-cont">${escHtml(descOverflow).replace(/\n/g, '<br/>')}</div>` : ''}
           <div class="compact-strip">
             ${compactSpecs.map(s => `
               <div class="compact-pill">
@@ -340,10 +368,10 @@
       margin-top: 5px; font-size: 9px; font-weight: 700; color: #0a84ff; text-align: right;
     }
     .desc-box-cont {
-      font-size: 9.8px; line-height: 1.38; color: #2c2c2e;
+      font-size: 10.6px; line-height: 1.48; color: #2c2c2e;
       background: #fafafa; border: 1px solid #ececef; border-radius: 8px;
-      padding: 7px 10px; margin-bottom: 8px;
-      max-height: 58mm; overflow: hidden; flex-shrink: 0;
+      padding: 12px 14px; margin-bottom: 10px;
+      flex: 1; overflow: visible; white-space: normal; word-break: break-word;
     }
     .p2-header {
       display: flex; justify-content: space-between; align-items: center; gap: 12px;
@@ -362,17 +390,18 @@
     .compact-pill { font-size: 10px; color: #1c1c1e; }
     .cp-k { font-weight: 700; color: #636366; }
     .cp-v { font-weight: 600; }
-    .collage { display: grid; gap: 7px; flex: 1; align-content: start; }
+    .collage { display: grid; gap: 10px; padding: 2mm 0; flex: 1; align-content: start; box-sizing: border-box; }
     .collage.grid-1 { grid-template-columns: 1fr; }
-    .collage.grid-2x2 { grid-template-columns: repeat(2, 1fr); }
-    .collage.grid-2x3 { grid-template-columns: repeat(2, 1fr); }
+    .collage.grid-2x2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .collage.grid-2x3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .collage-card {
-      border-radius: 8px; overflow: hidden; border: 1px solid #e5e5ea; background: #f2f2f7;
-      height: 67mm;
+      border-radius: 8px; overflow: hidden; border: 1px solid #e5e5ea; background: #f5f5f7;
+      height: 62mm; display: flex; align-items: center; justify-content: center;
+      box-sizing: border-box; page-break-inside: avoid; break-inside: avoid;
     }
-    .collage.grid-1 .collage-card { height: 155mm; }
-    .collage.grid-2x2 .collage-card { height: 96mm; }
-    .collage-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .collage.grid-1 .collage-card { height: 145mm; }
+    .collage.grid-2x2 .collage-card { height: 88mm; }
+    .collage-card img { width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
     .pdf-footer {
       margin-top: auto; padding-top: 8px; border-top: 1px solid #d1d1d6;
       display: flex; justify-content: space-between; align-items: flex-end; gap: 10px;

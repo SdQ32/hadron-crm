@@ -1,5 +1,61 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.4c] — 2026-12-11 (Estable — Corrección Desconcatenación ZonaProp/Adinco en Tests Unitarios)
+
+### Correcciones
+- **Extractor de Características (`text_cleaners.rs`):** Corregido el regex de `deconcatenate_real_estate_text` para que nunca parta frases naturales de cantidad + sustantivo (como `2 dormitorios` o `3 ambientes`), dividiendo solo cuando la etiqueta siguiente lleva `:` (ej. `Dormitorios: 3 Baños: 2`). Corrige los 2 tests fallidos de ZonaProp y Adinco (`24/24` tests).
+
+## [1.3.4b] — 2026-12-11 (Estable — Fix Borrow E0716 + Auditoría Automática de 5 Anillos y AGENTS.md)
+
+### Correcciones y Prevención
+- **Compilación Rust (`cargo check`):** Corregido `error[E0716]` (temporary value dropped while borrowed) en `build_post_text` (`src-tauri/src/parser_media.rs`) mediante vinculación previa `let raw_svcs = s("services");`.
+- **Modelo de Prevención en Repositorio:** Agregados `AGENTS.md` (guía contextual e invariantes) y `scripts/audit_hadron.py` (auditor estático de 5 anillos concéntricos) integrado como compuerta automática en `.github/workflows/check-rust.yml`.
+
+## [1.3.4a] — 2026-12-11 (Estable — Corrección de Compilación Rust CI y Auditoría Integral)
+
+### Correcciones
+- **Compilación Rust (`cargo check` / `cargo test`):**
+  - Escapados correctamente los literales de carácter `\n` en `build_post_text` (`src-tauri/src/parser_media.rs`).
+  - Completado el campo `agency_code_prefix` en la restauración combinada de `HadronConfig` (`src-tauri/src/backups.rs`).
+  - Eliminado import no utilizado `infer_contextual_property_type` en `src-tauri/src/parser_media.rs` (0 errores, 0 warnings).
+- **Auditoría Frontend y Estabilidad:**
+  - Corregida referencia nula residual a `#filterClientRating` al inicializar listeners en `hadron_core_app.js` (que podía interrumpir la inicialización de eventos).
+  - Eliminado bloque muerto en el modal de restauración selectiva y asegurada la recarga de `goals` y `speeches` tras restaurar módulos.
+
+## [1.3.4] — 2026-12-11 (Estable — Scraper Inteligente, Georreferenciación SIG AR, Edición Masiva y Diccionario es_AR)
+
+### Novedades y Mejoras
+- **Scraper, Tipología y Texto de Publicación (Rust + IA):**
+  - Clasificador de tipología por zonas ponderadas (evita que casas con mención de terreno/lote se clasifiquen como Terreno).
+  - Extractor de precios con filtro de contexto (ignora expensas, cuotas y valores por m²) y anti-basura de navegación en `Servicios:`.
+  - Limpieza automática de descripciones y servicios duplicados (se eliminó el botón manual redundante).
+  - Prefijo de código configurable en Opciones (`agency_code_prefix`) para distinguir automáticamente **Inmobiliaria propia**, **Red de corredores** y **Vendedor directo**.
+  - Título de venta destacado TODO EN MAYÚSCULAS por sistema de puntos (`TIPOLOGÍA EN OPERACIÓN · DESTACADOS · BARRIO, LOCALIDAD`).
+  - Texto de publicación reorganizado sin la línea fija de `Contacto:` y depuración con Gemini limpia (sin saludos, separadores `---` ni códigos internos).
+- **Georreferenciación SIG, Matching y PDF Compartido:**
+  - Geocodificación multiproveedor con datos completos de la ficha: **Georef AR** (`apis.datos.gob.ar`) como fuente primaria, seguido de Photon y Nominatim con validación geográfica de Argentina.
+  - Matching inteligente en Consultas: excluye propiedades propias vinculadas al consultante y depura nombres propios de la consulta BM25.
+  - PDF compartido con páginas de continuación para descripciones extensas (sin cortes) y grilla fotográfica con tarjetas de altura fija y márgenes uniformes.
+- **Productividad, Ordenamiento y Backup Unificado:**
+  - Selección múltiple y barra flotante de edición/eliminación masiva en **Propiedades** y **Notas** (mover categoría, archivar, eliminar + botón **Archivar** en el menú `⋮` y filtro `Archivadas`).
+  - Ordenamiento por clic en encabezados de columnas en **Cartera de Clientes** (sin selector redundante A/B/C) y **Seguimiento de Consultas** (sin selector redundante de orden).
+  - Modal unificado de restauración de backups por módulos con opciones de **Combinar/Actualizar**, **Reemplazar módulos marcados** y **Eliminar todo y usar solo el backup**.
+- **Galería, Búsqueda en Notas y Corrector es_AR Masivo:**
+  - Reordenamiento fotográfico fluido mediante Pointer Events y separadores editables por categoría (`General`, `Fachada`, `Interiores`, `Diseño / Renders`, `Planos` o personalizados).
+  - Búsqueda contextual en Notas con extracto resaltado (`<mark>`) debajo de cada resultado y salto automático a la línea coincidente.
+  - Diccionario offline masivo `es_AR` (+105.000 términos, vocabulario inmobiliario/urbanístico y localidades argentinas) con carga asíncrona no bloqueante y reglas morfológicas ampliadas.
+
+## [1.3.3] — 2026-12-10 (Estable — Workspace Diferido Real, Scraper ZonaProp/Adinco, Enlaces Obsidian y Fluidez Visual)
+
+### Correcciones y mejoras
+- **Workspace diferido real (`storage.rs`, `commands.rs`, `hadron_api_bridge.js`):** Bloqueo estructural que impide crear `GestionInmobiliaria_Datos` antes de elegir carpeta en el wizard inicial, incluso cuando corren tareas de fondo como la caché de cotización del dólar.
+- **Scraper ZonaProp y Adinco (`parser_media.rs`):** Extractores estructurados para `mainFeatures` / `generalFeatures` / `#section-icon-features-property` de ZonaProp y `__NEXT_DATA__` de Adinco (superficies totales/cubiertas, ambientes, dormitorios, baños, expensas, características, servicios y URL canónica).
+- **Apertura de enlaces web y `#btnOpenWeb`:** Registro de `/api/open-url` → `cmd_open_url` en el bridge Tauri e invocación nativa desde `HadronLinkify` sin conflictos de eventos.
+- **Enlaces estilo Obsidian `[[URL|Nombre]]` y acortador automático:** Limpieza de parámetros de tracking (`n_src`, `n_search_id`, `utm_*`, `fbclid`), detección con o sin `https://`, renderizado clickeable y auto-formateo al pegar URLs en Notas.
+- **Notas vinculadas a Clientes y Consultas:** Botón directo **📝 Nota** con contador en tablas y modales de Clientes y Consultas para abrir o crear su nota pre-estructurada.
+- **Categorías de Notas con reordenamiento vertical fluido:** Migrado a Pointer Events para subir y bajar categorías sin bloqueos de WebView2 manteniendo fija "Todas las notas".
+- **Estabilidad visual:** Animación GPU-friendly 60fps en paneles laterales (`hadron.css`), lock de inicialización + `ResizeObserver` en el Mapa SIG (`hadron_v120_sig_map.js`) y ancho mínimo sin salto de línea en el badge de Matching Cartera.
+
 ## [1.3.2] — 2026-12-10 (Estable — Workspace Diferido, Cronología Derecha, Categorías Drag & Drop, Corrector Verbal y Enlaces Globales)
 
 ### Solucionado y Mejorado
