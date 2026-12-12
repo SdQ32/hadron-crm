@@ -1,5 +1,9 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.5a] - 2026-12-11
+### Corregido (CI / Compilación Rust)
+- Corregido `E0425` (`pending_media` faltante en el alcance de `restore_selective_backup_bytes` en `src-tauri/src/backups.rs`) y eliminada la declaración duplicada en `restore_manual_backup_bytes` para compilar limpio con 0 errores y 0 advertencias.
+
 ## [1.3.5] - 2026-12-11
 ### Corregido y Mejorado
 - **Confirmación real dentro de Tauri al eliminar en bloque**: corregido el bug de borrado previo a la confirmación en Propiedades y Notas; ahora espera confirmación nativa in-app (`HadronConfirm`) antes de borrar.

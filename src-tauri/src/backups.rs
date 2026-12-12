@@ -310,7 +310,6 @@ pub fn restore_manual_backup_bytes(
     let mut raw_cfg_val: Option<HadronConfig> = None;
     let mut pending_media: Vec<(String, Vec<u8>)> = Vec::new();
     let mut pending_notes: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut pending_media: Vec<(String, Vec<u8>)> = Vec::new();
 
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
@@ -355,11 +354,6 @@ pub fn restore_manual_backup_bytes(
             let mut buf = Vec::new();
             if entry.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
                 pending_notes.push((note_rel, buf));
-            }
-        } else if let Some(media_rel) = extract_propiedades_rel_path(&name) {
-            let mut buf = Vec::new();
-            if entry.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
-                pending_media.push((media_rel, buf));
             }
         }
     }
@@ -556,6 +550,7 @@ pub fn restore_selective_backup_bytes(
     let mut raw_db_bytes: Vec<u8> = Vec::new();
     let mut raw_db_val: Option<Value> = None;
     let mut pending_notes: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut pending_media: Vec<(String, Vec<u8>)> = Vec::new();
 
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
@@ -586,6 +581,11 @@ pub fn restore_selective_backup_bytes(
             let mut buf = Vec::new();
             if entry.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
                 pending_notes.push((note_rel, buf));
+            }
+        } else if let Some(media_rel) = extract_propiedades_rel_path(&name) {
+            let mut buf = Vec::new();
+            if entry.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
+                pending_media.push((media_rel, buf));
             }
         }
     }
