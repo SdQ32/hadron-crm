@@ -327,43 +327,42 @@
     return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   }
 
+  // Optimización RAM (v1.3.5): almacenar única forma normalizada en BASE_SET y cargar es_ar_dict.txt bajo demanda (lazy)
   const BASE_SET = new Set();
   const BASE_LIST = [];
-  const SUGGEST_BUCKETS = new Map(); // key: `${firstChar}_${len}` -> string[]
   let _extLexiconLoaded = false;
+  let _extLexiconLoading = false;
 
   function addWordToLexicon(rawWord, addToCoreList) {
     const clean = rawWord.trim().toLowerCase();
     if (!clean || clean.length < 3) return;
     const noAcc = stripAccents(clean);
-    if (!BASE_SET.has(clean)) {
-      BASE_SET.add(clean);
+    if (!BASE_SET.has(noAcc)) {
+      BASE_SET.add(noAcc);
       if (addToCoreList) BASE_LIST.push(clean);
-      const bKey = `${noAcc[0]}_${noAcc.length}`;
-      let arr = SUGGEST_BUCKETS.get(bKey);
-      if (!arr) { arr = []; SUGGEST_BUCKETS.set(bKey, arr); }
-      if (arr.length < 600) arr.push(clean);
     }
-    if (!BASE_SET.has(noAcc)) BASE_SET.add(noAcc);
   }
 
   BASE_WORDS_RAW.split(/\s+/).forEach(w => addWordToLexicon(w, true));
 
   async function loadExtendedLexicon() {
-    if (_extLexiconLoaded) return;
-    _extLexiconLoaded = true;
+    if (_extLexiconLoaded || _extLexiconLoading) return;
+    _extLexiconLoading = true;
     try {
       const resp = await fetch('data/es_ar_dict.txt', { cache: 'force-cache' });
-      if (!resp.ok) return;
+      if (!resp.ok) { _extLexiconLoading = false; return; }
       const text = await resp.text();
-      if (!text) return;
+      if (!text) { _extLexiconLoading = false; return; }
       const lines = text.split(/\r?\n/);
       for (let i = 0; i < lines.length; i++) {
         const w = lines[i];
         if (w && w.length >= 3) addWordToLexicon(w, false);
       }
+      _extLexiconLoaded = true;
+      _extLexiconLoading = false;
       document.dispatchEvent(new CustomEvent('hadron:spellcheck-updated'));
     } catch (_) {
+      _extLexiconLoading = false;
       // Fallback silencioso a BASE_WORDS_RAW + reglas morfológicas
     }
   }
@@ -391,6 +390,15 @@
     }
   }
 
+  function syncCustomDictToState(list) {
+    try {
+      if (window.HadronApp && window.HadronApp.state) {
+        window.HadronApp.state.spell_custom_dict = Array.isArray(list) ? [...list] : [];
+        if (typeof window.HadronApp.markDirty === 'function') window.HadronApp.markDirty();
+      }
+    } catch (_) {}
+  }
+
   function addCustomWord(word) {
     const w = String(word || '').trim().toLowerCase();
     if (!w) return;
@@ -398,13 +406,30 @@
     if (!list.includes(w)) {
       list.push(w);
       try { localStorage.setItem(DICT_KEY, JSON.stringify(list)); } catch (_) {}
+      syncCustomDictToState(list);
     }
     updateDictCountBadge();
     document.dispatchEvent(new CustomEvent('hadron:spellcheck-updated'));
   }
 
+  function importCustomDict(words, replace) {
+    const incoming = Array.isArray(words)
+      ? words.map(x => String(x || '').trim().toLowerCase()).filter(Boolean)
+      : [];
+    const base = replace ? [] : getCustomDict();
+    const merged = Array.from(new Set([...base, ...incoming]));
+    try { localStorage.setItem(DICT_KEY, JSON.stringify(merged)); } catch (_) {}
+    if (window.HadronApp && window.HadronApp.state) {
+      window.HadronApp.state.spell_custom_dict = [...merged];
+    }
+    updateDictCountBadge();
+    document.dispatchEvent(new CustomEvent('hadron:spellcheck-updated'));
+    return merged.length;
+  }
+
   function resetCustomDict() {
     try { localStorage.removeItem(DICT_KEY); } catch (_) {}
+    syncCustomDictToState([]);
     updateDictCountBadge();
     document.dispatchEvent(new CustomEvent('hadron:spellcheck-updated'));
   }
@@ -578,15 +603,7 @@
 
     const q = stripAccents(low);
     const candidates = [];
-    const bucketPool = [];
-    if (q.length >= 2) {
-      const ch = q[0];
-      for (let dl = -1; dl <= 1; dl++) {
-        const b = SUGGEST_BUCKETS.get(`${ch}_${q.length + dl}`);
-        if (b) bucketPool.push(...b);
-      }
-    }
-    const pool = [...getCustomDict(), ...BASE_LIST, ...bucketPool];
+    const pool = [...getCustomDict(), ...BASE_LIST];
     for (const cand of pool) {
       if (cand === low || out.includes(cand)) continue;
       if (Math.abs(cand.length - q.length) > 2) continue;
@@ -608,6 +625,7 @@
   // Anota HTML ya renderizado (ej. líneas de Notas) envolviendo palabras mal escritas con subrayado rojo ondulado
   function annotateHtml(html) {
     if (!isEnabled() || !html) return html;
+    if (!_extLexiconLoaded && !_extLexiconLoading) loadExtendedLexicon();
     // Procesar solo segmentos fuera de etiquetas HTML (<...>) y fuera de entidades (&...;)
     return String(html).replace(/(<[^>]+>|&[a-zA-Z0-9#]+;)|([A-Za-zÁÉÍÓÚáéíóúÑñÜü]{3,})/g, (match, tagOrEnt, word) => {
       if (tagOrEnt) return tagOrEnt;
@@ -750,7 +768,11 @@
       };
 
       let deb = null;
-      ta.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(updateBar, 320); });
+      ta.addEventListener('focus', () => { if (isEnabled() && !_extLexiconLoaded && !_extLexiconLoading) loadExtendedLexicon(); }, { once: true });
+      ta.addEventListener('input', () => {
+        if (isEnabled() && !_extLexiconLoaded && !_extLexiconLoading) loadExtendedLexicon();
+        clearTimeout(deb); deb = setTimeout(updateBar, 320);
+      });
       ta.addEventListener('blur', updateBar);
       document.addEventListener('hadron:spellcheck-updated', updateBar);
     });
@@ -804,7 +826,7 @@
   }
 
   function init() {
-    loadExtendedLexicon();
+    // Carga diferida (lazy): es_ar_dict.txt solo se carga al abrir Notas o enfocar un campo de texto largo
     bindLongTextareas();
     bindGlobalNoteHover();
     bindOptionsControls();
@@ -824,7 +846,9 @@
     setEnabled,
     getCustomDict,
     addCustomWord,
+    importCustomDict,
     resetCustomDict,
+    loadExtendedLexicon,
     isKnownWord,
     getSuggestions,
     annotateHtml,

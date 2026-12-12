@@ -310,6 +310,7 @@ pub fn restore_manual_backup_bytes(
     let mut raw_cfg_val: Option<HadronConfig> = None;
     let mut pending_media: Vec<(String, Vec<u8>)> = Vec::new();
     let mut pending_notes: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut pending_media: Vec<(String, Vec<u8>)> = Vec::new();
 
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
@@ -355,6 +356,11 @@ pub fn restore_manual_backup_bytes(
             if entry.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
                 pending_notes.push((note_rel, buf));
             }
+        } else if let Some(media_rel) = extract_propiedades_rel_path(&name) {
+            let mut buf = Vec::new();
+            if entry.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
+                pending_media.push((media_rel, buf));
+            }
         }
     }
 
@@ -396,14 +402,21 @@ pub fn restore_manual_backup_bytes(
     }
 
     // Restaurar fotos y archivos de propiedades/ (incluso si la carpeta fue borrada)
+    // v1.3.5: En restauración total ("borrar todo"), vaciar notas previas para evitar notas residuales
     let mut restored_notes: usize = 0;
-    if !pending_notes.is_empty() {
-        let notes_dir = st.notes_dir();
-        let _ = fs::create_dir_all(&notes_dir);
-        for (fname, bytes) in pending_notes {
-            if atomic_write_bytes(&notes_dir.join(&fname), &bytes).is_ok() {
-                restored_notes += 1;
+    let notes_dir = st.notes_dir();
+    let _ = fs::create_dir_all(&notes_dir);
+    if let Ok(entries) = fs::read_dir(&notes_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                let _ = fs::remove_file(p);
             }
+        }
+    }
+    for (fname, bytes) in pending_notes {
+        if atomic_write_bytes(&notes_dir.join(&fname), &bytes).is_ok() {
+            restored_notes += 1;
         }
     }
     let mut photos_restored: usize = 0;
@@ -515,12 +528,14 @@ pub fn restore_selective_backup_bytes(
     let mut target_keys: Vec<&'static str> = Vec::new();
     for m in modules {
         let key: Option<&'static str> = match m.trim().to_lowercase().as_str() {
+            "properties" | "propiedades" | "cartera" => Some("properties"),
             "sold_records" | "vendido" => Some("sold_records"),
             "inquiries" | "consultas" | "busquedas" => Some("inquiries"),
             "clients" | "clientes" => Some("clients"),
             "calendar" | "calendario" | "tasks" | "tareas" => Some("tasks"),
             "weekly_activity" | "agenda_semanal" | "agenda" => Some("weekly_activity"),
             "notes" | "notas" => Some("notes"),
+            "spell_custom_dict" | "diccionario" | "dictionary" => Some("spell_custom_dict"),
             _ => None,
         };
         if let Some(k) = key {
@@ -627,6 +642,16 @@ pub fn restore_selective_backup_bytes(
             }
         }
         restored_counts.insert("notes".to_string(), json!(notes_restored));
+    }
+    if target_keys.contains(&"properties") && !pending_media.is_empty() {
+        let props_root = st.root.join("propiedades");
+        for (rel, bytes) in &pending_media {
+            let target = props_root.join(rel);
+            if let Some(parent) = target.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = atomic_write_bytes(&target, bytes);
+        }
     }
 
     if let Some(live_obj) = live_db.as_object_mut() {

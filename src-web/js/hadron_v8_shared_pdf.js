@@ -81,8 +81,64 @@
     if (!text) return '';
     return String(text)
       .replace(/\b(?:RAIZ|COD)[-\s]?\d{3,6}\b/gi, '')
+      .replace(/\r\n/g, '\n')
+      .replace(/[ \t]+\n/g, '\n')
       .replace(/\n{3,}/g, '\n\n')
       .trim();
+  }
+
+  function estimateVisualLines(text, charsPerLine) {
+    if (!text) return 0;
+    const cpl = Math.max(40, charsPerLine || 86);
+    let lines = 0;
+    for (const rawLine of String(text).split('\n')) {
+      const len = rawLine.trim().length;
+      lines += len === 0 ? 0.65 : Math.max(1, Math.ceil(len / cpl));
+    }
+    return lines;
+  }
+
+  function splitByVisualLines(text, maxLines, charsPerLine) {
+    const clean = String(text || '').trim();
+    if (!clean) return { head: '', tail: '' };
+    const totalLines = estimateVisualLines(clean, charsPerLine);
+    if (totalLines <= maxLines) return { head: clean, tail: '' };
+
+    const paragraphs = clean.split('\n');
+    const headParts = [];
+    let used = 0;
+    let idx = 0;
+    for (; idx < paragraphs.length; idx++) {
+      const p = paragraphs[idx];
+      const pLines = p.trim().length === 0 ? 0.65 : Math.max(1, Math.ceil(p.trim().length / charsPerLine));
+      if (used + pLines <= maxLines) {
+        headParts.push(p);
+        used += pLines;
+      } else {
+        // Si todavía queda espacio razonable en el bloque, partir el párrafo por oración o espacio
+        const remLines = maxLines - used;
+        if (remLines >= 2 && p.trim().length > 80) {
+          const maxChars = Math.floor(remLines * charsPerLine);
+          let cut = p.lastIndexOf('. ', maxChars);
+          if (cut < maxChars * 0.5) cut = p.lastIndexOf(' ', maxChars);
+          if (cut >= 60) {
+            headParts.push(p.slice(0, cut + 1).trim());
+            const restOfP = p.slice(cut + 1).trim();
+            const tailParts = restOfP ? [restOfP, ...paragraphs.slice(idx + 1)] : paragraphs.slice(idx + 1);
+            return { head: headParts.join('\n').trim(), tail: tailParts.join('\n').trim() };
+          }
+        }
+        break;
+      }
+    }
+    if (!headParts.length) {
+      const fallbackChars = Math.max(260, Math.floor(maxLines * charsPerLine));
+      let cut = clean.lastIndexOf('. ', fallbackChars);
+      if (cut < fallbackChars * 0.5) cut = clean.lastIndexOf(' ', fallbackChars);
+      if (cut < 120) cut = fallbackChars;
+      return { head: clean.slice(0, cut + 1).trim(), tail: clean.slice(cut + 1).trim() };
+    }
+    return { head: headParts.join('\n').trim(), tail: paragraphs.slice(idx).join('\n').trim() };
   }
 
   function getCleanPhotos(prop) {
@@ -135,19 +191,39 @@
     const rawPreferredDesc = String(prop.postText || '').trim() || String(prop.description || '').trim();
     const desc = sanitizeCommercialText(rawPreferredDesc);
     const hasMap = Boolean(opts && opts.staticMapDataUrl);
-    const PDF_CFG = (window.HADRON_CONSTANTS && window.HADRON_CONSTANTS.PDF_A4) || { MAX_P1_CHARS_WITH_MAP: 380, MAX_P1_CHARS_NO_MAP: 740 };
-    const maxP1Chars = hasMap ? Math.min(380, PDF_CFG.MAX_P1_CHARS_WITH_MAP) : Math.min(740, PDF_CFG.MAX_P1_CHARS_NO_MAP);
+    // Opción A (v1.3.5): Flujo dinámico adaptativo según cantidad real de specs, mapa y líneas visuales
+    const shownSpecsCount = Math.min(specs.length, 12);
+    const specRows = Math.ceil(shownSpecsCount / 3);
+    const extraSpecLines = Math.max(0, 4 - specRows) * 2.2;
+    const baseLinesP1 = (hasMap ? 10.5 : 18.5) + extraSpecLines;
+    const charsPerLineP1 = 88;
+    const totalDescLines = estimateVisualLines(desc, charsPerLineP1);
+
     let descPage1 = desc;
     let descOverflow = '';
-    if (desc.length > maxP1Chars) {
-      let cut = desc.lastIndexOf('\n', maxP1Chars);
-      if (cut < maxP1Chars * 0.55) cut = desc.lastIndexOf('. ', maxP1Chars);
-      if (cut < maxP1Chars * 0.55) cut = desc.lastIndexOf(' ', maxP1Chars);
-      if (cut < 120) cut = maxP1Chars;
-      descPage1 = desc.slice(0, cut + 1).trim();
-      descOverflow = desc.slice(cut + 1).trim();
+    let descFontPx = '10.6px';
+    if (totalDescLines > baseLinesP1) {
+      // Si el excedente es pequeño (<= 3 líneas), absorberlo en Página 1 bajando levemente la tipografía para evitar huérfanas
+      if (totalDescLines <= baseLinesP1 + 3.2) {
+        descPage1 = desc;
+        descOverflow = '';
+        descFontPx = '9.4px';
+      } else {
+        const split = splitByVisualLines(desc, baseLinesP1 + 1.0, charsPerLineP1);
+        descPage1 = split.head;
+        descOverflow = split.tail;
+        // Evitar página 2 casi vacía por pocas palabras sobrantes
+        if (descOverflow && estimateVisualLines(descOverflow, charsPerLineP1) <= 2.2 && descOverflow.length <= 160) {
+          descPage1 = desc;
+          descOverflow = '';
+          descFontPx = '9.3px';
+        } else {
+          descFontPx = estimateVisualLines(descPage1, charsPerLineP1) > baseLinesP1 - 1 ? '9.7px' : '10.2px';
+        }
+      }
+    } else if (totalDescLines > baseLinesP1 * 0.72) {
+      descFontPx = '10.1px';
     }
-    const descFontPx = descPage1.length > 620 ? '9.6px' : (descPage1.length > 420 ? '10.2px' : '10.8px');
     const photos = getCleanPhotos(prop);
     const folder = prop.folderName || '';
     const photoUrl = (ph) => folder
@@ -282,7 +358,7 @@
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <title>Ficha Compartida — ${escHtml(address)}</title>
+  <title>${escHtml(address)}</title>
   <style>
     @page { size: A4 portrait; margin: 0; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -360,18 +436,18 @@
     .spec-label { font-size: 9px; font-weight: 600; text-transform: uppercase; color: #8e8e93; }
     .spec-value { font-size: 11px; font-weight: 600; color: #1c1c1e; margin-top: 2px; line-height: 1.25; }
     .desc-box {
-      font-size: 10.5px; line-height: 1.42; color: #2c2c2e;
+      font-size: 10.4px; line-height: 1.40; color: #2c2c2e;
       background: #fafafa; border: 1px solid #ececef; border-radius: 8px;
-      padding: 8px 10px; flex: 1; min-height: 0; overflow: hidden;
+      padding: 8px 11px; flex: 0 1 auto; min-height: 0; overflow: hidden;
     }
     .desc-cont-note {
       margin-top: 5px; font-size: 9px; font-weight: 700; color: #0a84ff; text-align: right;
     }
     .desc-box-cont {
-      font-size: 10.6px; line-height: 1.48; color: #2c2c2e;
+      font-size: 10.5px; line-height: 1.48; color: #2c2c2e;
       background: #fafafa; border: 1px solid #ececef; border-radius: 8px;
       padding: 12px 14px; margin-bottom: 10px;
-      flex: 1; overflow: visible; white-space: normal; word-break: break-word;
+      flex: 0 1 auto; overflow: visible; white-space: normal; word-break: break-word;
     }
     .p2-header {
       display: flex; justify-content: space-between; align-items: center; gap: 12px;
@@ -464,7 +540,8 @@
     if (document.body.classList.contains('hadron-mobile')) {
       try {
         const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-        const fname = `FICHA_${(prop && prop.code) || 'PROPIEDAD'}.html`;
+        const safeAddr = String((prop && prop.address) || (prop && prop.code) || 'PROPIEDAD').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+        const fname = `${safeAddr || 'Propiedad'}.html`;
         const file = new File([blob], fname, { type: 'text/html' });
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           await navigator.share({ title: fname, files: [file] });

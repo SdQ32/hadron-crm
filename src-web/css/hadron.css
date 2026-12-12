@@ -381,3 +381,63 @@
     max-height: none !important;
   }
 }
+
+
+/* v1.3.5: Casilleros circulares Cupertino */
+input[type="checkbox"].cu-check-circle,
+#chkSelectAllProps,
+[data-prop-sel],
+[data-note-sel],
+.sel-restore-mod {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.06);
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+input[type="checkbox"].cu-check-circle:hover,
+#chkSelectAllProps:hover,
+[data-prop-sel]:hover,
+[data-note-sel]:hover,
+.sel-restore-mod:hover {
+  border-color: rgba(100, 210, 255, 0.75);
+  background: rgba(10, 132, 255, 0.14);
+}
+input[type="checkbox"].cu-check-circle:checked,
+#chkSelectAllProps:checked,
+[data-prop-sel]:checked,
+[data-note-sel]:checked,
+.sel-restore-mod:checked {
+  background: #0a84ff;
+  border-color: #0a84ff;
+}
+input[type="checkbox"].cu-check-circle:checked::after,
+#chkSelectAllProps:checked::after,
+[data-prop-sel]:checked::after,
+[data-note-sel]:checked::after,
+.sel-restore-mod:checked::after {
+  content: "";
+  width: 5px;
+  height: 8px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) translate(-0.5px, -1px);
+}
+/* v1.3.5: Layout limpio para modal de Nueva Consulta */
+#modalCrmAddInquiry #formAddInquiry {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+  padding: 0 !important;
+}
+#modalCrmAddInquiry #formAddInquiry .span-2 {
+  grid-column: span 2 / span 2 !important;
+}

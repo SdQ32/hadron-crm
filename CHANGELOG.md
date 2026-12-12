@@ -1,5 +1,17 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.3.5] - 2026-12-11
+### Corregido y Mejorado
+- **Confirmación real dentro de Tauri al eliminar en bloque**: corregido el bug de borrado previo a la confirmación en Propiedades y Notas; ahora espera confirmación nativa in-app (`HadronConfirm`) antes de borrar.
+- **Edición en bloque rediseñada y checkboxes circulares**: simplificada la barra masiva de propiedades (Estado de publicación, Mercado y Cambio de prefijo conservando numeración), eliminado el botón "Limpiar" y estilizados los casilleros con estética circular Cupertino.
+- **Origen propio por prefijo con o sin guión**: normalizado `RAGUSA-` / `RAGUSA` en Rust y JS, con recálculo instantáneo al guardar Opciones.
+- **Formularios de Consultas y `Ctrl+K`**: corregida la grilla de 2 columnas del modal de Nueva Consulta / Matching, reubicado el buscador a la izquierda del botón `+ Nueva Consulta`, y `Ctrl+K -> Nuevo Cliente` abre directamente el formulario de alta.
+- **Parser de portales, códigos automáticos y orientación**: operación priorizada desde URL (`vecl*` -> Venta, `alcl*` -> Alquiler), generación automática de códigos según portal (`ZONAPROP-`, `ARGEN-`, `PROPIA-`, `ADINCO-`, `ML-`, `REMAX-`), y detección de abreviaturas cardinales (`N`, `S`, `E`, `O`, `NE`, `NO`, `SE`, `SO`).
+- **Georreferenciación SIG Rosario**: diccionario de alias de calles (`Fraga` -> `Rosendo María Fraga`, `Oroño`, `Entre Ríos`, etc.), filtro estricto `departamento=Rosario`, guardia anti-Hipódromo Independencia y precarga automática de propiedades con coordenadas base.
+- **Backup integral y restauración limpia**: selección directa de carpeta sin subcarpeta redundante, módulo de Cartera de Propiedades y Diccionario Personal en restauración selectiva, borrado completo de notas previas en restauración total y recarga inmediata de notas.
+- **PDF Compartido adaptativo (Opción A) + nombre por dirección**: ajuste dinámico por líneas visuales y cantidad de especificaciones (sin recuadro vacío largo ni saltos huérfanos) y título del documento igual a la dirección del inmueble.
+- **Optimización de RAM**: carga diferida (*lazy*) del diccionario masivo `es_ar_dict.txt`, eliminación de estructuras duplicadas en memoria JS, `PRAGMA cache_size = -2000` + `PRAGMA shrink_memory` en SQLite, `keepBuffer: 1` en mapa Leaflet y decodificación asíncrona de miniaturas.
+
 ## [1.3.4c] — 2026-12-11 (Estable — Corrección Desconcatenación ZonaProp/Adinco en Tests Unitarios)
 
 ### Correcciones

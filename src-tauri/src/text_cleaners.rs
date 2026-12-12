@@ -745,9 +745,27 @@ pub fn extract_property_factors(
         String::new()
     };
 
-    // 4. Orientación
-    let orientation = if let Some(cap) = cached_regex(r"(?i)orientaci[oó]n\s*:\s*([^\|\n,;]+)").captures(&full) {
-        cap[1].trim().to_string()
+    // 4. Orientación (soporta nombres completos y siglas N, S, E, O, NE, NO, SE, SO)
+    let normalize_ori = |raw: &str| -> String {
+        let up = raw.trim().trim_matches('.').to_uppercase();
+        match up.as_str() {
+            "N" | "NORTE" => "Norte".to_string(),
+            "S" | "SUR" => "Sur".to_string(),
+            "E" | "ESTE" => "Este".to_string(),
+            "O" | "W" | "OESTE" => "Oeste".to_string(),
+            "NE" | "NORESTE" => "Noreste".to_string(),
+            "NO" | "NW" | "NOROESTE" => "Noroeste".to_string(),
+            "SE" | "SURESTE" | "SUDESTE" => "Sureste".to_string(),
+            "SO" | "SW" | "SUROESTE" | "SUDOESTE" => "Suroeste".to_string(),
+            "FRENTE" => "Frente".to_string(),
+            "CONTRAFRENTE" => "Contrafrente".to_string(),
+            _ => raw.trim().to_string(),
+        }
+    };
+    let orientation = if let Some(cap) = cached_regex(r"(?i)orientaci[oó]n\s*[:=]?\s*(NE|NO|SE|SO|NW|SW|Noreste|Noroeste|Sureste|Suroeste|Sudeste|Sudoeste|Norte|Sur|Este|Oeste|Frente|Contrafrente|[NSEO])\b").captures(&full) {
+        normalize_ori(&cap[1])
+    } else if let Some(cap) = cached_regex(r"(?i)(?:^|[\|\n·,;])\s*(NE|NO|SE|SO|[NSEO])\s*(?:$|[\|\n·,;])").captures(features) {
+        normalize_ori(&cap[1])
     } else if norm.contains("orientacion noreste") || norm.contains("al noreste") {
         "Noreste".to_string()
     } else if norm.contains("orientacion noroeste") || norm.contains("al noroeste") {
@@ -797,7 +815,12 @@ pub fn classify_property_origin(
 ) -> &'static str {
     let code_up = code.trim().to_uppercase();
     let pref_up = agency_prefix.trim().to_uppercase();
-    if !pref_up.is_empty() && code_up.starts_with(&pref_up) {
+    let pref_base = pref_up.trim_end_matches('-');
+    if !pref_base.is_empty()
+        && (code_up.starts_with(&format!("{pref_base}-"))
+            || code_up.starts_with(&pref_up)
+            || code_up == pref_base)
+    {
         return "Inmobiliaria propia";
     }
     let p_low = portal.trim().to_lowercase();
@@ -1109,5 +1132,18 @@ mod tests {
         let glued = "Dormitorios: 3 Baños: 2 Sup. total: 120 m²";
         let out_glued = deconcatenate_real_estate_text(glued);
         assert!(out_glued.contains("Dormitorios: 3\nBaños: 2\nSup. total: 120 m²"), "got: {out_glued}");
+    }
+
+    #[test]
+    fn test_v135_orientation_abbreviations_and_hyphen_prefix() {
+        let f_n = extract_property_factors("Dormitorios: 2 | Orientación: N", "", "Mitre 500", "Rosario");
+        assert_eq!(f_n.orientation, "Norte");
+        let f_o = extract_property_factors("Dormitorios: 2 | O | Balcón", "", "Mitre 500", "Rosario");
+        assert_eq!(f_o.orientation, "Oeste");
+        let f_se = extract_property_factors("Orientación SE", "", "Mitre 500", "Rosario");
+        assert_eq!(f_se.orientation, "Sureste");
+
+        assert_eq!(classify_property_origin("DEMO-1234", "Web", "", "DEMO-"), "Inmobiliaria propia");
+        assert_eq!(classify_property_origin("DEMO-1234", "Web", "", "DEMO"), "Inmobiliaria propia");
     }
 }

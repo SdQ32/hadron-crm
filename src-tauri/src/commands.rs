@@ -1530,20 +1530,8 @@ pub async fn cmd_pick_folder(app: tauri::AppHandle) -> Result<Value, String> {
 
         match picked {
             Some(fp) => {
-                let picked_path = fp.into_path().map_err(|e| e.to_string())?;
-                let default_folder = crate::constants::default_workspace_folder_name();
-                let already_workspace = picked_path.join("cartera.db").exists()
-                    || picked_path.join("database.json").exists()
-                    || picked_path
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .map(|n| n.eq_ignore_ascii_case(default_folder))
-                        .unwrap_or(false);
-                let p = if already_workspace {
-                    picked_path
-                } else {
-                    picked_path.join(default_folder)
-                };
+                // v1.3.5: Usar directamente la carpeta elegida por el usuario sin anidar subcarpeta extra
+                let p = fp.into_path().map_err(|e| e.to_string())?;
                 let p_str = p.to_string_lossy().to_string();
                 let mut cfg = WorkspaceStorage::load_config(&app);
                 cfg.workspace_dir = Some(p_str.clone());

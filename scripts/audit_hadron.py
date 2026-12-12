@@ -208,6 +208,15 @@ def audit_ring_4():
             if f"{col}:" not in snippet:
                 fail(ring, f"executeSelectiveRestore no recarga la colección `{col}` tras restaurar backup")
 
+    const_txt = read_text(os.path.join(RS_DIR, "constants.rs"))
+    if '"spell_custom_dict"' not in const_txt:
+        fail(ring, "constants.rs no incluye `spell_custom_dict` en DEFAULT_CRM_KEYS para backup integral")
+    if '"properties"' not in backups_txt or '"spell_custom_dict"' not in backups_txt:
+        fail(ring, "backups.rs debe soportar restauración selectiva de `properties` y `spell_custom_dict`")
+    spell_js = read_text(os.path.join(JS_DIR, "hadron_spellcheck.js"))
+    if "importCustomDict" not in spell_js:
+        fail(ring, "hadron_spellcheck.js no expone `importCustomDict` para restaurar diccionario desde backup")
+
 
 # =============================================================================
 # ANILLO 5: PRIVACIDAD E HIGIENE DE REPOSITORIO PÚBLICO

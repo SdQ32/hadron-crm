@@ -580,18 +580,16 @@
             <button id="btnTableExportExcel" type="button" class="cu-btn-green px-3.5 py-1.5 text-xs font-semibold">Exportar Excel</button>
           </div>
         </div>
-                <div id="propBulkBar" class="hidden flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-[#0a84ff]/15 border border-[#0a84ff]/35 text-xs mb-2">
+        <div id="propBulkBar" class="hidden flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-[#0a84ff]/15 border border-[#0a84ff]/35 text-xs mb-2">
           <span id="propBulkCount" class="font-semibold text-[#64d2ff]">0 seleccionadas</span>
           <select id="propBulkField" class="cu-input px-2 py-1 text-xs">
-            <option value="marketStatus">Estado comercial</option>
-            <option value="operationType">Operación (Venta/Alquiler)</option>
-            <option value="propertyOrigin">Origen (Propia/Red/Directo)</option>
-            <option value="location">Localidad</option>
+            <option value="mpStatus">Estado de publicación</option>
+            <option value="marketStatus">Mercado</option>
+            <option value="codePrefix">Cambio de prefijo (conserva número)</option>
           </select>
-          <input id="propBulkValue" type="text" placeholder="Nuevo valor (ej. Reservada, Venta, Rosario...)" class="cu-input px-2.5 py-1 text-xs min-w-[200px]" />
+          <input id="propBulkValue" type="text" placeholder="Nuevo valor (ej. Publicada, Reservada, PREFIJO-)" class="cu-input px-2.5 py-1 text-xs min-w-[220px]" />
           <button id="btnPropBulkApply" type="button" class="cu-btn-primary px-3 py-1 text-xs font-semibold">Aplicar a todas</button>
           <button id="btnPropBulkDelete" type="button" class="cu-btn-danger px-3 py-1 text-xs font-semibold">Eliminar seleccionadas</button>
-          <button id="btnPropBulkClear" type="button" class="cu-btn-secondary px-2 py-1 text-xs">Limpiar</button>
         </div>
 <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse text-xs">
@@ -1628,12 +1626,14 @@
       </p>
       <div class="space-y-2 cu-elevated p-3.5">
         <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d] mb-1">Módulos a recuperar</div>
+        <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="properties" checked /><span><strong>Cartera de Propiedades</strong> (fichas y fotos)</span></label>
         <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="sold_records" checked /><span><strong>Vendido</strong> (historial de cierres y ventas)</span></label>
         <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="inquiries" checked /><span><strong>Consultas y Búsquedas</strong> (leads y matching)</span></label>
         <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="clients" checked /><span><strong>Clientes</strong> (fichas y vínculos)</span></label>
         <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="calendar" checked /><span><strong>Calendario</strong> (tareas y eventos)</span></label>
         <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="weekly_activity" checked /><span><strong>Agenda Semanal</strong> (actividades registradas)</span></label>
         <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="notes" checked /><span><strong>Notas (.md)</strong> (notas Markdown y categorías)</span></label>
+        <label class="flex items-center gap-2 text-xs text-white/90 cursor-pointer"><input type="checkbox" class="sel-restore-mod" value="spell_custom_dict" checked><span>Diccionario Personal</span></label>
       </div>
       <div class="flex flex-col gap-2 pt-2 border-t border-white/10">
         <button id="btnRunSelectiveRestore" type="button" class="cu-btn-primary w-full py-2 text-xs font-semibold">Sumar y actualizar módulos marcados (.ZIP)</button>
@@ -2133,7 +2133,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.4c</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.5</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>

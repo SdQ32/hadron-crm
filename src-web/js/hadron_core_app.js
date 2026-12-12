@@ -228,9 +228,11 @@
           state.speech_templates = d.speech_templates || [];
           state.tasks = d.tasks || [];
           state.business_goals = d.business_goals || [];
+          if (Array.isArray(d.spell_custom_dict) && d.spell_custom_dict.length && window.HadronSpellcheck?.importCustomDict) { window.HadronSpellcheck.importCustomDict(d.spell_custom_dict, false); }
           if (d.rigid_property_types) state.rigidPropertyTypes = d.rigid_property_types;
           if (d.rigid_operation_types) state.rigidOperationTypes = d.rigid_operation_types;
           if (d.next_raiz_code) state.nextRaizCode = d.next_raiz_code;
+          setTimeout(() => window.HadronSIG?.preloadMissingCoords?.(state.properties || []), 1200);
           populateRigidSelects();
           document.getElementById('appVersionBadge').textContent = 'v' + state.version;
           document.getElementById('brandStatusTooltip').title = `Proyecto: hadron (RAÍZ) v${state.version} · ${d.workspace_dir || ''}`;
@@ -240,10 +242,13 @@
           if (agPrefEl) agPrefEl.value = state.config.agency_code_prefix || '';
       window.HadronResolvePropertyOrigin = (prop) => {
         if (!prop) return 'Vendedor directo';
-        const pref = String((state.config && state.config.agency_code_prefix) || '').trim().toUpperCase();
+        const prefRaw = String((state.config && state.config.agency_code_prefix) || '').trim().toUpperCase();
+        const prefBase = prefRaw.replace(/-+$/, '');
         const codeUp = String(prop.code || '').trim().toUpperCase();
-        if (pref && codeUp.startsWith(pref)) return 'Inmobiliaria propia';
-        if (prop.propertyOrigin && prop.propertyOrigin !== 'Vendedor directo') return prop.propertyOrigin;
+        if (prefBase && (codeUp.startsWith(prefBase + '-') || codeUp.startsWith(prefRaw) || codeUp === prefBase)) {
+          return 'Inmobiliaria propia';
+        }
+        if (prop.propertyOrigin && prop.propertyOrigin !== 'Vendedor directo' && prop.propertyOrigin !== 'Inmobiliaria propia') return prop.propertyOrigin;
         const pLow = String(prop.sourcePortal || '').toLowerCase();
         const uLow = String(prop.url || '').toLowerCase();
         if (/(zonaprop|adinco|argenprop|propia|inmobiliaria)/i.test(pLow + ' ' + uLow)) return 'Red de corredores';
@@ -625,7 +630,7 @@
               card.className = `rounded-xl overflow-hidden border select-none cursor-grab active:cursor-grabbing transition-all ${ph.included ? 'border-white/15 hover:border-[#0a84ff]' : 'border-[#ff453a]/40 opacity-55'}`;
               card.innerHTML = `
                 <div class="relative aspect-[4/3] bg-black">
-                  <img src="/api/photo/${encodeURIComponent(prop.folderName)}/${encodeURIComponent(ph.file || ph.name || '')}" class="w-full h-full object-cover pointer-events-none" loading="lazy" />
+                  <img src="/api/photo/${encodeURIComponent(prop.folderName)}/${encodeURIComponent(ph.file || ph.name || '')}" class="w-full h-full object-cover pointer-events-none" loading="lazy" decoding="async" />
                   <span class="absolute top-1.5 left-1.5 text-[10px] font-mono-code px-1.5 py-0.5 rounded-md bg-black/70 text-white">#${globalIdx + 1}</span>
                   <button type="button" data-toggle-inc="1" class="absolute top-1.5 right-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${ph.included ? 'bg-[#30d158] text-black' : 'bg-[#ff453a] text-white'}">${ph.included ? 'OK' : 'Desc.'}</button>
                 </div>
@@ -1417,14 +1422,20 @@
           if (!r.ok) throw new Error(d.detail || 'Error al restaurar backup');
           if (d.status === 'cancelled') return;
           state.properties = d.properties || [];
-          state.clients = d.clients || state.clients;
-          state.inquiries = d.inquiries || state.inquiries;
-          state.weekly_activity = d.weekly_activity || state.weekly_activity;
-          state.sold_records = d.sold_records || state.sold_records;
-          state.speech_templates = d.speech_templates || state.speech_templates;
-          state.tasks = d.tasks || state.tasks;
-          state.business_goals = d.business_goals || state.business_goals;
+          state.clients = d.clients || [];
+          state.inquiries = d.inquiries || [];
+          state.weekly_activity = d.weekly_activity || [];
+          state.sold_records = d.sold_records || [];
+          state.speech_templates = d.speech_templates || [];
+          state.tasks = d.tasks || [];
+          state.business_goals = d.business_goals || [];
+          if (Array.isArray(d.spell_custom_dict) && window.HadronSpellcheck?.importCustomDict) {
+            window.HadronSpellcheck.importCustomDict(d.spell_custom_dict, true);
+          }
           state.selectedId = state.properties[0]?.id || null;
+          if (window.HadronNotes && typeof window.HadronNotes.loadNotes === 'function') {
+            await window.HadronNotes.loadNotes();
+          }
           renderAll();
           if (window.HadronApp && window.HadronApp.syncEverything) window.HadronApp.syncEverything();
           if (window.HadronV65) window.HadronV65.showRestoreReport(d);
@@ -1508,16 +1519,10 @@
         const cnt = document.getElementById('propBulkCount');
         if (cnt) cnt.textContent = `${n} seleccionada(s)`;
       });
-      document.getElementById('btnPropBulkClear')?.addEventListener('click', () => {
-        if (window._hadronSelectedPropIds) window._hadronSelectedPropIds.clear();
-        const chkAll = document.getElementById('chkSelectAllProps');
-        if (chkAll) chkAll.checked = false;
-        renderTable();
-      });
       document.getElementById('btnPropBulkApply')?.addEventListener('click', () => {
         const ids = window._hadronSelectedPropIds || new Set();
         if (!ids.size) return;
-        const field = document.getElementById('propBulkField')?.value || 'marketStatus';
+        const field = document.getElementById('propBulkField')?.value || 'mpStatus';
         const val = (document.getElementById('propBulkValue')?.value || '').trim();
         if (!val) { toast('Ingresá el nuevo valor para aplicar en lote.', 'warn'); return; }
         let updated = 0;
@@ -1526,25 +1531,41 @@
           if (field === 'marketStatus') {
             p.tracking = p.tracking || {};
             p.tracking.marketStatus = val;
-          } else {
-            p[field] = val;
-            if (field === 'operationType') p.type = `${p.propertyType || 'Propiedad'} · ${val}`;
+          } else if (field === 'mpStatus') {
+            p.mpStatus = val;
+          } else if (field === 'codePrefix') {
+            const cleanPref = val.toUpperCase().replace(/-+$/, '');
+            if (!cleanPref) return;
+            const curCode = String(p.code || '').trim();
+            const mNum = curCode.match(/(\d+\s*)$/);
+            const numPart = mNum ? mNum[1].trim() : curCode.replace(/^[A-Za-z]+-?/, '');
+            p.code = numPart ? `${cleanPref}-${numPart}` : cleanPref;
+            if (window.HadronResolvePropertyOrigin) {
+              p.propertyOrigin = window.HadronResolvePropertyOrigin(p);
+            }
           }
           updated += 1;
         });
         markDirty();
         renderAll();
-        toast(`Actualizadas ${updated} propiedades.`, 'ok');
+        toast(`Actualizadas ${updated} propiedad(es).`, 'ok');
       });
-      document.getElementById('btnPropBulkDelete')?.addEventListener('click', () => {
+      document.getElementById('btnPropBulkDelete')?.addEventListener('click', async () => {
         const ids = window._hadronSelectedPropIds || new Set();
         if (!ids.size) return;
-        if (!window.confirm(`¿Eliminar ${ids.size} propiedades seleccionadas de la cartera?`)) return;
+        const count = ids.size;
+        const ok = window.HadronConfirm
+          ? await window.HadronConfirm('Eliminar propiedades seleccionadas', `¿Eliminar definitivamente ${count} propiedad(es) seleccionada(s) de la cartera? Esta acción no se puede deshacer.`, 'Sí, eliminar', true)
+          : false;
+        if (!ok) return;
         state.properties = state.properties.filter(p => !ids.has(p.id));
         ids.clear();
+        const chkAll = document.getElementById('chkSelectAllProps');
+        if (chkAll) chkAll.checked = false;
+        document.getElementById('propBulkBar')?.classList.add('hidden');
         markDirty();
         renderAll();
-        toast('Propiedades eliminadas.', 'ok');
+        toast(`${count} propiedad(es) eliminada(s).`, 'ok');
       });
       document.getElementById('btnCloseFullWarnModal')?.addEventListener('click', () => toggleFullWarnModal(false));
       document.getElementById('btnCancelFullWarnModal')?.addEventListener('click', () => toggleFullWarnModal(false));
@@ -1648,7 +1669,15 @@
       document.getElementById('btnSaveConfig').addEventListener('click', async () => {
         const payload = { base_url: document.getElementById('cfgBaseUrl').value.trim(), agency_code_prefix: (document.getElementById('cfgAgencyPrefix')?.value || '').trim().toUpperCase(), gemini_api_key: document.getElementById('cfgApiKey').value.trim(), gemini_model: document.getElementById('cfgModel').value, autosave_seconds: Number(document.getElementById('cfgAutosave').value) || 30 };
         const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-        if (r.ok) { toggleOptionsModal(false); toast('Configuración guardada.', 'success'); }
+        if (r.ok) {
+          state.config = Object.assign(state.config || {}, payload);
+          if (window.HadronResolvePropertyOrigin) {
+            (state.properties || []).forEach(p => { p.propertyOrigin = window.HadronResolvePropertyOrigin(p); });
+          }
+          renderAll();
+          toggleOptionsModal(false);
+          toast('Configuración guardada.', 'success');
+        }
       });
 
       document.getElementById('searchInput')?.addEventListener('input', renderQueue);

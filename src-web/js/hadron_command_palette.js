@@ -45,7 +45,11 @@
         run: () => {
           document.querySelector('[data-main-tab="crm"]')?.click();
           document.querySelector('[data-crm-tab="clientes"]')?.click();
-          setTimeout(() => document.getElementById('clName')?.focus(), 80);
+          setTimeout(() => {
+            const btn = document.getElementById('btnOpenModalAddClient');
+            if (btn) btn.click();
+            setTimeout(() => document.getElementById('clName')?.focus(), 60);
+          }, 80);
         }
       },
       {

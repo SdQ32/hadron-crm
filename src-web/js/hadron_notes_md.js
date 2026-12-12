@@ -460,7 +460,10 @@
       document.getElementById('btnNotesBulkDelete')?.addEventListener('click', async () => {
         const ids = Array.from(this.selectedNoteIds || []);
         if (!ids.length) return;
-        if (!window.confirm(`¿Eliminar ${ids.length} notas seleccionadas?`)) return;
+        const ok = window.HadronConfirm
+          ? await window.HadronConfirm('Eliminar notas seleccionadas', `¿Eliminar definitivamente ${ids.length} nota(s) seleccionada(s)? Esta acción no se puede deshacer.`, 'Sí, eliminar', true)
+          : false;
+        if (!ok) return;
         for (const id of ids) {
           const n = this.notes.find(x => x.id === id);
           if (!n) continue;
