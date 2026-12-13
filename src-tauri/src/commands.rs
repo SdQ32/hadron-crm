@@ -553,6 +553,9 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
     if let Some(cr) = payload.get("broker_credential").and_then(|v| v.as_str()) {
         cfg.broker_credential = Some(cr.trim().to_string());
     }
+    if let Some(pib) = payload.get("pdf_include_broker").and_then(|v| v.as_bool()) {
+        cfg.pdf_include_broker = Some(pib);
+    }
     if let Some(pc) = payload.get("profile_configured").and_then(|v| v.as_bool()) {
         cfg.profile_configured = Some(pc);
     }

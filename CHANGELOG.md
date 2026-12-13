@@ -1,3 +1,10 @@
+## [v1.4.0-nightly.4] - Nightly Windows (Corrección Fichas CRM + Diseño Compacto + Keybinds + Backup Config + Animaciones)
+- **Fix crítico Fichas en Clientes y Consultas:** se incorporaron los scripts `./js/hadron_v140_clients_workspace.js` y `./js/hadron_v140_inquiries_workspace.js` en `index.html` y se sumó un control automático de scripts huérfanos al Anillo 3 de auditoría.
+- **Reajuste de diseño y aprovechamiento vertical:** sub-pestañas de CRM y switch `Fichas / Base de Datos` de Propiedades integrados en menús desplegables glass bajo la barra superior; resumen de métricas CRM reubicado al pie; botón `+ Nueva` integrado en el encabezado de **Cartera local**; bloque de Propiedades unificado y márgenes superiores reducidos en todas las pestañas.
+- **Pestañas conectadas y animaciones 60fps:** pestañas multi-ficha conectadas visualmente a la ficha inferior con barra de acento animada, transición suave al cambiar entre `Fichas ↔ Base de Datos` y pestañas principales, y colapso más fluido del panel lateral derecho.
+- **Backup completo de configuración:** guardado y restauración automática de inmobiliaria, matrícula, preferencia de incluir matrícula en PDF compartido, prefijo propio, dominio y API Key/modelo de Gemini.
+- **Atajos de teclado y cierre con ruedita:** `Ctrl + W` y clic de ruedita cierran pestañas abiertas (Propiedades, Clientes, Consultas y Notas); además se sumaron `Ctrl + S`, `Ctrl + Tab` / `Ctrl + Shift + Tab`, `Alt + 1..5`, `Alt + N` y `Ctrl + B`.
+
 # Changelog — HADRON CRM Inmobiliario
 
 ## [1.4.0-nightly] - 2026-12-13 (Candidata Nightly Windows — Sprint 4 completo)

@@ -240,9 +240,30 @@
           document.getElementById('appVersionBadge').textContent = 'v' + state.version;
           document.getElementById('brandStatusTooltip').title = `Proyecto: hadron (RAÍZ) v${state.version} · ${d.workspace_dir || ''}`;
           document.getElementById('workspacePathLabel').textContent = d.workspace_dir || '';
-          document.getElementById('cfgBaseUrl').value = state.config.base_url || '';
-          const agPrefEl = document.getElementById('cfgAgencyPrefix');
-          if (agPrefEl) agPrefEl.value = state.config.agency_code_prefix || '';
+          const applyConfigToUi = (cfg) => {
+            const c = cfg || {};
+            const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
+            setVal('cfgBaseUrl', c.base_url || '');
+            setVal('cfgAgencyPrefix', c.agency_code_prefix || '');
+            setVal('cfgApiKey', c.gemini_api_key || '');
+            setVal('cfgModel', c.gemini_model || 'gemini-3.5-flash-lite');
+            setVal('cfgAutosave', c.autosave_seconds || 30);
+            if (c.broker_agency !== undefined && c.broker_agency !== null && String(c.broker_agency).trim()) {
+              setVal('cfgBrokerAgency', c.broker_agency);
+              localStorage.setItem('hadron_pdf_broker_agency', String(c.broker_agency).trim());
+            }
+            if (c.broker_credential !== undefined && c.broker_credential !== null && String(c.broker_credential).trim()) {
+              setVal('cfgBrokerCredential', c.broker_credential);
+              localStorage.setItem('hadron_pdf_broker_credential', String(c.broker_credential).trim());
+            }
+            if (typeof c.pdf_include_broker === 'boolean') {
+              const cb = document.getElementById('cfgPdfIncludeBroker');
+              if (cb) cb.checked = c.pdf_include_broker;
+              localStorage.setItem('hadron_pdf_include_broker', c.pdf_include_broker ? 'true' : 'false');
+            }
+          };
+          window.HadronApplyConfigToUi = applyConfigToUi;
+          applyConfigToUi(state.config);
       window.HadronResolvePropertyOrigin = (prop) => {
         if (!prop) return 'Vendedor directo';
         const prefRaw = String((state.config && state.config.agency_code_prefix) || '').trim().toUpperCase();
@@ -418,6 +439,12 @@
 
           bar.querySelectorAll('[data-prop-tab]').forEach(tabEl => {
             tabEl.addEventListener('click', (e) => {
+              const insp = document.getElementById('inspectorContent');
+              if (insp && !e.target.closest('[data-prop-tab-close]')) {
+                insp.classList.remove('hadron-tab-panel-reveal');
+                void insp.offsetWidth;
+                insp.classList.add('hadron-tab-panel-reveal');
+              }
               if (e.target.closest('[data-prop-tab-close]')) return;
               const id = tabEl.dataset.propTab;
               state.selectedId = id;
@@ -484,6 +511,7 @@
         document.getElementById('workspaceSplit').classList.toggle('hidden', state.viewMode !== 'split');
         document.getElementById('workspaceTable').classList.toggle('hidden', state.viewMode !== 'table');
         document.querySelectorAll('.view-mode-btn').forEach(x => x.classList.toggle('active', x.dataset.viewMode === state.viewMode));
+        if (window.HadronShortcutsUX?.syncDropdownActiveStates) window.HadronShortcutsUX.syncDropdownActiveStates();
 
         if (window.HadronPropTabs) window.HadronPropTabs.syncAndRender();
         renderQueue();
@@ -1538,6 +1566,10 @@
           state.speech_templates = d.speech_templates || [];
           state.tasks = d.tasks || [];
           state.business_goals = d.business_goals || [];
+          if (d.config && typeof d.config === 'object') {
+            state.config = Object.assign(state.config || {}, d.config);
+            if (window.HadronApplyConfigToUi) window.HadronApplyConfigToUi(state.config);
+          }
           if (Array.isArray(d.spell_custom_dict) && window.HadronSpellcheck?.importCustomDict) {
             window.HadronSpellcheck.importCustomDict(d.spell_custom_dict, true);
           }
@@ -1798,7 +1830,20 @@
         if (d.status === 'ok') { await loadFromBackend(); toast('Carpeta de trabajo actualizada.', 'success'); }
       });
       document.getElementById('btnSaveConfig').addEventListener('click', async () => {
-        const payload = { base_url: document.getElementById('cfgBaseUrl').value.trim(), agency_code_prefix: (document.getElementById('cfgAgencyPrefix')?.value || '').trim().toUpperCase(), gemini_api_key: document.getElementById('cfgApiKey').value.trim(), gemini_model: document.getElementById('cfgModel').value, autosave_seconds: Number(document.getElementById('cfgAutosave').value) || 30 };
+        const brokerAgencyVal = (document.getElementById('cfgBrokerAgency')?.value || '').trim();
+        const brokerCredVal = (document.getElementById('cfgBrokerCredential')?.value || '').trim();
+        const pdfIncEl = document.getElementById('cfgPdfIncludeBroker');
+        const pdfIncludeBrokerVal = pdfIncEl ? !!pdfIncEl.checked : true;
+        const payload = {
+          base_url: document.getElementById('cfgBaseUrl').value.trim(),
+          agency_code_prefix: (document.getElementById('cfgAgencyPrefix')?.value || '').trim().toUpperCase(),
+          gemini_api_key: document.getElementById('cfgApiKey').value.trim(),
+          gemini_model: document.getElementById('cfgModel').value,
+          autosave_seconds: Number(document.getElementById('cfgAutosave').value) || 30,
+          broker_agency: brokerAgencyVal,
+          broker_credential: brokerCredVal,
+          pdf_include_broker: pdfIncludeBrokerVal
+        };
         const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         if (r.ok) {
           state.config = Object.assign(state.config || {}, payload);

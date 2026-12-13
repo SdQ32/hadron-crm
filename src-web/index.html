@@ -64,17 +64,52 @@
         </div>
       </div>
 
-      <!-- Minimalist Centered Navigation with Sliding Underline -->
+      <!-- Minimalist Centered Navigation with Sliding Underline + Glass Dropdowns -->
       <nav id="mainNavBar" class="relative flex items-center justify-center gap-5 sm:gap-7 text-xs font-medium mx-auto">
-        <button type="button" data-main-tab="propiedades" class="main-tab-btn hadron-nav-tab active inline-flex items-center gap-1.5">
-          <i data-lucide="building-2" class="w-3.5 h-3.5"></i><span>Propiedades</span>
-        </button>
+        <div id="navPropWrap" class="hadron-nav-dd-wrap relative">
+          <button type="button" data-main-tab="propiedades" class="main-tab-btn hadron-nav-tab active inline-flex items-center gap-1.5">
+            <i data-lucide="building-2" class="w-3.5 h-3.5"></i><span>Propiedades</span>
+            <i data-lucide="chevron-down" class="w-3 h-3 opacity-60"></i>
+          </button>
+          <div id="navPropDropdown" class="hadron-nav-dropdown" role="menu">
+            <button type="button" data-nav-prop-view="split" class="hadron-nav-dropdown-item active">
+              <i data-lucide="layout-panel-left" class="w-3.5 h-3.5"></i>
+              <span>Fichas</span>
+              <span class="hadron-dd-dot"></span>
+            </button>
+            <button type="button" data-nav-prop-view="table" class="hadron-nav-dropdown-item">
+              <i data-lucide="table-2" class="w-3.5 h-3.5"></i>
+              <span>Base de Datos</span>
+              <span class="hadron-dd-dot"></span>
+            </button>
+          </div>
+        </div>
         <button type="button" data-main-tab="calendario" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
           <i data-lucide="calendar" class="w-3.5 h-3.5"></i><span>Calendario</span>
         </button>
-        <button type="button" data-main-tab="crm" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
-          <i data-lucide="users" class="w-3.5 h-3.5"></i><span>CRM</span>
-        </button>
+        <div id="navCrmWrap" class="hadron-nav-dd-wrap relative">
+          <button type="button" data-main-tab="crm" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
+            <i data-lucide="users" class="w-3.5 h-3.5"></i><span>CRM</span>
+            <i data-lucide="chevron-down" class="w-3 h-3 opacity-60"></i>
+          </button>
+          <div id="navCrmDropdown" class="hadron-nav-dropdown hadron-nav-dropdown-wide" role="menu">
+            <button type="button" data-nav-crm-tab="clientes" class="hadron-nav-dropdown-item active">
+              <span>👥</span><span>Clientes</span><span class="hadron-dd-dot"></span>
+            </button>
+            <button type="button" data-nav-crm-tab="consultas" class="hadron-nav-dropdown-item">
+              <span>💬</span><span>Consultas y Búsquedas</span><span class="hadron-dd-dot"></span>
+            </button>
+            <button type="button" data-nav-crm-tab="agenda" class="hadron-nav-dropdown-item">
+              <span>📆</span><span>Actividad Semanal</span><span class="hadron-dd-dot"></span>
+            </button>
+            <button type="button" data-nav-crm-tab="vendido" class="hadron-nav-dropdown-item">
+              <span>🏆</span><span>Vendido Acumulado</span><span class="hadron-dd-dot"></span>
+            </button>
+            <button type="button" data-nav-crm-tab="speech" class="hadron-nav-dropdown-item">
+              <span>✉️</span><span>Speech y Mensajería</span><span class="hadron-dd-dot"></span>
+            </button>
+          </div>
+        </div>
         <button type="button" data-main-tab="notas" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
           <i data-lucide="file-text" class="w-3.5 h-3.5"></i><span>Notas</span>
         </button>
@@ -101,42 +136,35 @@
     </div>
   </header>
 
-  <div class="max-w-[1680px] w-full mx-auto px-4 sm:px-5 py-4 flex-1 flex flex-col xl:flex-row gap-4 items-start">
-  <main class="flex-1 min-w-0 w-full space-y-5">
+  <div class="max-w-[1680px] w-full mx-auto px-3 sm:px-4 pt-2 pb-4 flex-1 flex flex-col xl:flex-row gap-3.5 items-start">
+  <main class="flex-1 min-w-0 w-full space-y-2.5">
 
     <!-- ===================================================================== -->
     <!-- MAIN TAB 1: PROPIEDADES, FORMULARIOS Y GRÁFICOS                       -->
     <!-- ===================================================================== -->
-    <section id="sectionPropiedades" class="space-y-4">
-      <!-- Compact Notes-Style Header + View Switcher + New Property Button -->
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
-          <h2 class="text-sm font-bold text-white tracking-tight">Propiedades</h2>
-          <span id="statProps" class="text-[11px] font-mono-code px-2 py-0.5 rounded-full bg-white/10 text-[#aeaeb2]">0</span>
-        </div>
-        <div class="flex items-center gap-2">
-          <div class="cu-segmented inline-flex items-center gap-0.5 text-xs font-medium">
-            <button type="button" data-view-mode="split" class="view-mode-btn cu-seg-btn active px-2.5 py-1.5">Fichas</button>
-            <button type="button" data-view-mode="table" class="view-mode-btn cu-seg-btn px-2.5 py-1.5">Base de Datos</button>
-          </div>
-          <button id="btnOpenNewProp" type="button" class="cu-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 shadow-lg shadow-blue-500/20">
-            <i data-lucide="plus" class="w-4 h-4"></i>
-            <span>Nueva Propiedad</span>
-          </button>
-        </div>
+    <section id="sectionPropiedades" class="space-y-2.5">
+      <!-- Controles sincronizados ocultos (el switch Fichas/Base de Datos ahora vive en el desplegable superior de Propiedades) -->
+      <div class="hidden" aria-hidden="true">
+        <span id="statProps">0</span>
+        <button type="button" data-view-mode="split" class="view-mode-btn active">Fichas</button>
+        <button type="button" data-view-mode="table" class="view-mode-btn">Base de Datos</button>
       </div>
 
-      <!-- SPLIT WORKSPACE VIEW -->
-      <div id="workspaceSplit" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <!-- Left Sidebar: Queue + Filters -->
-        <aside class="lg:col-span-4 cu-card overflow-hidden">
-          <div class="px-4 py-3 border-b border-white/10 bg-[#242426] space-y-2">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-1.5">
-                <h3 class="text-xs font-semibold uppercase tracking-wider text-[#98989d]">Cartera local</h3>
+      <!-- SPLIT WORKSPACE VIEW (bloque unificado: Cartera local + Pestañas conectadas + Ficha) -->
+      <div id="workspaceSplit" class="hadron-unified-split grid grid-cols-1 lg:grid-cols-12 gap-0 items-stretch cu-card overflow-hidden">
+        <!-- Left Sidebar: Queue + Filters + Nueva Propiedad -->
+        <aside class="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-white/10 bg-[#1e1e21]/70 flex flex-col">
+          <div class="px-3.5 py-2.5 border-b border-white/10 bg-[#242426] space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-[#98989d] truncate">Cartera local</h3>
+                <span id="queueCount" class="text-[11px] font-mono-code px-1.5 py-0.5 rounded-full bg-[#0a84ff]/15 text-[#64d2ff]">0</span>
                 <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Buscador interpretativo: lee toda la ficha, sinónimos (depto, cochera, pileta, patio), calles/barrios de Rosario y precios. Ej: 'depto 2 dorm centro hasta 120000 usd' o 'casa pileta fisherton'.">?</button>
               </div>
-              <span id="queueCount" class="text-xs font-mono-code text-[#64d2ff]">0</span>
+              <button id="btnOpenNewProp" type="button" class="cu-btn-primary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 shadow-md shadow-blue-500/20 shrink-0" title="Crear nueva propiedad (Alt+N)">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>Nueva</span>
+              </button>
             </div>
             <div class="relative">
               <i data-lucide="search" class="w-3.5 h-3.5 text-[#8e8e93] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
@@ -145,13 +173,13 @@
             </div>
             <div id="propSearchCriteriaBar" class="hidden flex flex-wrap items-center gap-1 pt-0.5"></div>
           </div>
-          <div id="propertyList" class="divide-y divide-white/5 max-h-[720px] overflow-y-auto"></div>
+          <div id="propertyList" class="divide-y divide-white/5 max-h-[755px] overflow-y-auto flex-1"></div>
         </aside>
 
         <!-- Right Inspector -->
-        <section class="lg:col-span-8 cu-card overflow-hidden">
-          <!-- Multi-Tab Bar (estilo Notas) para editar y comparar varias fichas a la vez -->
-          <div id="propTabsBar" class="hidden px-2.5 py-1.5 border-b border-white/10 bg-[#1c1c1e] flex items-center gap-1 overflow-x-auto"></div>
+        <section class="lg:col-span-8 flex flex-col min-w-0 bg-[#1c1c1e]">
+          <!-- Multi-Tab Bar conectado a la ficha inferior (cerrar con X, ruedita o Ctrl+W) -->
+          <div id="propTabsBar" class="hidden hadron-connected-tabs px-2 pt-1.5 pb-0 border-b border-white/10 bg-[#161618] flex items-end gap-1 overflow-x-auto"></div>
           <div id="emptyState" class="p-14 text-center space-y-3">
             <div class="w-12 h-12 rounded-2xl bg-[#2c2c2e] mx-auto flex items-center justify-center">
               <i data-lucide="home" class="w-6 h-6 text-[#98989d]"></i>
@@ -626,7 +654,7 @@
     <!-- ===================================================================== -->
     <!-- MAIN TAB: CALENDARIO (VISTA MENSUAL Y CRONOLOGÍA)                     -->
     <!-- ===================================================================== -->
-    <section id="sectionCalendario" class="hidden space-y-4">
+    <section id="sectionCalendario" class="hidden space-y-2.5">
       <div id="workspaceCalendar" class="cu-card overflow-hidden">
         <div id="calendarMainPane" class="p-4 space-y-3 min-w-0">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -661,16 +689,14 @@
     <!-- ===================================================================== -->
     <!-- MAIN TAB 2: CRM INMOBILIARIO (INSPIRED BY VAULT "TRABAJO Y DATOS")    -->
     <!-- ===================================================================== -->
-    <section id="sectionCrm" class="hidden space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="cu-segmented inline-flex flex-wrap gap-1 text-xs font-medium">
-          <button type="button" data-crm-tab="clientes" class="crm-tab-btn cu-seg-btn active px-3.5 py-1.5">👥 Clientes</button>
-          <button type="button" data-crm-tab="consultas" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">💬 Consultas y Búsquedas</button>
-          <button type="button" data-crm-tab="agenda" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">📆 Actividad Semanal</button>
-          <button type="button" data-crm-tab="vendido" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">🏆 Vendido Acumulado</button>
-          <button type="button" data-crm-tab="speech" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">✉️ Speech y Mensajería</button>
-        </div>
-        <div id="crmQuickSummary" class="text-xs text-[#98989d] font-mono-code"></div>
+    <section id="sectionCrm" class="hidden space-y-2.5">
+      <!-- Sub-pestañas CRM sincronizadas (la botonera visible ahora despliega desde la pestaña superior CRM) -->
+      <div class="hidden" aria-hidden="true">
+        <button type="button" data-crm-tab="clientes" class="crm-tab-btn active">👥 Clientes</button>
+        <button type="button" data-crm-tab="consultas" class="crm-tab-btn">💬 Consultas y Búsquedas</button>
+        <button type="button" data-crm-tab="agenda" class="crm-tab-btn">📆 Actividad Semanal</button>
+        <button type="button" data-crm-tab="vendido" class="crm-tab-btn">🏆 Vendido Acumulado</button>
+        <button type="button" data-crm-tab="speech" class="crm-tab-btn">✉️ Speech y Mensajería</button>
       </div>
 
       <!-- CRM 1: CLIENTES (A/B/C) -->
@@ -973,12 +999,17 @@
         </div>
         <div id="speechCardsGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
       </div>
+
+      <!-- Resumen compacto de métricas CRM en la parte inferior -->
+      <div class="flex items-center justify-end px-1 pt-0.5">
+        <div id="crmQuickSummary" class="text-[11px] text-[#98989d] font-mono-code px-3 py-1 rounded-full bg-white/[0.03] border border-white/10"></div>
+      </div>
     </section>
 
     <!-- ===================================================================== -->
     <!-- MAIN TAB 3: SUBIDA DE ARCHIVOS (DEDICATED VIEW)                       -->
     <!-- ===================================================================== -->
-    <section id="sectionArchivos" class="hidden space-y-5">
+    <section id="sectionArchivos" class="hidden space-y-2.5">
       <div class="cu-card p-6 space-y-5">
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -2195,7 +2226,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.4.0-nightly</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.4.0-nightly.4</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>
@@ -2210,6 +2241,9 @@
   <script src="./js/hadron_loading_fx.js"></script>
   <script src="./js/hadron_alerts_audio.js"></script>
   <script src="./js/hadron_v116_crm_ux.js"></script>
+  <script src="./js/hadron_v140_clients_workspace.js"></script>
+  <script src="./js/hadron_v140_inquiries_workspace.js"></script>
+  <script src="./js/hadron_v140_shortcuts_ux.js"></script>
   <script src="./js/hadron_options_tabs.js"></script>
   <script src="./js/hadron_v120_sig_map.js"></script>
   <script src="./js/hadron_spellcheck.js"></script>
