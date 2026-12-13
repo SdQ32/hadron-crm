@@ -1,5 +1,12 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.4.0-nightly.2] - 2026-12-13 (Preliminar Windows — Sprint 2)
+### Rediseño de Propiedades (Fichas Multi-Pestaña + Base de Datos)
+- **Estética limpia estilo Notas**: eliminada la barra de 4 contadores superiores en Propiedades para priorizar el espacio de trabajo.
+- **Fichas con pestañas múltiples abiertas (`HadronPropTabs`)**: ahora se pueden abrir, editar y comparar varias propiedades a la vez desde una barra superior de pestañas con cierre individual, manteniendo intactos formularios, subida de archivos, fotos, exposición, seguimiento y mapa SIG.
+- **Criterios detectados de búsqueda en Cartera local**: al filtrar en la cartera local se muestran debajo del buscador los chips de criterios detectados (moneda, rango de precio y términos interpretados).
+- **Base de Datos enfocada en edición en lote y Excel Ejecutivo**: incorporado el botón **Abrir en Fichas** para abrir varias propiedades seleccionadas como pestañas simultáneas, y acotada la edición en bloque a **Estado de publicación** (`Pendiente`, `Publicado`, `Pausado`, `Vendido`), **Mercado** (`Disponible`, `Reservada`, `Vendida`, `Alquilada`, `Retirada`) y **Cambio de prefijo** (conservando la numeración).
+
 ## [1.4.0-nightly.1] - 2026-12-13 (Preliminar Windows — Sprint 1)
 ### Corregido y Mejorado
 - **Precarga automática de Notas al iniciar y tras restaurar backups**: las conexiones y menciones de Clientes y Consultas aparecen disponibles de inmediato sin necesidad de abrir primero la pestaña Notas.

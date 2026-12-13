@@ -376,17 +376,116 @@
         }
       }
 
+      // HADRON v1.4.0 — Motor de pestañas múltiples para Fichas de Propiedades (estilo Notas)
+      window.HadronPropTabs = (() => {
+        const STORE_KEY = 'hadron_prop_open_tabs_v1';
+        let openIds = [];
+        try {
+          const saved = JSON.parse(sessionStorage.getItem(STORE_KEY) || '[]');
+          if (Array.isArray(saved)) openIds = saved.map(String);
+        } catch (_) {}
+
+        const persist = () => {
+          try { sessionStorage.setItem(STORE_KEY, JSON.stringify(openIds)); } catch (_) {}
+        };
+
+        const syncAndRender = () => {
+          const validIds = new Set((state.properties || []).map(p => String(p.id)));
+          openIds = openIds.filter(id => validIds.has(String(id)));
+          if (state.selectedId && validIds.has(String(state.selectedId)) && !openIds.includes(String(state.selectedId))) {
+            openIds.push(String(state.selectedId));
+          }
+          persist();
+          const bar = document.getElementById('propTabsBar');
+          if (!bar) return;
+          if (!openIds.length || state.viewMode !== 'split') {
+            bar.classList.add('hidden');
+            bar.innerHTML = '';
+            return;
+          }
+          bar.classList.remove('hidden');
+          bar.innerHTML = openIds.map(id => {
+            const p = (state.properties || []).find(x => String(x.id) === String(id));
+            if (!p) return '';
+            const active = String(state.selectedId) === String(id);
+            const label = p.address || p.code || 'Propiedad';
+            return `<div class="hadron-entity-tab ${active ? 'active' : ''}" data-prop-tab="${esc(id)}" title="${esc(p.code + ' · ' + label)}">
+              <span class="font-mono-code text-[10px] text-[#64d2ff] shrink-0">${esc(p.code || '')}</span>
+              <span class="truncate">${esc(label)}</span>
+              <button type="button" class="hadron-entity-tab-close" data-prop-tab-close="${esc(id)}" title="Cerrar pestaña">×</button>
+            </div>`;
+          }).join('');
+
+          bar.querySelectorAll('[data-prop-tab]').forEach(tabEl => {
+            tabEl.addEventListener('click', (e) => {
+              if (e.target.closest('[data-prop-tab-close]')) return;
+              const id = tabEl.dataset.propTab;
+              state.selectedId = id;
+              document.getElementById('deleteConfirmBar')?.classList.add('hidden');
+              renderAll();
+            });
+          });
+          bar.querySelectorAll('[data-prop-tab-close]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              close(btn.dataset.propTabClose);
+            });
+          });
+        };
+
+        const open = (propId, opts) => {
+          if (!propId) return;
+          const sid = String(propId);
+          if (!openIds.includes(sid)) openIds.push(sid);
+          state.selectedId = sid;
+          if (opts && opts.switchToSplit) state.viewMode = 'split';
+          document.getElementById('deleteConfirmBar')?.classList.add('hidden');
+          persist();
+          renderAll();
+        };
+
+        const openMany = (propIds) => {
+          const list = Array.from(propIds || []).map(String).filter(Boolean);
+          if (!list.length) return;
+          list.forEach(id => { if (!openIds.includes(id)) openIds.push(id); });
+          state.selectedId = list[0];
+          state.viewMode = 'split';
+          document.getElementById('deleteConfirmBar')?.classList.add('hidden');
+          persist();
+          renderAll();
+        };
+
+        const close = (propId) => {
+          const sid = String(propId);
+          const idx = openIds.indexOf(sid);
+          if (idx === -1) return;
+          openIds.splice(idx, 1);
+          if (String(state.selectedId) === sid) {
+            state.selectedId = openIds[idx] || openIds[idx - 1] || null;
+          }
+          persist();
+          renderAll();
+        };
+
+        return { open, openMany, close, syncAndRender, getOpenIds: () => [...openIds] };
+      })();
+
       function renderAll() {
         refreshRelationalDatalists();
-        document.getElementById('statProps').textContent = String(state.properties.length);
-        document.getElementById('statPhotos').textContent = String(state.properties.reduce((a, p) => a + (p.photos || []).filter(ph => ph.included).length, 0));
-        document.getElementById('statInquiries').textContent = String(state.properties.reduce((a, p) => a + computeMetrics(p).totalInq, 0));
-        document.getElementById('statPublished').textContent = String(state.properties.filter(p => p.mpStatus === 'Publicado').length);
+        const elStatProps = document.getElementById('statProps');
+        if (elStatProps) elStatProps.textContent = String(state.properties.length);
+        const elStatPhotos = document.getElementById('statPhotos');
+        if (elStatPhotos) elStatPhotos.textContent = String(state.properties.reduce((a, p) => a + (p.photos || []).filter(ph => ph.included).length, 0));
+        const elStatInq = document.getElementById('statInquiries');
+        if (elStatInq) elStatInq.textContent = String(state.properties.reduce((a, p) => a + computeMetrics(p).totalInq, 0));
+        const elStatPub = document.getElementById('statPublished');
+        if (elStatPub) elStatPub.textContent = String(state.properties.filter(p => p.mpStatus === 'Publicado').length);
 
         document.getElementById('workspaceSplit').classList.toggle('hidden', state.viewMode !== 'split');
         document.getElementById('workspaceTable').classList.toggle('hidden', state.viewMode !== 'table');
         document.querySelectorAll('.view-mode-btn').forEach(x => x.classList.toggle('active', x.dataset.viewMode === state.viewMode));
 
+        if (window.HadronPropTabs) window.HadronPropTabs.syncAndRender();
         renderQueue();
         renderInspector();
         renderDatabaseTable();
@@ -425,7 +524,7 @@
               <span class="block text-[10px] font-mono-code text-[#30d158] font-semibold">${m.totalInq} cons.</span>
               <span class="block text-[10px] text-[#98989d]">${(p.photos || []).filter(x => x.included).length} fotos</span>
             </div>`;
-          b.addEventListener('click', () => { state.selectedId = p.id; document.getElementById('deleteConfirmBar').classList.add('hidden'); renderAll(); });
+          b.addEventListener('click', () => { if (window.HadronPropTabs) window.HadronPropTabs.open(p.id); else { state.selectedId = p.id; document.getElementById('deleteConfirmBar').classList.add('hidden'); renderAll(); } });
           listEl.appendChild(b);
         });
       }
@@ -787,7 +886,7 @@
             </td>`;
           body.appendChild(tr);
         });
-        body.querySelectorAll('[data-open-id]').forEach(b => b.addEventListener('click', () => { state.selectedId = b.dataset.openId; state.viewMode = 'split'; renderAll(); }));
+        body.querySelectorAll('[data-open-id]').forEach(b => b.addEventListener('click', () => { if (window.HadronPropTabs) window.HadronPropTabs.open(b.dataset.openId, { switchToSplit: true }); else { state.selectedId = b.dataset.openId; state.viewMode = 'split'; renderAll(); } }));
         body.querySelectorAll('[data-tbl-mp]').forEach(sel => sel.addEventListener('change', e => {
           const p = state.properties.find(x => x.id === e.target.dataset.tblMp);
           if (p) { p.mpStatus = e.target.value; markDirty(); renderAll(); }
@@ -1527,12 +1626,33 @@
         const cnt = document.getElementById('propBulkCount');
         if (cnt) cnt.textContent = `${n} seleccionada(s)`;
       });
+      const syncPropBulkValueControl = () => {
+        const field = document.getElementById('propBulkField')?.value || 'mpStatus';
+        document.getElementById('propBulkSelectMp')?.classList.toggle('hidden', field !== 'mpStatus');
+        document.getElementById('propBulkSelectMarket')?.classList.toggle('hidden', field !== 'marketStatus');
+        document.getElementById('propBulkValue')?.classList.toggle('hidden', field !== 'codePrefix');
+      };
+      document.getElementById('propBulkField')?.addEventListener('change', syncPropBulkValueControl);
+      syncPropBulkValueControl();
+
+      document.getElementById('btnPropBulkOpenTabs')?.addEventListener('click', () => {
+        const ids = window._hadronSelectedPropIds || new Set();
+        if (!ids.size) return;
+        if (window.HadronPropTabs) {
+          window.HadronPropTabs.openMany(ids);
+          toast(`${ids.size} ficha(s) abierta(s) en pestañas.`, 'ok');
+        }
+      });
+
       document.getElementById('btnPropBulkApply')?.addEventListener('click', () => {
         const ids = window._hadronSelectedPropIds || new Set();
         if (!ids.size) return;
         const field = document.getElementById('propBulkField')?.value || 'mpStatus';
-        const val = (document.getElementById('propBulkValue')?.value || '').trim();
-        if (!val) { toast('Ingresá el nuevo valor para aplicar en lote.', 'warn'); return; }
+        let val = '';
+        if (field === 'mpStatus') val = (document.getElementById('propBulkSelectMp')?.value || '').trim();
+        else if (field === 'marketStatus') val = (document.getElementById('propBulkSelectMarket')?.value || '').trim();
+        else val = (document.getElementById('propBulkValue')?.value || '').trim();
+        if (!val) { toast('Ingresá o seleccioná el nuevo valor para aplicar en lote.', 'warn'); return; }
         let updated = 0;
         state.properties.forEach(p => {
           if (!ids.has(p.id)) return;

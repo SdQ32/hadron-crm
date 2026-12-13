@@ -108,25 +108,11 @@
     <!-- MAIN TAB 1: PROPIEDADES, FORMULARIOS Y GRÁFICOS                       -->
     <!-- ===================================================================== -->
     <section id="sectionPropiedades" class="space-y-4">
-      <!-- Top KPI Strip + View Switcher + New Property Button -->
+      <!-- Compact Notes-Style Header + View Switcher + New Property Button -->
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 flex-1 min-w-[280px]">
-          <div class="cu-card px-4 py-2.5 flex items-center justify-between">
-            <span class="text-[11px] text-[#98989d] font-medium">Propiedades</span>
-            <span id="statProps" class="text-lg font-bold font-mono-code text-white">0</span>
-          </div>
-          <div class="cu-card px-4 py-2.5 flex items-center justify-between">
-            <span class="text-[11px] text-[#98989d] font-medium">Fotos HD</span>
-            <span id="statPhotos" class="text-lg font-bold font-mono-code text-[#64d2ff]">0</span>
-          </div>
-          <div class="cu-card px-4 py-2.5 flex items-center justify-between">
-            <span class="text-[11px] text-[#98989d] font-medium">Consultas</span>
-            <span id="statInquiries" class="text-lg font-bold font-mono-code text-[#30d158]">0</span>
-          </div>
-          <div class="cu-card px-4 py-2.5 flex items-center justify-between">
-            <span class="text-[11px] text-[#98989d] font-medium">Publicadas</span>
-            <span id="statPublished" class="text-lg font-bold font-mono-code text-[#ff9f0a]">0</span>
-          </div>
+        <div class="flex items-center gap-2.5">
+          <h2 class="text-sm font-bold text-white tracking-tight">Propiedades</h2>
+          <span id="statProps" class="text-[11px] font-mono-code px-2 py-0.5 rounded-full bg-white/10 text-[#aeaeb2]">0</span>
         </div>
         <div class="flex items-center gap-2">
           <div class="cu-segmented inline-flex items-center gap-0.5 text-xs font-medium">
@@ -157,12 +143,15 @@
               <input id="searchInput" type="text" placeholder="Ej: depto 2 dorm centro hasta 120k usd..." class="cu-input w-full pl-8 pr-7 py-1.5 text-xs" />
               <button id="btnClearPropSearch" type="button" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-[#8e8e93] hover:text-white text-sm font-bold" title="Limpiar búsqueda">×</button>
             </div>
+            <div id="propSearchCriteriaBar" class="hidden flex flex-wrap items-center gap-1 pt-0.5"></div>
           </div>
           <div id="propertyList" class="divide-y divide-white/5 max-h-[720px] overflow-y-auto"></div>
         </aside>
 
         <!-- Right Inspector -->
         <section class="lg:col-span-8 cu-card overflow-hidden">
+          <!-- Multi-Tab Bar (estilo Notas) para editar y comparar varias fichas a la vez -->
+          <div id="propTabsBar" class="hidden px-2.5 py-1.5 border-b border-white/10 bg-[#1c1c1e] flex items-center gap-1 overflow-x-auto"></div>
           <div id="emptyState" class="p-14 text-center space-y-3">
             <div class="w-12 h-12 rounded-2xl bg-[#2c2c2e] mx-auto flex items-center justify-center">
               <i data-lucide="home" class="w-6 h-6 text-[#98989d]"></i>
@@ -582,12 +571,28 @@
         </div>
         <div id="propBulkBar" class="hidden flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-[#0a84ff]/15 border border-[#0a84ff]/35 text-xs mb-2">
           <span id="propBulkCount" class="font-semibold text-[#64d2ff]">0 seleccionadas</span>
+          <button id="btnPropBulkOpenTabs" type="button" class="cu-btn-secondary px-3 py-1 text-xs font-semibold inline-flex items-center gap-1.5" title="Abrir todas las propiedades seleccionadas en pestañas de Fichas">
+            <i data-lucide="panel-top" class="w-3.5 h-3.5 text-[#64d2ff]"></i><span>Abrir en Fichas</span>
+          </button>
           <select id="propBulkField" class="cu-input px-2 py-1 text-xs">
             <option value="mpStatus">Estado de publicación</option>
             <option value="marketStatus">Mercado</option>
             <option value="codePrefix">Cambio de prefijo (conserva número)</option>
           </select>
-          <input id="propBulkValue" type="text" placeholder="Nuevo valor (ej. Publicada, Reservada, PREFIJO-)" class="cu-input px-2.5 py-1 text-xs min-w-[220px]" />
+          <select id="propBulkSelectMp" class="cu-input px-2.5 py-1 text-xs min-w-[160px]">
+            <option value="Pendiente">Pendiente</option>
+            <option value="Publicado">Publicado</option>
+            <option value="Pausado">Pausado</option>
+            <option value="Vendido">Vendido</option>
+          </select>
+          <select id="propBulkSelectMarket" class="hidden cu-input px-2.5 py-1 text-xs min-w-[160px]">
+            <option value="Disponible">Disponible</option>
+            <option value="Reservada">Reservada</option>
+            <option value="Vendida">Vendida</option>
+            <option value="Alquilada">Alquilada</option>
+            <option value="Retirada">Retirada</option>
+          </select>
+          <input id="propBulkValue" type="text" placeholder="Nuevo prefijo (ej. RAGUSA-)" class="hidden cu-input px-2.5 py-1 text-xs min-w-[190px]" />
           <button id="btnPropBulkApply" type="button" class="cu-btn-primary px-3 py-1 text-xs font-semibold">Aplicar a todas</button>
           <button id="btnPropBulkDelete" type="button" class="cu-btn-danger px-3 py-1 text-xs font-semibold">Eliminar seleccionadas</button>
         </div>
@@ -2136,7 +2141,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.4.0-nightly.1</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.4.0-nightly.2</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>

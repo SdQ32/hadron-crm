@@ -461,3 +461,48 @@ input[type="checkbox"].cu-check-circle:checked::after,
   0% { transform: translateX(-100%); }
   65%, 100% { transform: translateX(120%); }
 }
+
+
+/* HADRON v1.4.0 — Pestañas múltiples reutilizables estilo Notas (Propiedades, Clientes, Consultas) */
+.hadron-entity-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 210px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #aeaeb2;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.hadron-entity-tab:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+.hadron-entity-tab.active {
+  background: rgba(10, 132, 255, 0.22);
+  border-color: rgba(10, 132, 255, 0.55);
+  color: #ffffff;
+  font-weight: 600;
+}
+.hadron-entity-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 12px;
+  line-height: 1;
+  color: #8e8e93;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.hadron-entity-tab-close:hover {
+  background: rgba(255, 69, 58, 0.25);
+  color: #ff6961;
+}
