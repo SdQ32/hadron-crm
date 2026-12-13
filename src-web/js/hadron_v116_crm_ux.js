@@ -107,7 +107,7 @@
     fieldSpecs.forEach(({ id, label, span2 }) => {
       const el = document.getElementById(id);
       if (!el) return;
-      const target = (el.parentElement && el.parentElement.parentElement === form && el.parentElement.tagName === 'DIV')
+      const target = (el.parentElement && el.parentElement.parentElement === form && el.parentElement.tagName === 'DIV' && el.parentElement.children.length === 1)
         ? el.parentElement
         : el;
       const wrap = document.createElement('div');
@@ -186,12 +186,30 @@
       ]
     );
 
-    // 2. Seguimiento de Consultas y Matching (título actualizado + botón arriba a la derecha)
+    // 2. Seguimiento de Consultas y Matching (buscador a la izquierda del botón + Nueva Consulta + form plano editable)
     const consHeader = document.querySelector('#crmConsultas > div:first-child');
+    const consActions = consHeader ? consHeader.querySelector(':scope > div:last-child') : null;
     if (consHeader) {
       consHeader.className = 'flex flex-wrap items-center justify-between gap-3';
       const h2 = consHeader.querySelector('h2');
       if (h2) h2.textContent = 'Seguimiento de Consultas y Búsquedas';
+    }
+    const inqFormEl = document.getElementById('formAddInquiry');
+    if (inqFormEl && !inqFormEl.dataset.hadronFlattened) {
+      inqFormEl.dataset.hadronFlattened = '1';
+      const submitBtn = inqFormEl.querySelector('button[type="submit"]');
+      const orderedIds = ['inqName', 'inqDate', 'inqPhone', 'inqChannel', 'inqPropCode', 'inqBusinessType', 'inqTag', 'inqLoyalty', 'inqCurrency', 'inqBudget', 'inqNotes'];
+      const nodes = orderedIds.map(id => document.getElementById(id)).filter(Boolean);
+      inqFormEl.innerHTML = '';
+      nodes.forEach(n => {
+        n.classList.remove('sm:col-span-2', 'w-20', 'shrink-0', 'flex-1');
+        n.classList.add('w-full');
+        inqFormEl.appendChild(n);
+      });
+      if (submitBtn) {
+        submitBtn.classList.add('span-2', 'w-full');
+        inqFormEl.appendChild(submitBtn);
+      }
     }
     wrapFormIntoModal(
       'formAddInquiry',
@@ -199,7 +217,7 @@
       '💬 Nueva Consulta y Matching',
       'btnOpenModalAddInquiry',
       '+ Nueva Consulta',
-      consHeader,
+      consActions || consHeader,
       [
         { id: 'inqName', label: 'Nombre del interesado *' },
         { id: 'inqDate', label: 'Fecha de consulta' },

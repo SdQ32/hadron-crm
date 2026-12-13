@@ -422,9 +422,10 @@
           const yrTargetSales = Math.max(1, Number(goals.annualSalesCount) || 12);
           const salaryTarget = Math.max(1, Number(goals.monthlySalaryTargetUsd) || 2000);
 
-          const bar = (label, cur, target, color, suffix = '') => {
+          const bar = (label, cur, target, color, suffix = '', isAnnual = false) => {
             const pct = Math.min(100, Math.round((cur / target) * 100));
-            const glow = pct >= 100 ? 'shadow-[0_0_10px_rgba(48,209,88,0.6)]' : '';
+            const glow = pct >= 100 ? 'shadow-[0_0_10px_rgba(48,209,88,0.65)]' : '';
+            const shimmerCls = isAnnual && pct > 0 ? 'hadron-goal-bar-shimmer' : '';
             return `
               <div class="space-y-1">
                 <div class="flex justify-between text-[10px]">
@@ -432,21 +433,28 @@
                   <span class="font-mono-code text-[#98989d]">${cur}${suffix} / ${target}${suffix} <strong style="color:${color}">(${pct}%)</strong></span>
                 </div>
                 <div class="w-full h-1.5 bg-black/50 rounded-full overflow-hidden">
-                  <div class="h-full rounded-full transition-all duration-700 ${glow}" style="width:${pct}%;background:${color};"></div>
+                  <div class="hadron-goal-bar-fill ${shimmerCls} h-full rounded-full ${glow}" data-target-pct="${pct}" style="width:0%;background:${color};"></div>
                 </div>
               </div>`;
           };
 
           goalsBody.innerHTML = `
             <div class="space-y-2">
-              ${bar('Contactación (sem.)', wk.contactacion, wkTargetC, '#0a84ff')}
-              ${bar('Seguimientos (sem.)', wk.seguimientos, wkTargetS, '#5e5ce6')}
-              ${bar('Comercialización (sem.)', wk.comercializacion, wkTargetM, '#30d158')}
+              ${bar('Contactación (sem.)', wk.contactacion, wkTargetC, '#0a84ff', '', false)}
+              ${bar('Seguimientos (sem.)', wk.seguimientos, wkTargetS, '#5e5ce6', '', false)}
+              ${bar('Comercialización (sem.)', wk.comercializacion, wkTargetM, '#30d158', '', false)}
               <div class="pt-1.5 border-t border-white/10 space-y-2">
-                ${bar('Ventas Anuales', yrSales.count, yrTargetSales, '#ff9f0a')}
-                ${bar('Salario Mensual Prom.', Math.round(yrSales.avgMonthlySalaryUsd), salaryTarget, '#bf5af2', ' USD')}
+                ${bar('Ventas Anuales', yrSales.count, yrTargetSales, '#ff9f0a', '', true)}
+                ${bar('Salario Mensual Prom.', Math.round(yrSales.avgMonthlySalaryUsd), salaryTarget, '#bf5af2', ' USD', true)}
               </div>
             </div>`;
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              goalsBody.querySelectorAll('.hadron-goal-bar-fill').forEach((el) => {
+                el.style.width = `${el.dataset.targetPct || 0}%`;
+              });
+            });
+          });
         }
       }
 

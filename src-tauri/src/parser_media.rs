@@ -778,7 +778,43 @@ pub fn parse_property_text(
     if code.is_empty() {
         code = sanitize_slug(if stem.is_empty() { "PROP" } else { &stem }, 24).to_uppercase();
     }
-    let code = normalize_code(&code);
+    let mut code = normalize_code(&code);
+    // v1.3.5: Si la propiedad proviene de un portal externo y tiene código genérico, asignar prefijo del portal
+    {
+        let u_low = explicit_url.trim().to_lowercase();
+        let p_low = hints.get("sourcePortal").cloned().unwrap_or_default().to_lowercase();
+        let portal_prefix = if u_low.contains("zonaprop") || p_low.contains("zonaprop") {
+            Some("ZONAPROP")
+        } else if u_low.contains("argenprop") || p_low.contains("argenprop") {
+            Some("ARGEN")
+        } else if u_low.contains("propia") || p_low.contains("propia") {
+            Some("PROPIA")
+        } else if u_low.contains("adinco") || p_low.contains("adinco") {
+            Some("ADINCO")
+        } else if u_low.contains("mercadolibre") || p_low.contains("mercadolibre") {
+            Some("ML")
+        } else if u_low.contains("remax") || p_low.contains("remax") {
+            Some("REMAX")
+        } else {
+            None
+        };
+        if let Some(ppref) = portal_prefix {
+            let code_up = code.to_uppercase();
+            if !code_up.starts_with(&format!("{ppref}-")) {
+                let url_id = rx(r"-(\d{5,10})(?:\.html|\?|$)")
+                    .captures(&u_low)
+                    .and_then(|c| c.get(1))
+                    .map(|m| m.as_str().to_string());
+                let cur_num = rx(r"(\d{3,10})$")
+                    .captures(&code_up)
+                    .and_then(|c| c.get(1))
+                    .map(|m| m.as_str().to_string());
+                if let Some(num) = url_id.or(cur_num) {
+                    code = format!("{ppref}-{num}");
+                }
+            }
+        }
+    }
 
     let price_re = rx(r"(?i)(?:U\$D|USD|US\$|\$)\s?[\d.,]+");
     let mut price = hints
@@ -974,7 +1010,16 @@ pub fn parse_property_text(
         (digits, cur.to_string())
     };
 
-    let (norm_ptype, norm_op) = normalize_property_and_operation(&prop_type);
+    let (norm_ptype, mut norm_op) = normalize_property_and_operation(&prop_type);
+    // v1.3.5: Priorizar operación explícita en URL (ej. ZonaProp vecl* = Venta, alcl* = Alquiler)
+    {
+        let u_low = url.to_lowercase();
+        if u_low.contains("/clasificado/vecl") || u_low.contains("-venta-") || u_low.contains("/venta/") {
+            norm_op = "Venta".to_string();
+        } else if u_low.contains("/clasificado/alcl") || u_low.contains("-alquiler-") || u_low.contains("/alquiler/") {
+            norm_op = "Alquiler".to_string();
+        }
+    }
     let is_rent = norm_op.to_lowercase().contains("alquiler");
     let surf_re = rx(r"(?i)(\d+[\d.,]*\s*m(?:2|²))");
     let surf_tok = surf_re.find(&surfaces).map(|m| m.as_str().to_string()).unwrap_or_default();

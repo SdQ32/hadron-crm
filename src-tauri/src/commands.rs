@@ -717,35 +717,110 @@ pub fn cmd_notifications_due() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn cmd_backup_export(app: tauri::AppHandle) -> Result<Value, String> {
+pub async fn cmd_backup_export(app: tauri::AppHandle) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
     let cfg = WorkspaceStorage::load_config(&app);
-    let (zip_path, count, bytes) = create_manual_backup_zip_with_bytes(&st, Some(&cfg))?;
+
+    if WorkspaceStorage::is_mobile() {
+        let (zip_path, count, bytes) = create_manual_backup_zip_with_bytes(&st, Some(&cfg))?;
+        append_structured_log(
+            &st.log_file(),
+            "OK",
+            "BACKUP_EXPORT",
+            "Generar backup ZIP local y compartir en móvil",
+            &format!(
+                "Archivo {} ({count} propiedades, {} bytes)",
+                zip_path.file_name().and_then(|n| n.to_str()).unwrap_or("backup.zip"),
+                bytes.len()
+            ),
+        );
+        let mut resp = json!({
+            "status": "ok",
+            "filename": zip_path.file_name().and_then(|n| n.to_str()).unwrap_or("backup.zip"),
+            "path": zip_path.to_string_lossy(),
+            "folder": zip_path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
+            "count": count,
+            "is_mobile": true,
+            "inside_workspace_warning": false
+        });
+        if let Some(obj) = resp.as_object_mut() {
+            obj.insert("zip_base64".into(), json!(crate::backups::encode_base64(&bytes)));
+        }
+        return Ok(resp);
+    }
+
+    // Desktop: preguntar al usuario dónde guardar el backup (sugiriendo Escritorio/Documentos fuera de la carpeta de datos)
+    let default_name = format!(
+        "HADRON_Backup_{}.zip",
+        chrono::Local::now().format("%Y%m%d_%H%M%S")
+    );
+    let default_dir = dirs::desktop_dir()
+        .or_else(dirs::document_dir)
+        .unwrap_or_else(|| st.root.parent().unwrap_or(&st.root).to_path_buf());
+
+    let app_clone = app.clone();
+    let default_name_clone = default_name.clone();
+    let default_dir_clone = default_dir.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        app_clone
+            .dialog()
+            .file()
+            .set_title("Guardar Backup HADRON (recomendado fuera de la carpeta de datos)")
+            .set_directory(default_dir_clone)
+            .set_file_name(&default_name_clone)
+            .add_filter("Backup HADRON (.zip)", &["zip"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| format!("Error abriendo selector de guardado: {e}"))?;
+
+    let Some(file_path) = picked else {
+        return Ok(json!({ "status": "cancelled", "cancelled": true }));
+    };
+
+    let mut chosen_path = file_path
+        .into_path()
+        .map_err(|_| "La ubicación elegida no es una ruta local válida.".to_string())?;
+    if chosen_path.extension().and_then(|e| e.to_str()).map(|e| !e.eq_ignore_ascii_case("zip")).unwrap_or(true) {
+        chosen_path.set_extension("zip");
+    }
+
+    let (temp_zip_path, count, bytes) = create_manual_backup_zip_with_bytes(&st, Some(&cfg))?;
+    if chosen_path != temp_zip_path {
+        crate::storage::atomic_write_bytes(&chosen_path, &bytes)?;
+        let _ = fs::remove_file(&temp_zip_path);
+    }
+
+    let inside_workspace = chosen_path.starts_with(&st.root);
+    let fname = chosen_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("backup.zip")
+        .to_string();
+
     append_structured_log(
         &st.log_file(),
         "OK",
         "BACKUP_EXPORT",
-        "Generar backup ZIP local (y compartir en Android)",
+        "Generar backup ZIP en destino elegido por el usuario",
         &format!(
-            "Archivo {} ({count} propiedades, {} bytes)",
-            zip_path.file_name().and_then(|n| n.to_str()).unwrap_or("backup.zip"),
+            "Archivo {} en {} ({count} propiedades, {} bytes, dentro_workspace={inside_workspace})",
+            fname,
+            chosen_path.display(),
             bytes.len()
         ),
     );
-    let mut resp = json!({
+
+    Ok(json!({
         "status": "ok",
-        "filename": zip_path.file_name().and_then(|n| n.to_str()).unwrap_or("backup.zip"),
-        "path": zip_path.to_string_lossy(),
-        "folder": zip_path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
+        "filename": fname,
+        "path": chosen_path.to_string_lossy(),
+        "folder": chosen_path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
         "count": count,
-        "is_mobile": WorkspaceStorage::is_mobile()
-    });
-    if WorkspaceStorage::is_mobile() {
-        if let Some(obj) = resp.as_object_mut() {
-            obj.insert("zip_base64".into(), json!(encode_base64(&bytes)));
-        }
-    }
-    Ok(resp)
+        "is_mobile": false,
+        "inside_workspace_warning": inside_workspace
+    }))
 }
 
 #[tauri::command]
@@ -1530,20 +1605,8 @@ pub async fn cmd_pick_folder(app: tauri::AppHandle) -> Result<Value, String> {
 
         match picked {
             Some(fp) => {
-                let picked_path = fp.into_path().map_err(|e| e.to_string())?;
-                let default_folder = crate::constants::default_workspace_folder_name();
-                let already_workspace = picked_path.join("cartera.db").exists()
-                    || picked_path.join("database.json").exists()
-                    || picked_path
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .map(|n| n.eq_ignore_ascii_case(default_folder))
-                        .unwrap_or(false);
-                let p = if already_workspace {
-                    picked_path
-                } else {
-                    picked_path.join(default_folder)
-                };
+                // v1.3.5: Usar directamente la carpeta elegida por el usuario sin anidar subcarpeta extra
+                let p = fp.into_path().map_err(|e| e.to_string())?;
                 let p_str = p.to_string_lossy().to_string();
                 let mut cfg = WorkspaceStorage::load_config(&app);
                 cfg.workspace_dir = Some(p_str.clone());

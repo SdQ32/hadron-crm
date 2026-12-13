@@ -460,7 +460,10 @@
       document.getElementById('btnNotesBulkDelete')?.addEventListener('click', async () => {
         const ids = Array.from(this.selectedNoteIds || []);
         if (!ids.length) return;
-        if (!window.confirm(`¿Eliminar ${ids.length} notas seleccionadas?`)) return;
+        const ok = window.HadronConfirm
+          ? await window.HadronConfirm('Eliminar notas seleccionadas', `¿Eliminar definitivamente ${ids.length} nota(s) seleccionada(s)? Esta acción no se puede deshacer.`, 'Sí, eliminar', true)
+          : false;
+        if (!ok) return;
         for (const id of ids) {
           const n = this.notes.find(x => x.id === id);
           if (!n) continue;
@@ -1450,7 +1453,7 @@
         this.jumpToNote(existing.id);
         return existing;
       }
-      const st = window.state || {};
+      const st = (window.HadronApp && window.HadronApp.state) || window.state || {};
       let title = '';
       let cat = 'General';
       let body = '';
@@ -1459,7 +1462,7 @@
         const name = (cl && cl.name) || 'Cliente';
         const hasClientsCat = (this.categories || []).some((c) => String(c.name || '').toLowerCase() === 'clientes');
         if (hasClientsCat) cat = this.categories.find((c) => String(c.name || '').toLowerCase() === 'clientes').name;
-        title = `👤 ${name}`;
+        title = `${name}`;
         body = `[[client:${id}|${name}]]\n` +
           (cl && cl.phone ? `Tel: ${cl.phone}\n` : '') +
           (cl && cl.email ? `Email: ${cl.email}\n` : '') +
@@ -1467,12 +1470,17 @@
           (cl && cl.notes ? `\n${cl.notes}\n` : '\n');
       } else if (kind === 'inquiry') {
         const inq = (st.inquiries || []).find((q) => String(q.id) === String(id));
-        const name = (inq && inq.name) || 'Consulta';
+        const rawTitle = String((inq && (inq.searchTitle || inq.title)) || '').trim();
+        const rawLead = String((inq && inq.name) || '').trim();
+        const inqDisplayName = rawTitle
+          ? (rawLead && !rawTitle.toLowerCase().includes(rawLead.toLowerCase()) ? `${rawTitle} · ${rawLead}` : rawTitle)
+          : (rawLead || 'Consulta');
         const hasInqCat = (this.categories || []).some((c) => String(c.name || '').toLowerCase().includes('consulta') || String(c.name || '').toLowerCase().includes('búsqueda'));
         if (hasInqCat) cat = this.categories.find((c) => String(c.name || '').toLowerCase().includes('consulta') || String(c.name || '').toLowerCase().includes('búsqueda')).name;
         const propBit = (inq && inq.propertyCode) ? ` · ${inq.propertyCode}` : '';
-        title = `💬 ${name}${propBit}`;
-        body = `[[inquiry:${id}|${name}${propBit}]]\n` +
+        const fullInqLabel = `${inqDisplayName}${propBit}`;
+        title = fullInqLabel;
+        body = `[[inquiry:${id}|${fullInqLabel}]]\n` +
           (inq && inq.propertyCode ? `Propiedad: [[prop:${inq.propertyCode}|${inq.propertyCode}]]\n` : '') +
           (inq && inq.phone ? `Tel: ${inq.phone}\n` : '') +
           (inq && Number(inq.budget) > 0 ? `Presupuesto: ${inq.currency || 'USD'} ${Number(inq.budget).toLocaleString('es-AR')}\n` : '') +

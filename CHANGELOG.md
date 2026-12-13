@@ -1,5 +1,28 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.4.0-nightly.1] - 2026-12-13 (Preliminar Windows — Sprint 1)
+### Corregido y Mejorado
+- **Precarga automática de Notas al iniciar y tras restaurar backups**: las conexiones y menciones de Clientes y Consultas aparecen disponibles de inmediato sin necesidad de abrir primero la pestaña Notas.
+- **Animaciones restauradas en Metas Anuales y Salario Mensual Promedio**: animación fluida `0% -> valor` con efecto *shimmer* sutil al renderizar las barras de progreso.
+- **Selector nativo "Guardar como..." al crear backups (.ZIP)**: ahora pregunta dónde guardar el respaldo (sugiriendo Escritorio/Documentos fuera de la carpeta de datos), incorpora aviso preventivo en Opciones y alerta si se guarda dentro de la carpeta de datos que podría borrar el desinstalador.
+- **Notas vinculadas con nombre real de Cliente y Consulta**: corregida la lectura de estado en `openOrCreateEntityNote` para que tanto el título de la nota como el enlace (`[[client:...]]` / `[[inquiry:...]]`) muestren siempre el nombre real del Cliente o de la Consulta.
+
+## [1.3.5a] - 2026-12-11
+### Corregido (CI / Compilación Rust)
+- Corregido `E0425` (`pending_media` faltante en el alcance de `restore_selective_backup_bytes` en `src-tauri/src/backups.rs`) y eliminada la declaración duplicada en `restore_manual_backup_bytes` para compilar limpio con 0 errores y 0 advertencias.
+
+## [1.3.5] - 2026-12-11
+### Corregido y Mejorado
+- **Confirmación real dentro de Tauri al eliminar en bloque**: corregido el bug de borrado previo a la confirmación en Propiedades y Notas; ahora espera confirmación nativa in-app (`HadronConfirm`) antes de borrar.
+- **Edición en bloque rediseñada y checkboxes circulares**: simplificada la barra masiva de propiedades (Estado de publicación, Mercado y Cambio de prefijo conservando numeración), eliminado el botón "Limpiar" y estilizados los casilleros con estética circular Cupertino.
+- **Origen propio por prefijo con o sin guión**: normalizado `RAGUSA-` / `RAGUSA` en Rust y JS, con recálculo instantáneo al guardar Opciones.
+- **Formularios de Consultas y `Ctrl+K`**: corregida la grilla de 2 columnas del modal de Nueva Consulta / Matching, reubicado el buscador a la izquierda del botón `+ Nueva Consulta`, y `Ctrl+K -> Nuevo Cliente` abre directamente el formulario de alta.
+- **Parser de portales, códigos automáticos y orientación**: operación priorizada desde URL (`vecl*` -> Venta, `alcl*` -> Alquiler), generación automática de códigos según portal (`ZONAPROP-`, `ARGEN-`, `PROPIA-`, `ADINCO-`, `ML-`, `REMAX-`), y detección de abreviaturas cardinales (`N`, `S`, `E`, `O`, `NE`, `NO`, `SE`, `SO`).
+- **Georreferenciación SIG Rosario**: diccionario de alias de calles (`Fraga` -> `Rosendo María Fraga`, `Oroño`, `Entre Ríos`, etc.), filtro estricto `departamento=Rosario`, guardia anti-Hipódromo Independencia y precarga automática de propiedades con coordenadas base.
+- **Backup integral y restauración limpia**: selección directa de carpeta sin subcarpeta redundante, módulo de Cartera de Propiedades y Diccionario Personal en restauración selectiva, borrado completo de notas previas en restauración total y recarga inmediata de notas.
+- **PDF Compartido adaptativo (Opción A) + nombre por dirección**: ajuste dinámico por líneas visuales y cantidad de especificaciones (sin recuadro vacío largo ni saltos huérfanos) y título del documento igual a la dirección del inmueble.
+- **Optimización de RAM**: carga diferida (*lazy*) del diccionario masivo `es_ar_dict.txt`, eliminación de estructuras duplicadas en memoria JS, `PRAGMA cache_size = -2000` + `PRAGMA shrink_memory` en SQLite, `keepBuffer: 1` en mapa Leaflet y decodificación asíncrona de miniaturas.
+
 ## [1.3.4c] — 2026-12-11 (Estable — Corrección Desconcatenación ZonaProp/Adinco en Tests Unitarios)
 
 ### Correcciones

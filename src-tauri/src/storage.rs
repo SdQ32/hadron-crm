@@ -182,7 +182,8 @@ impl WorkspaceStorage {
              PRAGMA busy_timeout = 5000;
              PRAGMA synchronous = NORMAL;
              PRAGMA foreign_keys = ON;
-             PRAGMA temp_store = MEMORY;",
+             PRAGMA temp_store = MEMORY;
+             PRAGMA cache_size = -2000;",
         )
         .map_err(|e| format!("Error configurando PRAGMA: {e}"))?;
         Ok(conn)
@@ -327,6 +328,7 @@ impl WorkspaceStorage {
         }
 
         tx.commit().map_err(|e| e.to_string())?;
+        let _ = conn.execute_batch("PRAGMA shrink_memory;");
         Ok(now_iso)
     }
 

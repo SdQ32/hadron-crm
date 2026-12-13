@@ -123,12 +123,45 @@
     const rawLng = p.longitude ?? p.lng ?? (p.geo && p.geo.lng);
     const lat = (typeof rawLat === 'number') ? rawLat : parseFloat(rawLat);
     const lng = (typeof rawLng === 'number') ? rawLng : parseFloat(rawLng);
-    const hasCoords = Number.isFinite(lat) && Number.isFinite(lng) && (Math.abs(lat) > 0.001 || Math.abs(lng) > 0.001);
+    const isDefaultBase = Number.isFinite(lat) && Number.isFinite(lng)
+      && Math.abs(lat - (-32.948898)) < 0.00045 && Math.abs(lng - (-60.632396)) < 0.00045;
+    const hasCoords = !isDefaultBase && Number.isFinite(lat) && Number.isFinite(lng) && (Math.abs(lat) > 0.001 || Math.abs(lng) > 0.001);
     return { lat, lng, hasCoords };
   }
 
+  // v1.3.5: Prorrateo y normalización de nombres oficiales de calles de Rosario / Gran Rosario
+  const ROSARIO_STREET_ALIASES = [
+    [/^fraga\b/i, 'Rosendo María Fraga'],
+    [/^(?:bv\.?|bulevar)?\s*oro[ñn]o\b/i, 'Bv. Nicasio Oroño'],
+    [/^(?:av\.?|avenida)?\s*pellegrini\b/i, 'Av. Carlos Pellegrini'],
+    [/^(?:bv\.?|bulevar)?\s*27\s+de\s+febrero\b/i, 'Bv. 27 de Febrero'],
+    [/^(?:bv\.?|bulevar)?\s*segu[ií]\b/i, 'Bv. Seguí'],
+    [/^(?:av\.?|avenida)?\s*rondeau\b/i, 'Av. José Rondeau'],
+    [/^(?:bv\.?|bulevar)?\s*avellaneda\b/i, 'Bv. Nicolás Avellaneda'],
+    [/^(?:av\.?|avenida)?\s*alberdi\b/i, 'Av. Juan Bautista Alberdi'],
+    [/^(?:av\.?|avenida)?\s*francia\b/i, 'Av. Francia'],
+    [/^(?:av\.?|avenida)?\s*ovidio\s+lagos\b|^lagos\b/i, 'Av. Ovidio Lagos'],
+    [/^(?:av\.?|avenida)?\s*uriburu\b/i, 'Av. José Félix Uriburu'],
+    [/^(?:av\.?|avenida)?\s*eva\s+per[oó]n\b|^c[oó]rdoba\s+(?=[5-9]\d{3})/i, 'Av. Eva Perón'],
+    [/^(?:av\.?|avenida)?\s*per[oó]n\b/i, 'Av. Presidente Perón'],
+    [/^(?:av\.?|avenida)?\s*sab[ií]n\b|^traves[ií]a\b/i, 'Av. José Sabin'],
+    [/^(?:av\.?|avenida)?\s*mendoza\b/i, 'Mendoza'],
+    [/^entre\s+r[ií]os\b/i, 'Entre Ríos']
+  ];
+
+  function normalizeRosarioStreetAlias(addr) {
+    let out = String(addr || '').trim();
+    for (const [rx, official] of ROSARIO_STREET_ALIASES) {
+      if (rx.test(out)) {
+        out = out.replace(rx, official);
+        break;
+      }
+    }
+    return out;
+  }
+
   function cleanAddressForGeocode(rawAddr) {
-    return String(rawAddr || '')
+    const cleaned = String(rawAddr || '')
       .replace(/\bN[°º]\s*/gi, '')
       .replace(/\bal\s+(?=\d)/gi, '')
       .replace(/\b(?:piso|p\.?|dpto\.?|depto\.?|dto\.?|of\.?|uf|unidad)\s*[\w°º-]+/gi, '')
@@ -140,6 +173,7 @@
       .trim()
       .replace(/[,;.-]+$/, '')
       .trim();
+    return normalizeRosarioStreetAlias(cleaned);
   }
 
   function extractAddressHintsFromCard(p) {
@@ -196,17 +230,29 @@
     // 1. API oficial Georef Argentina (datos.gob.ar): máxima precisión para calles y alturas argentinas
     try {
       const parts = String(query || '').split(',').map((s) => s.trim()).filter(Boolean);
-      const streetPart = parts[0] || '';
-      const locPart = parts[1] || 'Rosario';
+      const streetPart = normalizeRosarioStreetAlias(parts[0] || '');
+      const fullLow = foldAccents(query);
+      const cityPart = fullLow.includes('rosario') ? 'Rosario'
+        : (fullLow.includes('funes') ? 'Funes'
+        : (fullLow.includes('roldan') ? 'Roldán'
+        : (fullLow.includes('baigorria') ? 'Granadero Baigorria'
+        : (parts[1] || 'Rosario'))));
+      const deptParam = cityPart === 'Rosario' ? '&departamento=Rosario' : '';
       if (streetPart && /\d/.test(streetPart)) {
-        const gUrl = `https://apis.datos.gob.ar/georef/api/direcciones?direccion=${encodeURIComponent(streetPart)}&localidad=${encodeURIComponent(locPart)}&provincia=Santa%20Fe&max=3`;
+        const gUrl = `https://apis.datos.gob.ar/georef/api/direcciones?direccion=${encodeURIComponent(streetPart)}&localidad=${encodeURIComponent(cityPart)}${deptParam}&provincia=Santa%20Fe&max=5`;
         const rg = await fetch(gUrl);
         if (rg && rg.ok) {
           const gd = await rg.json();
           const dirs = Array.isArray(gd && gd.direcciones) ? gd.direcciones : [];
-          const hit = dirs.find((d) => d && d.ubicacion && isValidArgentinaCoord(Number(d.ubicacion.lat), Number(d.ubicacion.lon)));
+          const hit = dirs.find((d) => d && d.ubicacion && d.altura && d.altura.valor && isValidArgentinaCoord(Number(d.ubicacion.lat), Number(d.ubicacion.lon)))
+            || dirs.find((d) => d && d.ubicacion && isValidArgentinaCoord(Number(d.ubicacion.lat), Number(d.ubicacion.lon)));
           if (hit) {
-            return { lat: Number(hit.ubicacion.lat), lng: Number(hit.ubicacion.lon), provider: 'Georef AR' };
+            const hLat = Number(hit.ubicacion.lat);
+            const hLng = Number(hit.ubicacion.lon);
+            const nearHipodromo = Math.abs(hLat - (-32.9574)) < 0.0022 && Math.abs(hLng - (-60.6602)) < 0.0022;
+            if (!nearHipodromo || fullLow.includes('independencia') || fullLow.includes('moreno') || fullLow.includes('orono')) {
+              return { lat: hLat, lng: hLng, provider: 'Georef AR' };
+            }
           }
         }
       }
@@ -657,7 +703,7 @@
         mapInstance = window.L.map(el, { zoomControl: true }).setView([useLat, useLng], targetZoom);
         ensureMapResizeObserver(el);
       window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
+        maxZoom: 19, keepBuffer: 1, updateWhenIdle: true,
         attribution: '&copy; OpenStreetMap'
       }).addTo(mapInstance);
 
@@ -907,5 +953,45 @@
     init();
   }
 
-  window.HadronSIG = { syncFieldsFromSelectedProp, renderStaticMapDataUrl, inferNeighborhoodFromProp };
+  // v1.3.5: Precarga automática en segundo plano de coordenadas faltantes o base
+  let _preloadRunning = false;
+  async function preloadMissingCoords(propsList) {
+    if (_preloadRunning || !Array.isArray(propsList) || !propsList.length) return;
+    const pending = propsList.filter((p) => {
+      if (!p || !(p.address || p.location)) return false;
+      const { hasCoords } = resolvePropCoords(p);
+      return !hasCoords || p.geoPrecision === 'approx';
+    }).slice(0, 15);
+    if (!pending.length) return;
+    _preloadRunning = true;
+    try {
+      for (const p of pending) {
+        const queries = buildGeocodeQueries(p);
+        let found = null;
+        for (const q of queries.slice(0, 2)) {
+          const cacheKey = q.toLowerCase();
+          if (geocodeCache.has(cacheKey)) {
+            found = geocodeCache.get(cacheKey);
+          } else {
+            found = await queryGeocoders(q);
+            if (found) geocodeCache.set(cacheKey, found);
+          }
+          if (found) break;
+        }
+        if (found && isValidArgentinaCoord(found.lat, found.lng)) {
+          p.latitude = Number(found.lat.toFixed(6));
+          p.longitude = Number(found.lng.toFixed(6));
+          p.geoPrecision = 'exact';
+          if (window.HadronApp && typeof window.HadronApp.markDirty === 'function') {
+            window.HadronApp.markDirty();
+          }
+        }
+        await new Promise((r) => setTimeout(r, 650));
+      }
+    } finally {
+      _preloadRunning = false;
+    }
+  }
+
+  window.HadronSIG = { syncFieldsFromSelectedProp, renderStaticMapDataUrl, inferNeighborhoodFromProp, preloadMissingCoords };
 })();
