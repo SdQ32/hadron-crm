@@ -683,3 +683,100 @@ input[type="checkbox"].cu-check-circle:checked::after,
   opacity: 0 !important;
   transform: translate3d(28px, 0, 0) scale(0.97) !important;
 }
+
+
+/* ========================================================================= */
+/* HADRON v1.4.0-nightly.5: Vertical Slide-Swap CRM Navbar & Static Tabs Fix */
+/* ========================================================================= */
+
+/* 1. Dual-Track Vertical Slide-Swap Navigation (Principal <-> CRM) */
+.hadron-nav-viewport {
+  height: 44px;
+  min-width: 440px;
+  overflow: visible;
+}
+.hadron-nav-track {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hadron-nav-track-main {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  pointer-events: auto;
+}
+.hadron-nav-track-crm {
+  transform: translate3d(0, 26px, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+#mainNavBar.crm-nav-active .hadron-nav-track-main {
+  transform: translate3d(0, -26px, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+#mainNavBar.crm-nav-active .hadron-nav-track-crm {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  pointer-events: auto;
+}
+.hadron-crm-nav-btn.active {
+  color: #ffffff !important;
+  font-weight: 600;
+}
+.hadron-crm-nav-btn.active::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #0a84ff, #64d2ff);
+}
+.hadron-crm-nav-btn {
+  position: relative;
+  padding-bottom: 4px;
+}
+
+/* 2. Fix scrollbar / desplazamiento al abrir pestañas en Propiedades, Clientes y Consultas */
+.hadron-connected-tabs,
+#propTabsBar,
+#clientTabsBar,
+#inquiryTabsBar {
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.hadron-connected-tabs::-webkit-scrollbar,
+#propTabsBar::-webkit-scrollbar,
+#clientTabsBar::-webkit-scrollbar,
+#inquiryTabsBar::-webkit-scrollbar {
+  display: none;
+  height: 0;
+  width: 0;
+}
+.hadron-entity-tab {
+  margin-bottom: 0 !important;
+  border-bottom-width: 0 !important;
+}
+.hadron-entity-tab.active::after {
+  bottom: -1px !important;
+  height: 2px !important;
+}
+.hadron-unified-split,
+.hadron-unified-split > section,
+.hadron-unified-split > aside {
+  min-width: 0;
+  max-width: 100%;
+}

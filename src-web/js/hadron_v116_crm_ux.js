@@ -171,7 +171,7 @@
       '👥 Nuevo Cliente (Calificación A / B / C)',
       'btnOpenModalAddClient',
       '+ Nuevo Cliente',
-      document.querySelector('#crmClientes > div:first-child > div:last-child'),
+      document.getElementById('clientsDbToolbar') || document.querySelector('#crmClientes > div:first-child > div:last-child'),
       [
         { id: 'clName', label: 'Nombre y apellido *', span2: true },
         { id: 'clRating', label: 'Calificación (A / B / C)' },
@@ -186,19 +186,17 @@
       ]
     );
 
-    // 2. Seguimiento de Consultas y Matching (buscador a la izquierda del botón + Nueva Consulta + form plano editable)
-    const consHeader = document.querySelector('#crmConsultas > div:first-child');
-    const consActions = consHeader ? consHeader.querySelector(':scope > div:last-child') : null;
-    if (consHeader) {
-      consHeader.className = 'flex flex-wrap items-center justify-between gap-3';
-      const h2 = consHeader.querySelector('h2');
-      if (h2) h2.textContent = 'Seguimiento de Consultas y Búsquedas';
-    }
+    // 2. Seguimiento de Consultas y Matching (con Título de búsqueda + múltiples propiedades y clientes vinculados)
+    const consActions = document.getElementById('inquiriesDbToolbar') || document.querySelector('#crmConsultas > div:first-child > div:last-child');
     const inqFormEl = document.getElementById('formAddInquiry');
     if (inqFormEl && !inqFormEl.dataset.hadronFlattened) {
       inqFormEl.dataset.hadronFlattened = '1';
       const submitBtn = inqFormEl.querySelector('button[type="submit"]');
-      const orderedIds = ['inqName', 'inqDate', 'inqPhone', 'inqChannel', 'inqPropCode', 'inqBusinessType', 'inqTag', 'inqLoyalty', 'inqCurrency', 'inqBudget', 'inqNotes'];
+      const orderedIds = [
+        'inqName', 'inqSearchTitle', 'inqDate', 'inqPhone', 'inqChannel',
+        'inqBusinessType', 'inqTag', 'inqLoyalty', 'inqCurrency', 'inqBudget',
+        'inqPropsMultiWrap', 'inqClientsMultiWrap', 'inqNotes'
+      ];
       const nodes = orderedIds.map(id => document.getElementById(id)).filter(Boolean);
       inqFormEl.innerHTML = '';
       nodes.forEach(n => {
@@ -214,21 +212,23 @@
     wrapFormIntoModal(
       'formAddInquiry',
       'modalCrmAddInquiry',
-      '💬 Nueva Consulta y Matching',
+      '💬 Nueva Consulta y Búsqueda',
       'btnOpenModalAddInquiry',
       '+ Nueva Consulta',
-      consActions || consHeader,
+      consActions,
       [
-        { id: 'inqName', label: 'Nombre del interesado *' },
+        { id: 'inqName', label: 'Nombre del cliente *' },
+        { id: 'inqSearchTitle', label: 'Título de la búsqueda' },
         { id: 'inqDate', label: 'Fecha de consulta' },
         { id: 'inqPhone', label: 'Teléfono / WhatsApp' },
-        { id: 'inqChannel', label: 'Canal de ingreso' },
-        { id: 'inqPropCode', label: 'Propiedad consultada' },
-        { id: 'inqBusinessType', label: 'Tipo de operación' },
-        { id: 'inqTag', label: 'Clasificación (POT / C / BDD)' },
+        { id: 'inqChannel', label: 'Medio / Canal' },
+        { id: 'inqBusinessType', label: 'Tipo de negocio' },
+        { id: 'inqTag', label: 'Tag (POT / C / BDD)' },
         { id: 'inqLoyalty', label: 'Estado de fidelización' },
         { id: 'inqCurrency', label: 'Moneda presupuesto' },
         { id: 'inqBudget', label: 'Presupuesto máximo' },
+        { id: 'inqPropsMultiWrap', label: 'Propiedades consultadas (podés sumar varias)', span2: true },
+        { id: 'inqClientsMultiWrap', label: 'Clientes vinculados adicionales', span2: true },
         { id: 'inqNotes', label: 'Detalle de búsqueda / Notas', span2: true }
       ]
     );

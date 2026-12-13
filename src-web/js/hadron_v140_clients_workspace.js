@@ -119,6 +119,80 @@
     return 'bg-[#0a84ff]/20 text-[#64d2ff] border-[#0a84ff]/35';
   }
 
+  function roleBadgeClass(role) {
+    const k = normStr(role);
+    if (k.includes('vendedor')) return 'bg-emerald-500/15 text-emerald-300 border-emerald-400/25';
+    if (k.includes('comprador')) return 'bg-sky-500/15 text-sky-300 border-sky-400/25';
+    if (k.includes('locador')) return 'bg-amber-500/15 text-amber-300 border-amber-400/25';
+    if (k.includes('inquilino')) return 'bg-cyan-500/15 text-cyan-300 border-cyan-400/25';
+    if (k.includes('referido') || k.includes('indirecto')) return 'bg-violet-500/15 text-violet-300 border-violet-400/25';
+    return 'bg-white/10 text-[#d1d1d6] border-white/15';
+  }
+
+  function hashSeed(str) {
+    let h = 2166136261 >>> 0;
+    const s = String(str || 'cliente');
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function clientAvatarSvg(seedStr, size) {
+    const h = hashSeed(seedStr);
+    const sz = size || 34;
+    const bgs = ['#1e3a5f', '#3b1f4a', '#1b4332', '#4a2c1d', '#2b2d42', '#1f3b4d', '#3f2a47', '#264653'];
+    const skins = ['#f6d5b8', '#eac096', '#d9a173', '#c68652', '#a86b42', '#f1c29b'];
+    const hairs = ['#1f1b18', '#4a3123', '#7a4b2a', '#b57c3e', '#2c2c34', '#8b3a2b', '#c29b61', '#5a5a66'];
+    const shirts = ['#0a84ff', '#30d158', '#bf5af2', '#ff9f0a', '#ff375f', '#64d2ff', '#5e5ce6', '#32ade6'];
+
+    const bg = bgs[h % bgs.length];
+    const skin = skins[(h >>> 3) % skins.length];
+    const hair = hairs[(h >>> 6) % hairs.length];
+    const shirt = shirts[(h >>> 9) % shirts.length];
+    const hairStyle = (h >>> 12) % 5;
+    const hasGlasses = ((h >>> 15) % 4) === 0;
+    const smileType = (h >>> 17) % 2;
+
+    let hairPath = '';
+    if (hairStyle === 0) {
+      // Corte corto moderno
+      hairPath = `<path d="M13 18 C13 10, 27 10, 27 18 C25 14, 15 14, 13 18 Z" fill="${hair}"/>`;
+    } else if (hairStyle === 1) {
+      // Melena bob
+      hairPath = `<path d="M11 24 C10 11, 30 11, 29 24 L27 25 C27 17, 13 17, 13 25 Z" fill="${hair}"/>`;
+    } else if (hairStyle === 2) {
+      // Rulos / volumen superior
+      hairPath = `<circle cx="16" cy="13" r="4" fill="${hair}"/><circle cx="20" cy="11.5" r="4.5" fill="${hair}"/><circle cx="24" cy="13" r="4" fill="${hair}"/>`;
+    } else if (hairStyle === 3) {
+      // Raya al costado
+      hairPath = `<path d="M12.5 19 C12.5 9.5, 27.5 9.5, 27.5 19 C24.5 13.5, 17 13, 12.5 19 Z" fill="${hair}"/><path d="M15 13 Q20 15 26 14" stroke="${hair}" stroke-width="2" fill="none"/>`;
+    } else {
+      // Rodete arriba + flequillo
+      hairPath = `<circle cx="20" cy="8.5" r="3.2" fill="${hair}"/><path d="M12.5 19 C12.5 10.5, 27.5 10.5, 27.5 19 C25 14.5, 15 14.5, 12.5 19 Z" fill="${hair}"/>`;
+    }
+
+    const glassesSvg = hasGlasses
+      ? `<rect x="14.2" y="18.2" width="4.8" height="3.4" rx="1.2" fill="none" stroke="#1c1c1e" stroke-width="1.1"/><rect x="21" y="18.2" width="4.8" height="3.4" rx="1.2" fill="none" stroke="#1c1c1e" stroke-width="1.1"/><line x1="19" y1="19.8" x2="21" y2="19.8" stroke="#1c1c1e" stroke-width="1.1"/>`
+      : '';
+    const mouthSvg = smileType === 0
+      ? `<path d="M17.5 23.8 Q20 25.8 22.5 23.8" stroke="#6b3e2e" stroke-width="1.2" stroke-linecap="round" fill="none"/>`
+      : `<path d="M18 24.2 Q20 25.3 22 24.2" stroke="#6b3e2e" stroke-width="1.15" stroke-linecap="round" fill="none"/>`;
+
+    return `<svg width="${sz}" height="${sz}" viewBox="0 0 40 40" class="rounded-full shrink-0 border border-white/15 shadow-sm" aria-hidden="true">
+      <rect width="40" height="40" rx="20" fill="${bg}"/>
+      <path d="M8 40 C9 31, 14 28.5, 20 28.5 C26 28.5, 31 31, 32 40 Z" fill="${shirt}"/>
+      <rect x="17.2" y="25.5" width="5.6" height="4.5" rx="2" fill="${skin}"/>
+      <circle cx="20" cy="19.5" r="7.2" fill="${skin}"/>
+      ${hairPath}
+      <circle cx="17.2" cy="19.8" r="1.05" fill="#1c1c1e"/>
+      <circle cx="22.8" cy="19.8" r="1.05" fill="#1c1c1e"/>
+      ${glassesSvg}
+      ${mouthSvg}
+    </svg>`;
+  }
+
   // Estado del workspace de Clientes
   let viewMode = 'table'; // 'table' (Base de datos de Clientes) | 'cards' (Fichas)
   let openIds = [];
@@ -140,6 +214,7 @@
     document.querySelectorAll('[data-cl-view-mode]').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.clViewMode === viewMode);
     });
+    window.HadronShortcutsUX?.syncDropdownActiveStates?.();
     if (viewMode === 'cards') renderWorkspace();
   }
 
@@ -167,11 +242,15 @@
 
   function getFilteredClients() {
     const st = getState();
-    const q = (document.getElementById('searchClients')?.value || '').trim();
-    const ratingFilter = (document.getElementById('filterClientRating')?.value || '').trim();
+    const q = (viewMode === 'cards'
+      ? (document.getElementById('searchClientsCards')?.value || '')
+      : (document.getElementById('searchClients')?.value || '')).trim();
     let list = (st.clients || []).slice();
-    if (ratingFilter && ratingFilter !== 'ALL') {
-      list = list.filter(c => String(c.rating || 'B').toUpperCase() === ratingFilter);
+    if (viewMode !== 'cards') {
+      const ratingFilter = (document.getElementById('filterClientRating')?.value || '').trim();
+      if (ratingFilter && ratingFilter !== 'ALL') {
+        list = list.filter(c => String(c.rating || 'B').toUpperCase() === ratingFilter);
+      }
     }
     if (q) {
       if (window.HadronContextSearch && typeof window.HadronContextSearch.search === 'function') {
@@ -248,18 +327,22 @@
       const roles = getRoles(c);
       const propCnt = getLinkedProperties(c).length;
       const inqCnt = getLinkedInquiries(c).length;
+      const avatar = clientAvatarSvg(`${c.id || ''}_${c.name || ''}`, 34);
       return `
-        <button type="button" data-cl-card="${esc(c.id)}" class="w-full text-left px-3.5 py-3 transition-colors border-l-4 ${active ? 'bg-[#0a84ff]/15 border-[#0a84ff]' : 'hover:bg-white/5 border-transparent'}">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[13.5px] font-bold text-white truncate">${esc(c.name || 'Sin nombre')}</span>
-            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${ratingBadgeClass(c.rating || 'B')}">${esc(c.rating || 'B')}</span>
-          </div>
-          <div class="flex flex-wrap items-center gap-1 mt-1.5">
-            ${roles.length ? roles.map(r => `<span class="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-[#d1d1d6]">${esc(r)}</span>`).join('') : '<span class="text-[10px] text-[#8e8e93]">Sin rol asignado</span>'}
-          </div>
-          <div class="flex items-center justify-between gap-2 mt-1.5 text-[10.5px] text-[#98989d]">
-            <span class="truncate">${esc(c.location || c.phone || '—')}</span>
-            <span class="shrink-0 font-mono-code text-[#64d2ff]">${propCnt} prop. · <span class="text-[#30d158]">${inqCnt} cons.</span></span>
+        <button type="button" data-cl-card="${esc(c.id)}" class="w-full text-left px-3 py-2 transition-colors border-l-4 flex items-center gap-2.5 ${active ? 'bg-[#0a84ff]/15 border-[#0a84ff]' : 'hover:bg-white/5 border-transparent'}">
+          ${avatar}
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-1.5">
+              <span class="text-[12.5px] font-bold text-white truncate">${esc(c.name || 'Sin nombre')}</span>
+              <span class="text-[9.5px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${ratingBadgeClass(c.rating || 'B')}">${esc(c.rating || 'B')}</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1 mt-0.5">
+              ${roles.length ? roles.slice(0, 3).map(r => `<span class="text-[9.5px] px-1.5 py-0.5 rounded border ${roleBadgeClass(r)}">${esc(r)}</span>`).join('') : '<span class="text-[9.5px] text-[#8e8e93]">Sin rol</span>'}
+            </div>
+            <div class="flex items-center justify-between gap-2 mt-0.5 text-[10px] text-[#98989d]">
+              <span class="truncate">${esc(c.location || c.phone || '—')}</span>
+              <span class="shrink-0 font-mono-code text-[#64d2ff]">${propCnt}p · <span class="text-[#30d158]">${inqCnt}c</span></span>
+            </div>
           </div>
         </button>`;
     }).join('');
@@ -328,13 +411,16 @@
       </button>`).join('') : '<p class="text-[11px] text-[#8e8e93] py-1">No aparece mencionado en ninguna nota aún.</p>';
 
     paneEl.innerHTML = `
-      <div class="px-5 py-4 border-b border-white/10 bg-[#242426] flex flex-wrap items-center justify-between gap-3">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="text-[10.5px] font-bold px-2 py-0.5 rounded border ${ratingBadgeClass(cl.rating || 'B')}">Calificación ${esc(cl.rating || 'B')}</span>
-            <span class="text-[11px] text-[#98989d]">${esc(formatRoles(cl))}</span>
+      <div class="px-5 py-3.5 border-b border-white/10 bg-[#242426] flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          ${clientAvatarSvg(`${cl.id || ''}_${cl.name || ''}`, 42)}
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${ratingBadgeClass(cl.rating || 'B')}">Calificación ${esc(cl.rating || 'B')}</span>
+              ${roles.map(r => `<span class="text-[10px] px-1.5 py-0.5 rounded border ${roleBadgeClass(r)}">${esc(r)}</span>`).join('')}
+            </div>
+            <h3 class="text-base font-bold text-white mt-0.5 truncate">${esc(cl.name || 'Cliente')}</h3>
           </div>
-          <h3 class="text-base font-bold text-white mt-1 truncate">${esc(cl.name || 'Cliente')}</h3>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
           <button id="btnClSheetCreateNote" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-semibold text-[#d8b4fe] border-[#bf5af2]/35 hover:bg-[#bf5af2]/20">
@@ -585,6 +671,9 @@
     document.getElementById('searchClients')?.addEventListener('input', () => {
       if (viewMode === 'cards') renderClientCards();
     });
+    document.getElementById('searchClientsCards')?.addEventListener('input', () => {
+      if (viewMode === 'cards') renderClientCards();
+    });
     document.getElementById('filterClientRating')?.addEventListener('change', () => {
       const app = getApp();
       app?.renderCrm?.();
@@ -618,6 +707,7 @@
     openClientTab,
     closeClientTab,
     renderWorkspace,
-    getViewMode: () => viewMode
+    getViewMode: () => viewMode,
+    clientAvatarSvg
   };
 })();

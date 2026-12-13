@@ -1,6 +1,7 @@
 /**
- * HADRON v1.4.0-nightly.4 — Keybinds globales, cierre de pestañas con ruedita/Ctrl+W,
- * menús desplegables de navegación (Propiedades y CRM) y transiciones fluidas.
+ * HADRON v1.4.0-nightly.5 — Keybinds globales, cierre de pestañas con ruedita/Ctrl+W,
+ * barra superior deslizable Principal <-> CRM, desplegables glass (Propiedades, Clientes, Consultas)
+ * y transiciones fluidas 60fps.
  */
 (function () {
   'use strict';
@@ -31,16 +32,23 @@
     return 'propiedades';
   }
 
+  function setCrmNavMode(active) {
+    const nav = document.getElementById('mainNavBar');
+    if (!nav) return;
+    nav.classList.toggle('crm-nav-active', !!active);
+    closeAllNavDropdowns();
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      try { window.lucide.createIcons(); } catch (_) {}
+    }
+  }
+
   function closeActiveTabInCurrentSection() {
     const main = getActiveMainSection();
 
     if (main === 'propiedades') {
       const bar = document.getElementById('propTabsBar');
-      const activeClose = bar?.querySelector('.hadron-entity-tab.active [data-close-tab], .hadron-entity-tab.active button');
-      if (activeClose) {
-        activeClose.click();
-        return true;
-      }
+      const activeClose = bar?.querySelector('.hadron-entity-tab.active [data-prop-tab-close], .hadron-entity-tab.active button');
+      if (activeClose) { activeClose.click(); return true; }
       return false;
     }
 
@@ -48,18 +56,12 @@
       if (isVisible(document.getElementById('crmClientes'))) {
         const bar = document.getElementById('clientTabsBar');
         const activeClose = bar?.querySelector('.hadron-entity-tab.active button');
-        if (activeClose) {
-          activeClose.click();
-          return true;
-        }
+        if (activeClose) { activeClose.click(); return true; }
       }
       if (isVisible(document.getElementById('crmConsultas'))) {
-        const bar = document.getElementById('inqTabsBar');
+        const bar = document.getElementById('inquiryTabsBar');
         const activeClose = bar?.querySelector('.hadron-entity-tab.active button');
-        if (activeClose) {
-          activeClose.click();
-          return true;
-        }
+        if (activeClose) { activeClose.click(); return true; }
       }
       return false;
     }
@@ -67,10 +69,7 @@
     if (main === 'notas') {
       const bar = document.getElementById('notesTabBar');
       const activeClose = bar?.querySelector('.hadron-note-tab.active [data-note-tab-close], .hadron-note-tab.active button');
-      if (activeClose) {
-        activeClose.click();
-        return true;
-      }
+      if (activeClose) { activeClose.click(); return true; }
       return false;
     }
 
@@ -86,7 +85,7 @@
       bar = document.getElementById('propTabsBar');
     } else if (main === 'crm') {
       if (isVisible(document.getElementById('crmClientes'))) bar = document.getElementById('clientTabsBar');
-      else if (isVisible(document.getElementById('crmConsultas'))) bar = document.getElementById('inqTabsBar');
+      else if (isVisible(document.getElementById('crmConsultas'))) bar = document.getElementById('inquiryTabsBar');
     } else if (main === 'notas') {
       bar = document.getElementById('notesTabBar');
       sel = '.hadron-note-tab';
@@ -109,20 +108,12 @@
     }
     if (main === 'crm') {
       if (isVisible(document.getElementById('crmClientes'))) {
-        const nameEl = document.getElementById('clName');
-        if (nameEl) {
-          nameEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          nameEl.focus();
-          return true;
-        }
+        document.getElementById('btnOpenModalAddClient')?.click();
+        return true;
       }
       if (isVisible(document.getElementById('crmConsultas'))) {
-        const nameEl = document.getElementById('inqClientName');
-        if (nameEl) {
-          nameEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          nameEl.focus();
-          return true;
-        }
+        document.getElementById('btnOpenModalAddInquiry')?.click();
+        return true;
       }
       return false;
     }
@@ -141,7 +132,6 @@
       if (e.button !== 1) return;
       const tab = e.target.closest('.hadron-entity-tab, .hadron-note-tab');
       if (!tab) return;
-      // Evitar el autoscroll nativo del navegador al hacer clic con la ruedita
       e.preventDefault();
     });
 
@@ -151,10 +141,8 @@
       if (!tab) return;
       e.preventDefault();
       e.stopPropagation();
-      const closeBtn = tab.querySelector('[data-close-tab], [data-note-tab-close], .hadron-tab-close, button');
-      if (closeBtn) {
-        closeBtn.click();
-      }
+      const closeBtn = tab.querySelector('[data-prop-tab-close], [data-cl-tab-close], [data-inq-tab-close], [data-note-tab-close], .hadron-entity-tab-close, button');
+      if (closeBtn) closeBtn.click();
     });
   }
 
@@ -166,7 +154,6 @@
       const mod = e.ctrlKey || e.metaKey;
       const key = String(e.key || '').toLowerCase();
 
-      // Ctrl + W -> Cerrar pestaña abierta en Propiedades / Clientes / Consultas / Notas
       if (mod && !e.shiftKey && !e.altKey && key === 'w') {
         e.preventDefault();
         e.stopPropagation();
@@ -174,7 +161,6 @@
         return;
       }
 
-      // Ctrl + S -> Guardar cambios inmediatamente
       if (mod && !e.shiftKey && !e.altKey && key === 's') {
         e.preventDefault();
         if (getActiveMainSection() === 'notas' && window.HadronNotes?.saveActiveNote) {
@@ -185,7 +171,6 @@
         return;
       }
 
-      // Ctrl + B -> Mostrar / Ocultar panel lateral derecho (si no estamos editando markdown en Notas)
       if (mod && !e.shiftKey && !e.altKey && key === 'b') {
         const active = document.activeElement;
         const inEditable = active && (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT' || active.isContentEditable);
@@ -196,7 +181,6 @@
         }
       }
 
-      // Ctrl + Tab / Ctrl + Shift + Tab -> Alternar entre pestañas abiertas
       if (e.ctrlKey && !e.altKey && key === 'tab') {
         if (cycleActiveTabs(e.shiftKey ? -1 : 1)) {
           e.preventDefault();
@@ -205,7 +189,6 @@
         return;
       }
 
-      // Alt + 1..5 -> Cambiar pestaña principal
       if (e.altKey && !mod && !e.shiftKey && ['1', '2', '3', '4', '5'].includes(key)) {
         const tabs = ['propiedades', 'calendario', 'crm', 'notas', 'archivos'];
         const target = tabs[Number(key) - 1];
@@ -217,7 +200,6 @@
         return;
       }
 
-      // Alt + N -> Nuevo elemento en la sección activa
       if (e.altKey && !mod && !e.shiftKey && key === 'n') {
         if (triggerNewItemInActiveSection()) {
           e.preventDefault();
@@ -225,7 +207,6 @@
         return;
       }
 
-      // Escape -> Cerrar menús desplegables de la barra superior
       if (key === 'escape') {
         closeAllNavDropdowns();
       }
@@ -233,7 +214,7 @@
   }
 
   // =========================================================================
-  // 3. MENÚS DESPLEGABLES DE LA BARRA SUPERIOR (PROPIEDADES Y CRM)
+  // 3. MENÚS DESPLEGABLES + BARRA DESLIZABLE PRINCIPAL <-> CRM
   // =========================================================================
   function closeAllNavDropdowns() {
     document.querySelectorAll('.hadron-nav-dropdown.open').forEach(dd => dd.classList.remove('open'));
@@ -244,20 +225,30 @@
     const activePropBtn = document.querySelector('.view-mode-btn.active');
     const propMode = activePropBtn?.dataset.viewMode || 'split';
     document.querySelectorAll('#navPropDropdown [data-nav-prop-view]').forEach(item => {
-      const isAct = item.dataset.navPropView === propMode;
-      item.classList.toggle('active', isAct);
+      item.classList.toggle('active', item.dataset.navPropView === propMode);
     });
 
-    // CRM (5 subsecciones)
+    // CRM sub-tab activa en Track 2
     const activeCrmBtn = document.querySelector('.crm-tab-btn.active');
     const crmTab = activeCrmBtn?.dataset.crmTab || 'clientes';
-    document.querySelectorAll('#navCrmDropdown [data-nav-crm-tab]').forEach(item => {
-      const isAct = item.dataset.navCrmTab === crmTab;
-      item.classList.toggle('active', isAct);
+    document.querySelectorAll('#navTrackCrm [data-nav-crm-tab]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.navCrmTab === crmTab);
+    });
+
+    // Clientes (Fichas / Base de Datos)
+    const clMode = window.HadronClientsWorkspace?.getViewMode?.() || 'table';
+    document.querySelectorAll('#navClientsDropdown [data-nav-cl-view]').forEach(item => {
+      item.classList.toggle('active', item.dataset.navClView === clMode);
+    });
+
+    // Consultas (Fichas / Base de Datos)
+    const inqMode = window.HadronInquiriesWorkspace?.getViewMode?.() || 'table';
+    document.querySelectorAll('#navInqDropdown [data-nav-inq-view]').forEach(item => {
+      item.classList.toggle('active', item.dataset.navInqView === inqMode);
     });
   }
 
-  function bindNavDropdown(wrapperId, dropdownId, mainTabKey) {
+  function bindNavDropdown(wrapperId, dropdownId) {
     const wrap = document.getElementById(wrapperId);
     const dd = document.getElementById(dropdownId);
     if (!wrap || !dd) return;
@@ -280,45 +271,42 @@
       if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
     });
     dd.addEventListener('mouseleave', scheduleClose);
-
-    // También abrir/alternar si se hace clic en la flechita o en la pestaña activa
-    const triggerBtn = wrap.querySelector(`.main-tab-btn[data-main-tab="${mainTabKey}"]`);
-    if (triggerBtn) {
-      triggerBtn.addEventListener('click', () => {
-        syncDropdownActiveStates();
-      });
-    }
   }
 
-  function bindNavDropdownActions() {
-    // Propiedades -> Fichas / Base de Datos
-    document.querySelectorAll('#navPropDropdown [data-nav-prop-view]').forEach(item => {
-      item.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const mode = item.dataset.navPropView;
-        const mainBtn = document.querySelector('.main-tab-btn[data-main-tab="propiedades"]');
-        if (mainBtn && !mainBtn.classList.contains('active')) {
-          mainBtn.click();
+  function bindNavAndToolbars() {
+    // 1. Track principal -> CRM desliza la barra hacia arriba y sube las 5 pestañas de CRM
+    document.querySelectorAll('.main-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.mainTab;
+        if (tab === 'crm') {
+          setCrmNavMode(true);
+        } else {
+          setCrmNavMode(false);
         }
-        const hiddenViewBtn = document.querySelector(`.view-mode-btn[data-view-mode="${mode}"]`);
-        if (hiddenViewBtn) hiddenViewBtn.click();
-        animateView(mode === 'table'
-          ? document.getElementById('workspaceTable')
-          : document.getElementById('workspaceSplit'));
-        syncDropdownActiveStates();
-        closeAllNavDropdowns();
+        const map = {
+          propiedades: 'sectionPropiedades',
+          calendario: 'sectionCalendario',
+          crm: 'sectionCrm',
+          notas: 'sectionNotas',
+          archivos: 'sectionArchivos',
+        };
+        const target = document.getElementById(map[tab]);
+        setTimeout(() => {
+          animateView(target);
+          syncDropdownActiveStates();
+        }, 10);
       });
     });
 
-    // CRM -> 5 sub-pestañas
-    document.querySelectorAll('#navCrmDropdown [data-nav-crm-tab]').forEach(item => {
-      item.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const tabKey = item.dataset.navCrmTab;
-        const mainBtn = document.querySelector('.main-tab-btn[data-main-tab="crm"]');
-        if (mainBtn && !mainBtn.classList.contains('active')) {
-          mainBtn.click();
-        }
+    // Flecha arriba (izquierda de la barra CRM) -> vuelve a mostrar las pestañas principales
+    document.getElementById('btnNavCrmBack')?.addEventListener('click', () => {
+      setCrmNavMode(false);
+    });
+
+    // 2. Track CRM -> botones Clientes, Consultas, Agenda, Ventas, Speech
+    document.querySelectorAll('#navTrackCrm [data-nav-crm-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tabKey = btn.dataset.navCrmTab;
         const hiddenCrmBtn = document.querySelector(`.crm-tab-btn[data-crm-tab="${tabKey}"]`);
         if (hiddenCrmBtn) hiddenCrmBtn.click();
         const panelMap = {
@@ -330,43 +318,67 @@
         };
         animateView(document.getElementById(panelMap[tabKey]));
         syncDropdownActiveStates();
+      });
+    });
+
+    // 3. Propiedades dropdown -> Fichas / Base de Datos
+    document.querySelectorAll('#navPropDropdown [data-nav-prop-view]').forEach(item => {
+      item.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const mode = item.dataset.navPropView;
+        const mainBtn = document.querySelector('.main-tab-btn[data-main-tab="propiedades"]');
+        if (mainBtn && !mainBtn.classList.contains('active')) mainBtn.click();
+        document.querySelector(`.view-mode-btn[data-view-mode="${mode}"]`)?.click();
+        animateView(document.getElementById(mode === 'table' ? 'workspaceTable' : 'workspaceSplit'));
+        syncDropdownActiveStates();
         closeAllNavDropdowns();
       });
     });
 
-    // Cerrar al hacer clic fuera
+    // 4. Clientes dropdown -> Fichas / Base de Datos
+    document.querySelectorAll('#navClientsDropdown [data-nav-cl-view]').forEach(item => {
+      item.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const mode = item.dataset.navClView;
+        document.querySelector('.crm-tab-btn[data-crm-tab="clientes"]')?.click();
+        window.HadronClientsWorkspace?.setViewMode?.(mode);
+        animateView(document.getElementById(mode === 'cards' ? 'clientsWorkspaceSplit' : 'clientsTableWrap'));
+        syncDropdownActiveStates();
+        closeAllNavDropdowns();
+      });
+    });
+
+    // 5. Consultas dropdown -> Fichas / Base de Datos
+    document.querySelectorAll('#navInqDropdown [data-nav-inq-view]').forEach(item => {
+      item.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const mode = item.dataset.navInqView;
+        document.querySelector('.crm-tab-btn[data-crm-tab="consultas"]')?.click();
+        window.HadronInquiriesWorkspace?.setViewMode?.(mode);
+        animateView(document.getElementById(mode === 'cards' ? 'inquiriesWorkspaceSplit' : 'inquiriesTableWrap'));
+        syncDropdownActiveStates();
+        closeAllNavDropdowns();
+      });
+    });
+
+    // 6. Botones de Exportar Excel y + Nuevo/Nueva en Clientes y Consultas
+    document.getElementById('btnClientsExportExcel')?.addEventListener('click', () => {
+      document.getElementById('btnExpClients')?.click();
+    });
+    document.getElementById('btnInqExportExcel')?.addEventListener('click', () => {
+      document.getElementById('btnExpInq')?.click();
+    });
+    document.getElementById('btnCardsAddClient')?.addEventListener('click', () => {
+      document.getElementById('btnOpenModalAddClient')?.click();
+    });
+    document.getElementById('btnCardsAddInquiry')?.addEventListener('click', () => {
+      document.getElementById('btnOpenModalAddInquiry')?.click();
+    });
+
+    // Cerrar dropdowns al hacer clic fuera
     document.addEventListener('click', (e) => {
       if (!e.target.closest('.hadron-nav-dd-wrap')) {
         closeAllNavDropdowns();
-      }
-    });
-
-    // Animar cambios de pestaña principal y switches de vista
-    document.querySelectorAll('.main-tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const map = {
-          propiedades: 'sectionPropiedades',
-          calendario: 'sectionCalendario',
-          crm: 'sectionCrm',
-          notas: 'sectionNotas',
-          archivos: 'sectionArchivos',
-        };
-        const target = document.getElementById(map[btn.dataset.mainTab]);
-        setTimeout(() => animateView(target), 10);
-      });
-    });
-
-    // Animar switches Fichas <-> Base de Datos en Clientes y Consultas
-    document.addEventListener('click', (e) => {
-      const clBtn = e.target.closest('[data-cl-view-mode]');
-      if (clBtn) {
-        const mode = clBtn.dataset.clViewMode;
-        setTimeout(() => animateView(document.getElementById(mode === 'cards' ? 'crmClientsCardsView' : 'crmClientsTableView')), 10);
-      }
-      const inqBtn = e.target.closest('[data-inq-view-mode]');
-      if (inqBtn) {
-        const mode = inqBtn.dataset.inqViewMode;
-        setTimeout(() => animateView(document.getElementById(mode === 'cards' ? 'crmInqCardsView' : 'crmInqTableView')), 10);
       }
     });
   }
@@ -374,15 +386,17 @@
   function init() {
     bindMiddleClickTabClose();
     bindGlobalKeybinds();
-    bindNavDropdown('navPropWrap', 'navPropDropdown', 'propiedades');
-    bindNavDropdown('navCrmWrap', 'navCrmDropdown', 'crm');
-    bindNavDropdownActions();
+    bindNavDropdown('navPropWrap', 'navPropDropdown');
+    bindNavDropdown('navClientsWrap', 'navClientsDropdown');
+    bindNavDropdown('navInqWrap', 'navInqDropdown');
+    bindNavAndToolbars();
     syncDropdownActiveStates();
   }
 
   window.HadronShortcutsUX = {
     init,
     animateView,
+    setCrmNavMode,
     syncDropdownActiveStates,
     closeActiveTabInCurrentSection,
   };

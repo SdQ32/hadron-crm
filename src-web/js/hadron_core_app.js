@@ -1215,15 +1215,80 @@
         e.target.reset(); markDirty(); renderCrm(); toast('Cliente agregado a la cartera.', 'success');
       });
 
+      const pendingInqProps = [];
+      const pendingInqClientIds = [];
+      const renderPendingInqChips = () => {
+        const pBox = document.getElementById('inqPendingPropChips');
+        if (pBox) {
+          pBox.innerHTML = pendingInqProps.map((code, i) =>
+            `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0a84ff]/15 border border-[#0a84ff]/30 text-[10.5px] font-mono-code text-[#64d2ff]">${esc(code)}<button type="button" data-rm-pend-prop="${i}" class="hover:text-[#ff6961] font-bold">×</button></span>`
+          ).join('');
+          pBox.querySelectorAll('[data-rm-pend-prop]').forEach(b => b.addEventListener('click', () => {
+            pendingInqProps.splice(Number(b.dataset.rmPendProp), 1);
+            renderPendingInqChips();
+          }));
+        }
+        const cBox = document.getElementById('inqPendingClientChips');
+        if (cBox) {
+          cBox.innerHTML = pendingInqClientIds.map((cid, i) => {
+            const cl = (state.clients || []).find(x => String(x.id) === String(cid));
+            const label = cl ? cl.name : cid;
+            return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#30d158]/15 border border-[#30d158]/30 text-[10.5px] text-[#30d158]">${esc(label)}<button type="button" data-rm-pend-cl="${i}" class="hover:text-[#ff6961] font-bold">×</button></span>`;
+          }).join('');
+          cBox.querySelectorAll('[data-rm-pend-cl]').forEach(b => b.addEventListener('click', () => {
+            pendingInqClientIds.splice(Number(b.dataset.rmPendCl), 1);
+            renderPendingInqChips();
+          }));
+        }
+      };
+      document.getElementById('btnAddInqProp')?.addEventListener('click', () => {
+        const inp = document.getElementById('inqPropCode');
+        const val = (inp?.value || '').trim().toUpperCase();
+        if (!val) return;
+        if (!pendingInqProps.includes(val)) pendingInqProps.push(val);
+        if (inp) inp.value = '';
+        renderPendingInqChips();
+      });
+      document.getElementById('btnAddInqClient')?.addEventListener('click', () => {
+        const inp = document.getElementById('inqClientLinkInput');
+        const raw = (inp?.value || '').trim();
+        if (!raw) return;
+        const match = (state.clients || []).find(c => String(c.name || '').toLowerCase() === raw.toLowerCase() || String(c.id) === raw);
+        const val = match ? String(match.id) : raw;
+        if (!pendingInqClientIds.includes(val)) pendingInqClientIds.push(val);
+        if (inp) inp.value = '';
+        renderPendingInqChips();
+      });
+
       document.getElementById('formAddInquiry').addEventListener('submit', (e) => {
         e.preventDefault();
+        const leadName = document.getElementById('inqName').value.trim();
+        const singleProp = (document.getElementById('inqPropCode')?.value || '').trim().toUpperCase();
+        const allProps = pendingInqProps.slice();
+        if (singleProp && !allProps.includes(singleProp)) allProps.push(singleProp);
+
+        const allClientIds = pendingInqClientIds.slice();
+        const primaryClient = (state.clients || []).find(c => String(c.name || '').toLowerCase() === leadName.toLowerCase());
+        if (primaryClient && !allClientIds.includes(String(primaryClient.id))) {
+          allClientIds.unshift(String(primaryClient.id));
+        }
+        const singleClRaw = (document.getElementById('inqClientLinkInput')?.value || '').trim();
+        if (singleClRaw) {
+          const extraCl = (state.clients || []).find(c => String(c.name || '').toLowerCase() === singleClRaw.toLowerCase());
+          if (extraCl && !allClientIds.includes(String(extraCl.id))) allClientIds.push(String(extraCl.id));
+        }
+
         state.inquiries.unshift({
           id: 'inq_' + Date.now(),
           date: document.getElementById('inqDate').value || new Date().toISOString().slice(0, 10),
-          name: document.getElementById('inqName').value.trim(),
+          name: leadName,
+          searchTitle: (document.getElementById('inqSearchTitle')?.value || '').trim(),
           phone: document.getElementById('inqPhone').value.trim(),
           channel: document.getElementById('inqChannel').value,
-          propertyCode: document.getElementById('inqPropCode').value.trim().toUpperCase(),
+          propertyCode: allProps[0] || '',
+          propertyCodes: allProps,
+          clientId: allClientIds[0] || '',
+          linkedClientIds: allClientIds,
           businessType: document.getElementById('inqBusinessType')?.value || 'Compra',
           leadTag: document.getElementById('inqTag').value,
           loyaltyStatus: document.getElementById('inqLoyalty').value,
@@ -1231,6 +1296,9 @@
           budget: Number(document.getElementById('inqBudget').value) || 0,
           notes: document.getElementById('inqNotes').value.trim()
         });
+        pendingInqProps.length = 0;
+        pendingInqClientIds.length = 0;
+        renderPendingInqChips();
         e.target.reset(); markDirty(); renderAll(); if (window.HadronV5) { window.HadronV5.renderRightRail(); window.HadronV5.renderWeeklyAgenda(); }
         toast('Consulta registrada.', 'success');
       });

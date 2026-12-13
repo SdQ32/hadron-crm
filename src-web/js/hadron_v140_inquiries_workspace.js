@@ -30,6 +30,61 @@
     return (app && app.state) || window.state || {};
   }
 
+  const ES_DAYS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+  const ES_MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+  function formatSpanishDate(dateStr) {
+    const raw = String(dateStr || '').trim();
+    const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return raw || 'Sin fecha';
+    const y = Number(m[1]), mo = Number(m[2]) - 1, d = Number(m[3]);
+    const dt = new Date(y, mo, d);
+    if (isNaN(dt.getTime())) return raw;
+    return `${ES_DAYS[dt.getDay()]} ${d}, ${ES_MONTHS[mo]} ${y}`;
+  }
+
+  function channelBadgeClass(ch) {
+    const k = normStr(ch);
+    if (k.includes('whatsapp')) return 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30';
+    if (k.includes('instagram')) return 'bg-pink-500/15 text-pink-300 border-pink-400/30';
+    if (k.includes('facebook') || k.includes('marketplace')) return 'bg-blue-500/15 text-blue-300 border-blue-400/30';
+    if (k.includes('llamada') || k.includes('tel')) return 'bg-cyan-500/15 text-cyan-300 border-cyan-400/30';
+    if (k.includes('web') || k.includes('sitio')) return 'bg-indigo-500/15 text-indigo-300 border-indigo-400/30';
+    if (k.includes('cartel')) return 'bg-amber-500/15 text-amber-300 border-amber-400/30';
+    if (k.includes('referido')) return 'bg-violet-500/15 text-violet-300 border-violet-400/30';
+    return 'bg-white/10 text-[#d1d1d6] border-white/15';
+  }
+
+  function tagBadgeClass(tag) {
+    const k = String(tag || 'POT').toUpperCase();
+    if (k === 'C') return 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35';
+    if (k === 'BDD') return 'bg-violet-500/20 text-violet-300 border-violet-400/35';
+    return 'bg-amber-500/20 text-amber-300 border-amber-400/35';
+  }
+
+  function businessBadgeClass(bt) {
+    const k = normStr(bt);
+    if (k.includes('temporario')) return 'bg-pink-500/15 text-pink-300 border-pink-400/25';
+    if (k.includes('alquiler')) return 'bg-amber-500/15 text-amber-300 border-amber-400/25';
+    if (k.includes('tasacion') || k.includes('venta')) return 'bg-violet-500/15 text-violet-300 border-violet-400/25';
+    if (k.includes('inversion')) return 'bg-emerald-500/15 text-emerald-300 border-emerald-400/25';
+    return 'bg-sky-500/15 text-sky-300 border-sky-400/25';
+  }
+
+  function getInquiryPropCodes(inq) {
+    const out = [];
+    const seen = new Set();
+    const pushCode = (c) => {
+      const up = String(c || '').trim().toUpperCase();
+      if (!up || seen.has(up)) return;
+      seen.add(up);
+      out.push(up);
+    };
+    if (Array.isArray(inq.propertyCodes)) inq.propertyCodes.forEach(pushCode);
+    if (inq.propertyCode) String(inq.propertyCode).split(/[,;\s]+/).forEach(pushCode);
+    return out;
+  }
+
   function getInquiryTitle(inq) {
     if (!inq) return 'Búsqueda';
     const explicit = String(inq.searchTitle || inq.title || '').trim();
@@ -58,6 +113,9 @@
       seen.add(String(c.id));
       out.push(c);
     };
+    if (Array.isArray(inq.linkedClientIds)) {
+      inq.linkedClientIds.forEach(cid => add(clients.find(c => String(c.id) === String(cid))));
+    }
     if (inq.clientId) {
       add(clients.find(c => String(c.id) === String(inq.clientId)));
     }
@@ -128,6 +186,7 @@
     document.querySelectorAll('[data-inq-view-mode]').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.inqViewMode === viewMode);
     });
+    window.HadronShortcutsUX?.syncDropdownActiveStates?.();
     if (viewMode === 'cards') renderWorkspace();
   }
 
@@ -155,7 +214,9 @@
 
   function getFilteredInquiries() {
     const st = getState();
-    const q = (document.getElementById('searchInquiries')?.value || '').trim();
+    const q = (viewMode === 'cards'
+      ? (document.getElementById('searchInquiriesCards')?.value || '')
+      : (document.getElementById('searchInquiries')?.value || '')).trim();
     let list = (st.inquiries || []).slice();
     if (q) {
       if (window.HadronContextSearch && typeof window.HadronContextSearch.search === 'function') {
@@ -235,19 +296,23 @@
       const title = getInquiryTitle(inq);
       const matchCnt = getMatches(inq).length;
       const budgetTxt = Number(inq.budget) > 0 ? `${inq.currency === 'ARS' ? '$ ' : 'U$D '}${Number(inq.budget).toLocaleString('es-AR')}` : '';
+      const datePretty = formatSpanishDate(inq.date);
       return `
-        <button type="button" data-inq-card="${esc(inq.id)}" class="w-full text-left px-3.5 py-3 transition-colors border-l-4 ${active ? 'bg-[#0a84ff]/15 border-[#0a84ff]' : 'hover:bg-white/5 border-transparent'}">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[10.5px] font-mono-code text-[#98989d]">${esc(inq.date || 'Sin fecha')}</span>
+        <button type="button" data-inq-card="${esc(inq.id)}" class="w-full text-left px-3 py-2 transition-colors border-l-4 ${active ? 'bg-[#0a84ff]/15 border-[#0a84ff]' : 'hover:bg-white/5 border-transparent'}">
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="text-[10px] text-[#aeaeb2] truncate">${esc(datePretty)}</span>
             <div class="flex items-center gap-1 shrink-0">
-              <span class="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-[#d1d1d6]">${esc(inq.channel || 'Medio')}</span>
-              <span class="text-[10px] font-mono-code px-1.5 py-0.5 rounded bg-[#0a84ff]/20 text-[#64d2ff]">${esc(inq.leadTag || 'POT')}</span>
+              <span class="text-[9.5px] px-1.5 py-0.5 rounded border ${channelBadgeClass(inq.channel)}">${esc(inq.channel || 'Medio')}</span>
+              <span class="text-[9.5px] font-mono-code font-semibold px-1.5 py-0.5 rounded border ${tagBadgeClass(inq.leadTag)}">${esc(inq.leadTag || 'POT')}</span>
             </div>
           </div>
-          <div class="text-[13.5px] font-bold text-white truncate mt-1">${esc(inq.name || 'Lead sin nombre')}</div>
-          <div class="text-[11.5px] text-[#d1d1d6] truncate mt-0.5">${esc(title)}</div>
-          <div class="flex items-center justify-between gap-2 mt-1.5 text-[10.5px]">
-            <span class="font-mono-code text-[#aeaeb2] truncate">${esc(budgetTxt || inq.businessType || '')}</span>
+          <div class="flex items-center justify-between gap-2 mt-0.5">
+            <span class="text-[12.5px] font-bold text-white truncate">${esc(inq.name || 'Cliente sin nombre')}</span>
+            <span class="text-[9.5px] px-1.5 py-0.5 rounded border shrink-0 ${businessBadgeClass(inq.businessType)}">${esc(inq.businessType || 'Compra')}</span>
+          </div>
+          <div class="text-[11px] text-[#d1d1d6] truncate mt-0.5">${esc(title)}</div>
+          <div class="flex items-center justify-between gap-2 mt-0.5 text-[10px]">
+            <span class="font-mono-code text-[#aeaeb2] truncate">${esc(budgetTxt || 'Sin presupuesto')}</span>
             <span class="shrink-0 font-semibold ${matchCnt ? 'text-[#30d158]' : 'text-[#8e8e93]'}">${matchCnt ? `${matchCnt} coinc.` : 'Sin coinc.'}</span>
           </div>
         </button>`;
@@ -274,13 +339,25 @@
     const matches = getMatches(inq);
     const dismissedCount = Array.isArray(inq.dismissedMatches) ? inq.dismissedMatches.length : 0;
 
+    const propCodes = getInquiryPropCodes(inq);
+    const linkedClientIdsSet = new Set(linkedClients.map(c => String(c.id)));
+
     const clientsHtml = linkedClients.length ? linkedClients.map(c => `
-      <button type="button" data-inq-open-cl="${esc(c.id)}" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.11] border border-white/10 text-xs transition">
-        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#0a84ff]/20 text-[#64d2ff]">${esc(c.rating || 'B')}</span>
-        <span class="font-semibold text-white">${esc(c.name || 'Cliente')}</span>
-        <span class="text-[10.5px] text-[#98989d]">${esc(c.phone || c.location || '')}</span>
-        <span class="text-[10px] text-[#64d2ff]">Ver ficha →</span>
-      </button>`).join('') : '<p class="text-[11px] text-[#8e8e93]">Sin cliente vinculado todavía.</p>';
+      <div class="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-xl bg-white/[0.05] border border-white/10 text-xs">
+        <button type="button" data-inq-open-cl="${esc(c.id)}" class="inline-flex items-center gap-1.5 hover:text-[#64d2ff] transition text-left">
+          <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#0a84ff]/20 text-[#64d2ff]">${esc(c.rating || 'B')}</span>
+          <span class="font-semibold text-white">${esc(c.name || 'Cliente')}</span>
+          <span class="text-[10.5px] text-[#98989d]">${esc(c.phone || c.location || '')}</span>
+          <span class="text-[10px] text-[#64d2ff]">→</span>
+        </button>
+        <button type="button" data-inq-unlink-cl="${esc(c.id)}" class="w-5 h-5 rounded-md hover:bg-[#ff453a]/25 text-[#98989d] hover:text-[#ff6961] text-xs font-bold flex items-center justify-center" title="Desvincular cliente">×</button>
+      </div>`).join('') : '<p class="text-[11px] text-[#8e8e93]">Sin clientes vinculados todavía.</p>';
+
+    const propChipsHtml = propCodes.length ? propCodes.map(code => `
+      <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#0a84ff]/15 border border-[#0a84ff]/30 text-[11px] font-mono-code text-[#64d2ff]">
+        <span>${esc(code)}</span>
+        <button type="button" data-inq-rm-prop="${esc(code)}" class="hover:text-[#ff6961] font-bold" title="Quitar propiedad">×</button>
+      </span>`).join('') : '<span class="text-[10.5px] text-[#8e8e93]">Sin propiedades consultadas cargadas</span>';
 
     const notesHtml = linkedNotes.length ? linkedNotes.map(n => `
       <button type="button" data-inq-jump-note="${esc(n.id)}" class="w-full text-left px-3 py-2 rounded-lg bg-[#bf5af2]/10 hover:bg-[#bf5af2]/20 border border-[#bf5af2]/25 flex items-center justify-between gap-2 transition">
@@ -312,20 +389,23 @@
         </div>`;
     }).join('') : '<p class="text-[11px] text-[#8e8e93] py-2">Sin coincidencias activas con la cartera actual.</p>';
 
-    const clientOptions = '<option value="">— Vincular cliente existente —</option>' +
-      (st.clients || []).map(c => `<option value="${esc(c.id)}" ${String(inq.clientId || '') === String(c.id) ? 'selected' : ''}>${esc(c.name)} (${esc(c.rating || 'B')})</option>`).join('');
+    const clientOptions = '<option value="">Seleccionar cliente...</option>' +
+      (st.clients || [])
+        .filter(c => !linkedClientIdsSet.has(String(c.id)))
+        .map(c => `<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.rating || 'B')})</option>`).join('');
 
     paneEl.innerHTML = `
-      <div class="px-5 py-4 border-b border-white/10 bg-[#242426] flex flex-wrap items-center justify-between gap-3">
+      <div class="px-5 py-3.5 border-b border-white/10 bg-[#242426] flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="font-mono-code text-[10.5px] px-2 py-0.5 rounded bg-[#0a84ff]/20 text-[#64d2ff]">${esc(inq.leadTag || 'POT')}</span>
-            <span class="text-[11px] text-[#98989d]">${esc(inq.date || '')} · ${esc(inq.channel || 'WhatsApp')}</span>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="font-mono-code text-[10px] font-semibold px-2 py-0.5 rounded border ${tagBadgeClass(inq.leadTag)}">${esc(inq.leadTag || 'POT')}</span>
+            <span class="text-[10px] px-2 py-0.5 rounded border ${channelBadgeClass(inq.channel)}">${esc(inq.channel || 'WhatsApp')}</span>
+            <span class="text-[10px] px-2 py-0.5 rounded border ${businessBadgeClass(inq.businessType)}">${esc(inq.businessType || 'Compra')}</span>
+            <span class="text-[11px] text-[#98989d]">${esc(formatSpanishDate(inq.date))}</span>
           </div>
-          <h3 class="text-base font-bold text-white mt-1 truncate">${esc(inq.name || 'Lead')} — ${esc(getInquiryTitle(inq))}</h3>
+          <h3 class="text-base font-bold text-white mt-1 truncate">${esc(inq.name || 'Cliente')} — ${esc(getInquiryTitle(inq))}</h3>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
-          <button id="btnInqSheetCreateNote" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-semibold text-[#d8b4fe] border-[#bf5af2]/35 hover:bg-[#bf5af2]/20">+ Nueva nota</button>
           <button id="btnInqSheetSave" type="button" class="cu-btn-primary px-3 py-1.5 text-xs font-semibold">Guardar cambios</button>
           <button id="btnInqSheetDelete" type="button" class="cu-btn-danger px-2.5 py-1.5 text-xs font-semibold">Eliminar</button>
         </div>
@@ -335,8 +415,8 @@
         <form id="formInqSheetEdit" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#98989d] mb-1">Lead / Nombre *</label>
-              <input id="inqfName" type="text" required value="${esc(inq.name || '')}" class="cu-input w-full px-3 py-1.5 text-xs" />
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#98989d] mb-1">Nombre del cliente *</label>
+              <input id="inqfName" type="text" list="dlClients" required value="${esc(inq.name || '')}" class="cu-input w-full px-3 py-1.5 text-xs" />
             </div>
             <div>
               <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#98989d] mb-1">Título de la búsqueda</label>
@@ -362,7 +442,7 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-5 gap-3">
             <div>
               <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#98989d] mb-1">Negocio</label>
               <select id="inqfBusinessType" class="cu-input w-full px-2 py-1.5 text-xs">
@@ -383,27 +463,25 @@
               </select>
             </div>
             <div>
-              <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#98989d] mb-1">Propiedad consultada</label>
-              <input id="inqfPropCode" type="text" list="dlProperties" value="${esc(inq.propertyCode || '')}" placeholder="RAIZ-..." class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
               <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#98989d] mb-1">Moneda</label>
-              <select id="inqfCurrency" class="cu-input w-full px-2.5 py-1.5 text-xs">
+              <select id="inqfCurrency" class="cu-input w-full px-2 py-1.5 text-xs">
                 <option value="USD" ${(inq.currency || 'USD') === 'USD' ? 'selected' : ''}>USD</option>
                 <option value="ARS" ${inq.currency === 'ARS' ? 'selected' : ''}>ARS</option>
               </select>
             </div>
             <div>
-              <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#98989d] mb-1">Presupuesto máximo</label>
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#98989d] mb-1">Presupuesto máx.</label>
               <input id="inqfBudget" type="number" min="0" value="${esc(inq.budget || '')}" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
             </div>
-            <div>
-              <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#98989d] mb-1">Cliente vinculado</label>
-              <select id="inqfClientId" class="cu-input w-full px-2.5 py-1.5 text-xs">${clientOptions}</select>
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-semibold uppercase tracking-wider text-[#98989d] mb-1">Propiedades consultadas</label>
+            <div class="flex items-center gap-2 mb-1.5">
+              <input id="inqfPropCode" type="text" list="dlProperties" placeholder="Agregar código (RAIZ-...)" class="cu-input flex-1 px-2.5 py-1.5 text-xs font-mono-code" />
+              <button id="btnInqfAddProp" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-semibold shrink-0">+ Agregar propiedad</button>
             </div>
+            <div class="flex flex-wrap gap-1.5">${propChipsHtml}</div>
           </div>
 
           <div>
@@ -412,9 +490,15 @@
           </div>
         </form>
 
-        <!-- Bloque Relacional 1: Clientes vinculados -->
-        <div class="pt-3 border-t border-white/10 space-y-2">
-          <h4 class="text-xs font-semibold uppercase tracking-wider text-[#98989d]">Clientes vinculados (${linkedClients.length})</h4>
+        <!-- Bloque Relacional 1: Clientes vinculados (multi-cliente con + Vincular cliente) -->
+        <div class="pt-3 border-t border-white/10 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-[#98989d]">Clientes vinculados (${linkedClients.length})</h4>
+            <div class="flex items-center gap-1.5">
+              <select id="inqfAddClientSelect" class="cu-input px-2.5 py-1 text-[11px] min-w-[190px]">${clientOptions}</select>
+              <button id="btnInqfLinkClient" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-semibold shrink-0">+ Vincular cliente</button>
+            </div>
+          </div>
           <div class="flex flex-wrap gap-2">${clientsHtml}</div>
         </div>
 
@@ -448,10 +532,15 @@
       inq.businessType = paneEl.querySelector('#inqfBusinessType')?.value || 'Compra';
       inq.leadTag = paneEl.querySelector('#inqfTag')?.value || 'POT';
       inq.loyaltyStatus = paneEl.querySelector('#inqfLoyalty')?.value || 'En Proceso';
-      inq.propertyCode = (paneEl.querySelector('#inqfPropCode')?.value || '').trim().toUpperCase();
+      const pendingProp = (paneEl.querySelector('#inqfPropCode')?.value || '').trim().toUpperCase();
+      if (pendingProp) {
+        const list = getInquiryPropCodes(inq);
+        if (!list.includes(pendingProp)) list.push(pendingProp);
+        inq.propertyCodes = list;
+        inq.propertyCode = list[0] || '';
+      }
       inq.currency = paneEl.querySelector('#inqfCurrency')?.value || 'USD';
       inq.budget = Number(paneEl.querySelector('#inqfBudget')?.value || 0) || 0;
-      inq.clientId = paneEl.querySelector('#inqfClientId')?.value || '';
       inq.notes = (paneEl.querySelector('#inqfNotes')?.value || '').trim();
       if (app) {
         app.markDirty?.();
@@ -464,12 +553,64 @@
     paneEl.querySelector('#btnInqSheetSave')?.addEventListener('click', saveCurrentInquiry);
     paneEl.querySelector('#formInqSheetEdit')?.addEventListener('submit', (e) => { e.preventDefault(); saveCurrentInquiry(); });
 
+    // Agregar / quitar múltiples propiedades consultadas
+    paneEl.querySelector('#btnInqfAddProp')?.addEventListener('click', () => {
+      const inp = paneEl.querySelector('#inqfPropCode');
+      const code = (inp?.value || '').trim().toUpperCase();
+      if (!code) return;
+      const list = getInquiryPropCodes(inq);
+      if (!list.includes(code)) list.push(code);
+      inq.propertyCodes = list;
+      inq.propertyCode = list[0] || '';
+      if (inp) inp.value = '';
+      const app = getApp();
+      app?.markDirty?.();
+      app?.renderAll?.();
+      renderWorkspace();
+    });
+    paneEl.querySelectorAll('[data-inq-rm-prop]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const code = String(btn.dataset.inqRmProp || '').toUpperCase();
+        const list = getInquiryPropCodes(inq).filter(c => c !== code);
+        inq.propertyCodes = list;
+        inq.propertyCode = list[0] || '';
+        const app = getApp();
+        app?.markDirty?.();
+        app?.renderAll?.();
+        renderWorkspace();
+      });
+    });
+
+    // Vincular / desvincular múltiples clientes
+    paneEl.querySelector('#btnInqfLinkClient')?.addEventListener('click', () => {
+      const sel = paneEl.querySelector('#inqfAddClientSelect');
+      const cid = String(sel?.value || '').trim();
+      if (!cid) return;
+      inq.linkedClientIds = Array.isArray(inq.linkedClientIds) ? inq.linkedClientIds.map(String) : (inq.clientId ? [String(inq.clientId)] : []);
+      if (!inq.linkedClientIds.includes(cid)) inq.linkedClientIds.push(cid);
+      if (!inq.clientId) inq.clientId = cid;
+      const app = getApp();
+      app?.markDirty?.();
+      app?.renderAll?.();
+      renderWorkspace();
+    });
+    paneEl.querySelectorAll('[data-inq-unlink-cl]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const cid = String(btn.dataset.inqUnlinkCl || '');
+        inq.linkedClientIds = (Array.isArray(inq.linkedClientIds) ? inq.linkedClientIds.map(String) : []).filter(x => x !== cid);
+        if (String(inq.clientId || '') === cid) inq.clientId = inq.linkedClientIds[0] || '';
+        const app = getApp();
+        app?.markDirty?.();
+        app?.renderAll?.();
+        renderWorkspace();
+      });
+    });
+
     const triggerNote = () => {
       if (window.HadronNotes && typeof window.HadronNotes.openOrCreateEntityNote === 'function') {
         window.HadronNotes.openOrCreateEntityNote('inquiry', inq.id);
       }
     };
-    paneEl.querySelector('#btnInqSheetCreateNote')?.addEventListener('click', triggerNote);
     paneEl.querySelector('#btnInqSheetAddNote2')?.addEventListener('click', triggerNote);
 
     paneEl.querySelector('#btnInqSheetDelete')?.addEventListener('click', async () => {
@@ -547,6 +688,9 @@
       btn.addEventListener('click', () => setViewMode(btn.dataset.inqViewMode));
     });
     document.getElementById('searchInquiries')?.addEventListener('input', () => {
+      if (viewMode === 'cards') renderCards();
+    });
+    document.getElementById('searchInquiriesCards')?.addEventListener('input', () => {
       if (viewMode === 'cards') renderCards();
     });
   }
