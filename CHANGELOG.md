@@ -1,5 +1,11 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.4.0-nightly] - 2026-12-13 (Candidata Nightly Windows — Sprint 4 completo)
+### Rediseño de Seguimiento de Consultas y Búsquedas + Integración Global
+- **Doble vista en Consultas y Búsquedas (`Base de datos de Seguimiento` + `Fichas`)**: en *Fichas* se incorpora la *Cartelera de Seguimientos* (fecha, lead, medio, tag y título de búsqueda) y a la derecha una ficha multi-pestaña editable.
+- **Relacionalidad completa en Ficha de Seguimiento**: muestra **Clientes vinculados** (con salto directo a su ficha), **Notas relacionadas** (con botón para crear nota nueva desde la consulta) y **Coincidencias con la cartera** (con miniatura, clic para abrir en Propiedades → Fichas y botón **Quitar** persistente con opción de restaurar).
+- **Buscadores y navegación unificados**: `Ctrl+K`, tablas y saltos entre entidades abren directamente las fichas correspondientes en el nuevo sistema de pestañas múltiples de Propiedades, Clientes y Consultas.
+
 ## [1.4.0-nightly.3] - 2026-12-13 (Preliminar Windows — Sprint 3)
 ### Rediseño de Clientes (Multi-rol + Doble Vista Base de Datos / Fichas Multi-Pestaña)
 - **Nombre de pestaña limpio**: se quitó `(A/B/C)` del título de la pestaña de Clientes conservando intactos la calificación y el filtro rápido `A / B / C`.

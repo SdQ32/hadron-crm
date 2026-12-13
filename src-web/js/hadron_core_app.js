@@ -993,7 +993,7 @@
         const is = window._hadronInqSort;
         const inqMatchCounts = new Map();
         baseInquiries.forEach(q => {
-          const m = window.HadronV65 ? window.HadronV65.getMatchingPropertiesForInquiry(q) : [];
+          const m = (window.HadronInquiriesWorkspace && window.HadronInquiriesWorkspace.getMatches) ? window.HadronInquiriesWorkspace.getMatches(q) : (window.HadronV65 ? window.HadronV65.getMatchingPropertiesForInquiry(q) : []);
           inqMatchCounts.set(q.id, m.length);
         });
         const sortedInquiries = qInq ? baseInquiries : [...baseInquiries].sort((a, b) => {
@@ -1017,7 +1017,7 @@
         });
         inqBody.innerHTML = sortedInquiries.length ? sortedInquiries.map(inq => {
           const budget = Number(inq.budget) || 0;
-          const matches = window.HadronV65 ? window.HadronV65.getMatchingPropertiesForInquiry(inq) : [];
+          const matches = (window.HadronInquiriesWorkspace && window.HadronInquiriesWorkspace.getMatches) ? window.HadronInquiriesWorkspace.getMatches(inq) : (window.HadronV65 ? window.HadronV65.getMatchingPropertiesForInquiry(inq) : []);
           return `
             <tr data-open-inq="${esc(inq.id)}" class="hover:bg-white/10 cursor-pointer transition-colors">
               <td class="py-2 px-2 font-mono-code text-[#98989d]">${esc(inq.date || '—')}</td>
@@ -1035,7 +1035,8 @@
         inqBody.querySelectorAll('[data-note-inq]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); if (window.HadronNotes && window.HadronNotes.openOrCreateEntityNote) window.HadronNotes.openOrCreateEntityNote('inquiry', b.dataset.noteInq); }));
         inqBody.querySelectorAll('[data-del-inq]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); state.inquiries = state.inquiries.filter(x => x.id !== b.dataset.delInq); markDirty(); renderAll(); }));
         inqBody.querySelectorAll('[data-jump-prop]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); if (window.HadronV5) window.HadronV5.jumpToPropertyByCode(b.dataset.jumpProp); }));
-        inqBody.querySelectorAll('[data-open-inq]').forEach(tr => tr.addEventListener('click', () => { if (window.HadronV5) window.HadronV5.openInquiryModal(tr.dataset.openInq); }));
+        inqBody.querySelectorAll('[data-open-inq]').forEach(tr => tr.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; if (window.HadronInquiriesWorkspace && window.HadronInquiriesWorkspace.openInquiryTab) window.HadronInquiriesWorkspace.openInquiryTab(tr.dataset.openInq, true); else if (window.HadronV5) window.HadronV5.openInquiryModal(tr.dataset.openInq); }));
+        if (window.HadronInquiriesWorkspace && window.HadronInquiriesWorkspace.renderWorkspace) window.HadronInquiriesWorkspace.renderWorkspace();
 
         // 3. Actividad Semanal (v5.0)
         if (window.HadronV5) window.HadronV5.renderWeeklyAgenda();

@@ -751,9 +751,15 @@
       <!-- CRM 2: CONSULTAS / LEADS + MATCHING AUTOMÁTICO -->
       <div id="crmConsultas" class="hidden cu-card p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-1.5">
-            <h2 class="text-sm font-semibold text-white">Seguimiento de Consultas y Búsquedas</h2>
-            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Registrá cada consulta o búsqueda (C = Comprador, BDD = Base de Datos, POT = Potencial), vinculala con clientes y cruzá automáticamente su presupuesto con tu cartera activa.">?</button>
+          <div class="flex items-center gap-3 flex-wrap">
+            <div class="flex items-center gap-1.5">
+              <h2 class="text-sm font-semibold text-white">Seguimiento de Consultas y Búsquedas</h2>
+              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Registrá cada consulta o búsqueda (C = Comprador, BDD = Base de Datos, POT = Potencial), vinculala con clientes y cruzá automáticamente su presupuesto con tu cartera activa.">?</button>
+            </div>
+            <div class="cu-segmented inline-flex items-center gap-0.5 text-xs font-medium">
+              <button type="button" data-inq-view-mode="table" class="cu-seg-btn active px-2.5 py-1">Base de datos de Seguimiento</button>
+              <button type="button" data-inq-view-mode="cards" class="cu-seg-btn px-2.5 py-1">Fichas</button>
+            </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <input id="searchInquiries" type="text" placeholder="Buscar consultas o seguimientos (contextual)..." class="cu-input px-2.5 py-1 text-xs min-w-[220px]" />
@@ -787,13 +793,32 @@
             <button type="submit" class="cu-btn-primary w-full px-3 py-2 text-xs font-semibold">+ Registrar Consulta</button>
           </div>
         </form>
-        <div class="overflow-x-auto">
+        <div id="inquiriesTableWrap" class="overflow-x-auto">
           <table class="w-full text-xs text-left border-collapse">
             <thead class="text-[#98989d] border-b border-white/10">
               <tr><th data-inq-sort="date" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Fecha<span class="inq-sort-ind ml-1"></span></th><th data-inq-sort="name" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Lead<span class="inq-sort-ind ml-1"></span></th><th data-inq-sort="channel" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Medio / Tag<span class="inq-sort-ind ml-1"></span></th><th class="py-2 px-2">Propiedad / Búsqueda</th><th data-inq-sort="budget" class="py-2 px-2 text-right cursor-pointer hover:text-white select-none whitespace-nowrap">Presupuesto<span class="inq-sort-ind ml-1"></span></th><th data-inq-sort="matches" class="py-2 px-2 min-w-[148px] whitespace-nowrap cursor-pointer hover:text-white select-none">Matching Cartera<span class="inq-sort-ind ml-1"></span></th><th class="py-2 px-2 w-20"></th></tr>
             </thead>
             <tbody id="inquiriesTableBody" class="divide-y divide-white/5"></tbody>
           </table>
+        </div>
+
+        <!-- VISTA FICHAS DE SEGUIMIENTO DE CONSULTAS Y BÚSQUEDAS -->
+        <div id="inquiriesWorkspaceSplit" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <aside class="lg:col-span-4 rounded-2xl border border-white/10 bg-[#1c1c1e]/80 overflow-hidden">
+            <div class="px-4 py-2.5 border-b border-white/10 bg-[#242426] flex items-center justify-between">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Cartelera de Seguimientos</span>
+              <span id="inquiriesCardCount" class="text-xs font-mono-code text-[#30d158]">0</span>
+            </div>
+            <div id="inquiriesCardList" class="divide-y divide-white/5 max-h-[680px] overflow-y-auto"></div>
+          </aside>
+          <section class="lg:col-span-8 rounded-2xl border border-white/10 bg-[#1c1c1e]/80 overflow-hidden">
+            <div id="inquiryTabsBar" class="hidden px-2.5 py-1.5 border-b border-white/10 bg-[#1c1c1e] flex items-center gap-1 overflow-x-auto"></div>
+            <div id="inquiryInspectorEmpty" class="p-12 text-center space-y-2">
+              <p class="text-sm font-medium text-white">Seleccioná una consulta o búsqueda de la cartelera</p>
+              <p class="text-xs text-[#98989d]">Podés abrir varios seguimientos en pestañas a la vez, ver clientes y notas vinculadas, y revisar o descartar coincidencias con tu cartera.</p>
+            </div>
+            <div id="inquiryInspectorContent" class="hidden"></div>
+          </section>
         </div>
       </div>
 
@@ -2170,7 +2195,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.4.0-nightly.3</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.4.0-nightly</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>

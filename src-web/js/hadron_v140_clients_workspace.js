@@ -520,8 +520,11 @@
     paneEl.querySelectorAll('[data-cl-open-inq]').forEach(el => {
       el.addEventListener('click', () => {
         const qid = el.dataset.clOpenInq;
-        if (window.HadronV5 && typeof window.HadronV5.openInquiryDetail === 'function') {
-          window.HadronV5.openInquiryDetail(qid);
+        document.querySelector('[data-crm-tab="consultas"]')?.click();
+        if (window.HadronInquiriesWorkspace && typeof window.HadronInquiriesWorkspace.openInquiryTab === 'function') {
+          window.HadronInquiriesWorkspace.openInquiryTab(qid, true);
+        } else if (window.HadronV5 && typeof window.HadronV5.openInquiryModal === 'function') {
+          window.HadronV5.openInquiryModal(qid);
         }
       });
     });
