@@ -1,5 +1,11 @@
 # Changelog — HADRON CRM Inmobiliario
 
+## [1.4.0-nightly.3] - 2026-12-13 (Preliminar Windows — Sprint 3)
+### Rediseño de Clientes (Multi-rol + Doble Vista Base de Datos / Fichas Multi-Pestaña)
+- **Nombre de pestaña limpio**: se quitó `(A/B/C)` del título de la pestaña de Clientes conservando intactos la calificación y el filtro rápido `A / B / C`.
+- **Roles múltiples acumulables**: ahora un cliente puede combinar varios roles (`Vendedor`, `Comprador`, `Locador`, `Inquilino`, `Referido / Indirecto`) con retrocompatibilidad completa en SQLite y backups.
+- **Doble vista en Clientes (`Base de datos de Clientes` + `Fichas`)**: en *Fichas* se muestra la *Cartelera de Clientes* a la izquierda (nombre, calificación, roles, cantidad de propiedades y consultas) y a la derecha una ficha multi-pestaña editable con **Propiedades vinculadas** (miniatura y datos estilo cartera local), **Consultas/Búsquedas**, **Notas donde se menciona** y botón para crear una nota con el nombre del cliente.
+
 ## [1.4.0-nightly.2] - 2026-12-13 (Preliminar Windows — Sprint 2)
 ### Rediseño de Propiedades (Fichas Multi-Pestaña + Base de Datos)
 - **Estética limpia estilo Notas**: eliminada la barra de 4 contadores superiores en Propiedades para priorizar el espacio de trabajo.

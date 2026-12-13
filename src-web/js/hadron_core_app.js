@@ -946,7 +946,7 @@
           <tr data-open-cl="${esc(c.id)}" class="hover:bg-white/10 cursor-pointer transition-colors">
             <td class="py-2 px-2"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${ratingStyle[c.rating] || ratingStyle.B}">${esc(c.rating || 'B')}</span></td>
             <td class="py-2 px-2 font-semibold text-white">${esc(c.name)}<div class="text-[10px] text-[#98989d]">${esc(c.relationship || '')}</div></td>
-            <td class="py-2 px-2 text-[#d1d1d6]">${esc(c.clientType || '—')}</td>
+            <td class="py-2 px-2 text-[#d1d1d6]">${esc((window.HadronClientRoles && window.HadronClientRoles.formatRoles(c)) || c.clientType || '—')}</td>
             <td class="py-2 px-2 font-mono-code text-[11px]">${esc(c.phone || '—')}<div class="text-[#98989d]">${esc(c.email || '')}</div></td>
             <td class="py-2 px-2">${esc(c.location || '—')}<div class="text-[10px] text-[#98989d]">${esc(c.profession || '')}</div></td>
             <td class="py-2 px-2"><div class="flex flex-wrap gap-1 mb-0.5">${((Array.isArray(c.linkedProperties) && c.linkedProperties.length) ? c.linkedProperties : (c.linkedProperty ? [c.linkedProperty] : [])).map(code => `<button type="button" data-jump-prop="${esc(code)}" class="px-1.5 py-0.5 rounded bg-[#0a84ff]/20 text-[#64d2ff] hover:bg-[#0a84ff]/35 font-mono-code text-[10px]">${esc(code)} →</button>`).join('')}${(() => {
@@ -965,7 +965,8 @@
           </tr>`).join('') : '<tr><td colspan="7" class="py-6 text-center text-[#98989d]">Sin clientes cargados todavía.</td></tr>';
         clBody.querySelectorAll('[data-note-cl]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); if (window.HadronNotes && window.HadronNotes.openOrCreateEntityNote) window.HadronNotes.openOrCreateEntityNote('client', b.dataset.noteCl); }));
         clBody.querySelectorAll('[data-del-cl]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); state.clients = state.clients.filter(x => x.id !== b.dataset.delCl); markDirty(); renderCrm(); }));
-        clBody.querySelectorAll('[data-open-cl]').forEach(tr => tr.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; if (window.HadronV65) window.HadronV65.openClientEditor(tr.dataset.openCl); }));
+        clBody.querySelectorAll('[data-open-cl]').forEach(tr => tr.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; if (window.HadronClientsWorkspace && window.HadronClientsWorkspace.openClientTab) window.HadronClientsWorkspace.openClientTab(tr.dataset.openCl, true); else if (window.HadronV65) window.HadronV65.openClientEditor(tr.dataset.openCl); }));
+        if (window.HadronClientsWorkspace && window.HadronClientsWorkspace.renderWorkspace) window.HadronClientsWorkspace.renderWorkspace();
         clBody.querySelectorAll('[data-open-cl-inq]').forEach(b => b.addEventListener('click', (ev) => {
           ev.stopPropagation();
           if (window.HadronV5) window.HadronV5.openInquiryModal(b.dataset.openClInq);
@@ -1169,7 +1170,8 @@
           id: 'cl_' + Date.now(),
           name: document.getElementById('clName').value.trim(),
           rating: document.getElementById('clRating').value,
-          clientType: document.getElementById('clType').value,
+          clientRoles: (window.HadronClientRoles ? window.HadronClientRoles.getSelectedAddRoles() : [document.getElementById('clType').value]),
+          clientType: (window.HadronClientRoles ? window.HadronClientRoles.getSelectedAddRoles().join(' · ') : document.getElementById('clType').value),
           phone: document.getElementById('clPhone').value.trim(),
           location: document.getElementById('clLocation').value.trim(),
           email: document.getElementById('clEmail').value.trim(),

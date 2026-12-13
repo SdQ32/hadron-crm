@@ -664,7 +664,7 @@
     <section id="sectionCrm" class="hidden space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="cu-segmented inline-flex flex-wrap gap-1 text-xs font-medium">
-          <button type="button" data-crm-tab="clientes" class="crm-tab-btn cu-seg-btn active px-3.5 py-1.5">👥 Clientes (A/B/C)</button>
+          <button type="button" data-crm-tab="clientes" class="crm-tab-btn cu-seg-btn active px-3.5 py-1.5">👥 Clientes</button>
           <button type="button" data-crm-tab="consultas" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">💬 Consultas y Búsquedas</button>
           <button type="button" data-crm-tab="agenda" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">📆 Actividad Semanal</button>
           <button type="button" data-crm-tab="vendido" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">🏆 Vendido Acumulado</button>
@@ -676,13 +676,23 @@
       <!-- CRM 1: CLIENTES (A/B/C) -->
       <div id="crmClientes" class="cu-card p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
+          <div class="flex items-center gap-3 flex-wrap">
             <div class="flex items-center gap-1.5">
-              <h2 class="text-sm font-semibold text-white">Cartera de Clientes (Calificación A / B / C)</h2>
-              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="A: Exclusivos / Vendedores-Compradores activos · B: Prospectos / ACM presentada · C: Directorio / Nuevos contactos.">?</button>
+              <h2 class="text-sm font-semibold text-white">Clientes</h2>
+              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Calificación A: Exclusivos / Activos · B: Prospectos / ACM presentada · C: Directorio / Nuevos contactos. Podés alternar entre Base de datos y Fichas multi-pestaña.">?</button>
+            </div>
+            <div class="cu-segmented inline-flex items-center gap-0.5 text-xs font-medium">
+              <button type="button" data-cl-view-mode="table" class="cu-seg-btn active px-2.5 py-1">Base de datos de Clientes</button>
+              <button type="button" data-cl-view-mode="cards" class="cu-seg-btn px-2.5 py-1">Fichas</button>
             </div>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="filterClientRating" class="cu-input px-2 py-1.5 text-xs" title="Filtrar por calificación A/B/C">
+              <option value="ALL">Calif.: Todas</option>
+              <option value="A">Solo A</option>
+              <option value="B">Solo B</option>
+              <option value="C">Solo C</option>
+            </select>
             <input id="searchClients" type="text" placeholder="Buscar cliente..." class="cu-input px-3 py-1.5 text-xs" />
           </div>
         </div>
@@ -709,13 +719,32 @@
           <input id="clNotes" type="text" placeholder="Observaciones" class="cu-input px-2.5 py-1.5 text-xs" />
           <button type="submit" class="cu-btn-primary px-3 py-1.5 text-xs font-semibold">+ Agregar Cliente</button>
         </form>
-        <div class="overflow-x-auto">
+        <div id="clientsTableWrap" class="overflow-x-auto">
           <table class="w-full text-xs text-left border-collapse">
             <thead class="text-[#98989d] border-b border-white/10">
-              <tr><th data-cl-sort="rating" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Calif.<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="name" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Nombre<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="clientType" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Tipo<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="phone" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Teléfono / Email<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="location" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Localidad / Profesión<span class="cl-sort-ind ml-1"></span></th><th class="py-2 px-2">Propiedad / Notas</th><th class="py-2 px-2 w-16"></th></tr>
+              <tr><th data-cl-sort="rating" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Calif.<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="name" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Nombre<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="clientType" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Roles / Tipo<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="phone" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Teléfono / Email<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="location" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Localidad / Profesión<span class="cl-sort-ind ml-1"></span></th><th class="py-2 px-2">Propiedad / Notas</th><th class="py-2 px-2 w-16"></th></tr>
             </thead>
             <tbody id="clientsTableBody" class="divide-y divide-white/5"></tbody>
           </table>
+        </div>
+
+        <!-- VISTA FICHAS DE CLIENTES (Cartelera izquierda + Ficha multi-pestaña derecha) -->
+        <div id="clientsWorkspaceSplit" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <aside class="lg:col-span-4 rounded-2xl border border-white/10 bg-[#1c1c1e]/80 overflow-hidden">
+            <div class="px-4 py-2.5 border-b border-white/10 bg-[#242426] flex items-center justify-between">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Cartelera de Clientes</span>
+              <span id="clientsCardCount" class="text-xs font-mono-code text-[#64d2ff]">0</span>
+            </div>
+            <div id="clientsCardList" class="divide-y divide-white/5 max-h-[680px] overflow-y-auto"></div>
+          </aside>
+          <section class="lg:col-span-8 rounded-2xl border border-white/10 bg-[#1c1c1e]/80 overflow-hidden">
+            <div id="clientTabsBar" class="hidden px-2.5 py-1.5 border-b border-white/10 bg-[#1c1c1e] flex items-center gap-1 overflow-x-auto"></div>
+            <div id="clientInspectorEmpty" class="p-12 text-center space-y-2">
+              <p class="text-sm font-medium text-white">Seleccioná un cliente de la cartelera</p>
+              <p class="text-xs text-[#98989d]">Podés abrir varios clientes en pestañas a la vez para editar sus roles, ver sus propiedades, consultas y notas vinculadas.</p>
+            </div>
+            <div id="clientInspectorContent" class="hidden"></div>
+          </section>
         </div>
       </div>
 
@@ -2141,7 +2170,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.4.0-nightly.2</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.4.0-nightly.3</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>
