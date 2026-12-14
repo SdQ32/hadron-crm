@@ -1,3 +1,11 @@
+## [v1.4.2] - Corrección de Compilación Rust + Guía de Atajos en Opciones
+
+### Cambios principales
+- **Corrección de compilación Rust (`cargo check`):**
+  - `src-tauri/src/backups.rs`: se corrigió el identificador `rel_path` y la llamada a `is_already_compressed_media` al contabilizar imágenes empaquetadas y restauradas.
+  - `src-tauri/src/parser_media.rs`: se corrigió la decodificación de entidades HTML usando `decode_html_entities` al extraer descripciones completas desde `__NEXT_DATA__` y JSON-LD.
+- **Nueva pestaña `⌨️ Atajos` en Opciones:** Referencia completa y categorizada de todos los atajos de teclado y mouse de HADRON (Navegación y Búsqueda, Fichas/Notas/Acciones y Editor Markdown).
+
 ## [v1.4.1] - Release de Correcciones e Integridad de Cartera
 
 ### Cambios principales

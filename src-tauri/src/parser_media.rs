@@ -1647,7 +1647,7 @@ fn extract_adinco_next_data(html: &str) -> (String, String, String, String, Stri
                     .replace_all(trimmed, "\n")
                     .to_string();
                 let no_tags = rx(r"(?is)<[^>]+>").replace_all(&with_breaks, "").to_string();
-                let unesc = html_unescape_basic(&no_tags).trim().to_string();
+                let unesc = decode_html_entities(&no_tags).trim().to_string();
                 if unesc.len() > full_desc.len() {
                     full_desc = unesc;
                 }
@@ -1763,7 +1763,7 @@ pub fn extract_html_metadata_only(
         for cap in rx(r#"(?is)<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>"#).captures_iter(&html) {
             if let Ok(ld) = serde_json::from_str::<Value>(cap.get(1).map(|m| m.as_str()).unwrap_or("")) {
                 if let Some(d) = ld.get("description").and_then(|v| v.as_str()) {
-                    let clean_d = html_unescape_basic(d).trim().to_string();
+                    let clean_d = decode_html_entities(d).trim().to_string();
                     if clean_d.len() > 80 {
                         hints.insert("description".into(), clean_d);
                         break;

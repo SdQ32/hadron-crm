@@ -167,7 +167,7 @@ pub fn create_manual_backup_zip_with_bytes(
                     .start_file(format!("{root_folder}/propiedades/{rel_path}"), entry_opts)
                     .is_ok()
                 {
-                    if zf.write_all(&file_bytes).is_ok() && is_image_rel_path(rel) {
+                    if zf.write_all(&file_bytes).is_ok() && is_already_compressed_media(rel_path) {
                         photos_packed += 1;
                     }
                 }
@@ -465,7 +465,7 @@ pub fn restore_manual_backup_bytes(
         if let Some(parent) = target.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        if atomic_write_bytes(&target, &bytes).is_ok() && is_image_rel_path(&rel) {
+        if atomic_write_bytes(&target, &bytes).is_ok() && is_already_compressed_media(&rel) {
             photos_restored += 1;
         }
     }
