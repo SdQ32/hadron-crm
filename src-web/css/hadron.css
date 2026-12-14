@@ -333,20 +333,19 @@
 }
 #rightRailColumn.hadron-rail-collapsed {
   opacity: 0;
-  transform: translate3d(24px, 0, 0);
+  transform: translate3d(26px, 0, 0);
   pointer-events: none;
   overflow: hidden !important;
-  max-height: 0 !important;
-  min-height: 0 !important;
-  margin: 0 !important;
-  padding: 0 !important;
+  max-height: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
 }
 @media (min-width: 1280px) {
   #rightRailColumn.hadron-rail-collapsed {
     max-width: 0 !important;
-    width: 0 !important;
-    max-height: none !important;
-    margin-left: -16px !important;
+    max-height: 2000px !important;
+    margin-left: -14px !important;
   }
 }
 
@@ -651,12 +650,12 @@ input[type="checkbox"].cu-check-circle:checked::after,
 /* 3. Smooth View & Sheet Reveal Animations (60fps GPU-accelerated) */
 @keyframes hadronViewEnter {
   0% {
-    opacity: 0;
-    transform: translate3d(0, 7px, 0) scale(0.994);
+    opacity: 0.78;
+    transform: translate3d(0, 4px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 .hadron-view-enter {
@@ -729,19 +728,40 @@ input[type="checkbox"].cu-check-circle:checked::after,
   color: #ffffff !important;
   font-weight: 600;
 }
-.hadron-crm-nav-btn.active::after {
-  content: "";
+#crmNavUnderline {
   position: absolute;
-  left: 6px;
-  right: 6px;
-  bottom: 0;
+  bottom: 4px;
+  left: 0;
   height: 2px;
-  border-radius: 2px;
+  border-radius: 999px;
   background: linear-gradient(90deg, #0a84ff, #64d2ff);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
 }
-.hadron-crm-nav-btn {
-  position: relative;
-  padding-bottom: 4px;
+#navTrackMain #mainNavUnderline {
+  bottom: 4px;
+}
+
+/* Simetría de animación de "vuelta": cierre suave de pestañas y panel lateral */
+#rightRailColumn {
+  transition: max-width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+              margin-left 280ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+.hadron-entity-tab.hadron-tab-closing,
+.hadron-note-tab.hadron-tab-closing {
+  opacity: 0 !important;
+  max-width: 0 !important;
+  min-width: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  margin: 0 !important;
+  border-width: 0 !important;
+  overflow: hidden !important;
+  transform: translate3d(0, 4px, 0) scale(0.9) !important;
+  transition: opacity 130ms ease, max-width 140ms cubic-bezier(0.22, 1, 0.36, 1),
+              padding 140ms ease, transform 130ms ease !important;
 }
 
 /* 2. Fix scrollbar / desplazamiento al abrir pestañas en Propiedades, Clientes y Consultas */

@@ -95,16 +95,16 @@
           <button type="button" data-main-tab="notas" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
             <i data-lucide="file-text" class="w-3.5 h-3.5"></i><span>Notas</span>
           </button>
-          <button type="button" data-main-tab="archivos" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
-            <i data-lucide="folder-sync" class="w-3.5 h-3.5"></i><span>Archivos y Exportaciones</span>
+          <button type="button" data-main-tab="archivos" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="folder-sync" class="w-4 h-4 shrink-0"></i><span>Archivos y Exportaciones</span>
           </button>
           <span id="mainNavUnderline"></span>
         </div>
 
-        <!-- TRACK 2: SUB-NAVEGACIÓN CRM (sube en el mismo lugar al abrir CRM) -->
-        <div id="navTrackCrm" class="hadron-nav-track hadron-nav-track-crm flex items-center justify-center gap-4 sm:gap-6">
-          <button id="btnNavCrmBack" type="button" class="hadron-nav-back-btn inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-[#d1d1d6] hover:text-white transition" title="Volver al menú principal">
-            <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
+        <!-- TRACK 2: SUB-NAVEGACIÓN CRM (misma resolución, tipografía y subrayado deslizante que el menú principal) -->
+        <div id="navTrackCrm" class="hadron-nav-track hadron-nav-track-crm flex items-center justify-center gap-5 sm:gap-7">
+          <button id="btnNavCrmBack" type="button" class="hadron-nav-tab hadron-nav-back-btn inline-flex items-center justify-center px-1 text-[#98989d] hover:text-white transition-colors" title="Volver al menú principal">
+            <i data-lucide="arrow-up" class="w-4 h-4 shrink-0"></i>
           </button>
 
           <div id="navClientsWrap" class="hadron-nav-dd-wrap relative">
@@ -151,9 +151,10 @@
           <button type="button" data-nav-crm-tab="vendido" class="hadron-crm-nav-btn hadron-nav-tab inline-flex items-center gap-1.5">
             <i data-lucide="trophy" class="w-3.5 h-3.5"></i><span>Ventas</span>
           </button>
-          <button type="button" data-nav-crm-tab="speech" class="hadron-crm-nav-btn hadron-nav-tab inline-flex items-center gap-1.5">
-            <i data-lucide="mail" class="w-3.5 h-3.5"></i><span>Speech</span>
+          <button type="button" data-nav-crm-tab="speech" class="hadron-crm-nav-btn hadron-nav-tab inline-flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="mail" class="w-3.5 h-3.5 shrink-0"></i><span>Speech</span>
           </button>
+          <span id="crmNavUnderline"></span>
         </div>
       </nav>
 
@@ -799,7 +800,7 @@
 
         <!-- VISTA FICHAS DE CLIENTES (bloque unificado: Cartelera compacta + Ficha multi-pestaña conectada) -->
         <div id="clientsWorkspaceSplit" class="hidden hadron-unified-split grid grid-cols-1 lg:grid-cols-12 gap-0 items-stretch overflow-hidden">
-          <aside class="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-white/10 bg-[#1e1e21]/70 flex flex-col min-w-0">
+          <aside class="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-white/10 bg-[#1e1e21]/70 flex flex-col min-w-0">
             <div class="px-3.5 py-2.5 border-b border-white/10 bg-[#242426] space-y-2">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-1.5 min-w-0">
@@ -815,9 +816,9 @@
                 <input id="searchClientsCards" type="text" placeholder="Buscar cliente por nombre, rol, zona..." class="cu-input w-full pl-8 pr-3 py-1.5 text-xs" />
               </div>
             </div>
-            <div id="clientsCardList" class="divide-y divide-white/5 max-h-[755px] overflow-y-auto flex-1"></div>
+            <div id="clientsCardList" class="max-h-[755px] overflow-y-auto flex-1"></div>
           </aside>
-          <section class="lg:col-span-8 flex flex-col min-w-0 bg-[#1c1c1e] overflow-x-hidden">
+          <section class="lg:col-span-9 flex flex-col min-w-0 bg-[#1c1c1e] overflow-x-hidden">
             <div id="clientTabsBar" class="hidden hadron-connected-tabs px-2 pt-1.5 pb-0 border-b border-white/10 bg-[#161618] flex items-end gap-1 overflow-x-auto"></div>
             <div id="clientInspectorEmpty" class="p-12 text-center space-y-2">
               <p class="text-sm font-medium text-white">Seleccioná un cliente de la cartelera</p>
@@ -903,7 +904,7 @@
 
         <!-- VISTA FICHAS DE SEGUIMIENTO (bloque unificado: Cartelera compacta + Ficha multi-pestaña conectada) -->
         <div id="inquiriesWorkspaceSplit" class="hidden hadron-unified-split grid grid-cols-1 lg:grid-cols-12 gap-0 items-stretch overflow-hidden">
-          <aside class="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-white/10 bg-[#1e1e21]/70 flex flex-col min-w-0">
+          <aside class="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-white/10 bg-[#1e1e21]/70 flex flex-col min-w-0">
             <div class="px-3.5 py-2.5 border-b border-white/10 bg-[#242426] space-y-2">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-1.5 min-w-0">
@@ -919,9 +920,9 @@
                 <input id="searchInquiriesCards" type="text" placeholder="Buscar consulta, título, medio, zona..." class="cu-input w-full pl-8 pr-3 py-1.5 text-xs" />
               </div>
             </div>
-            <div id="inquiriesCardList" class="divide-y divide-white/5 max-h-[755px] overflow-y-auto flex-1"></div>
+            <div id="inquiriesCardList" class="max-h-[755px] overflow-y-auto flex-1"></div>
           </aside>
-          <section class="lg:col-span-8 flex flex-col min-w-0 bg-[#1c1c1e] overflow-x-hidden">
+          <section class="lg:col-span-9 flex flex-col min-w-0 bg-[#1c1c1e] overflow-x-hidden">
             <div id="inquiryTabsBar" class="hidden hadron-connected-tabs px-2 pt-1.5 pb-0 border-b border-white/10 bg-[#161618] flex items-end gap-1 overflow-x-auto"></div>
             <div id="inquiryInspectorEmpty" class="p-12 text-center space-y-2">
               <p class="text-sm font-medium text-white">Seleccioná un seguimiento de la cartelera</p>
@@ -2306,7 +2307,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.4.0-nightly.5</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.4.0</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>

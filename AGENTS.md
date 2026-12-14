@@ -1,48 +1,46 @@
-# AGENTS.md — Guía Contextual y Contratos de Ingeniería para HADRON CRM
+# AGENTS.md — Guía Operativa para Agentes de IA y Desarrolladores (HADRON CRM)
 
-> Este archivo orienta a asistentes de IA y desarrolladores sobre la arquitectura, invariantes críticas y auditorías obligatorias de **HADRON CRM** (local-first, Tauri 2.0 + Rust + SQLite WAL + Vanilla HTML/CSS/JS, GNU GPL v3.0).
+Este documento define las reglas de arquitectura, flujo de trabajo por compuertas y contratos técnicos obligatorios para desarrollar, auditar y mantener **HADRON CRM** (actualmente en **v1.4.0 Estable** y preparando **v1.5.0 — Android & Dual Viewport**).
 
-## 1. Orientación del Repositorio
-- `src-tauri/src/`: Backend nativo Rust.
-  - `constants.rs`: Fuente única de verdad de `APP_VERSION` y nombres de canales (estable vs nightly).
-  - `storage.rs`: `HadronConfig`, `WorkspaceStorage` (candado de setup inicial) y SQLite WAL.
-  - `backups.rs`: Creación/restauración de backups `.zip` completos y selectivos (con backup preventivo + integridad SQLite).
-  - `parser_media.rs` y `text_cleaners.rs`: Ingesta web/PDF/HTML, limpieza de servicios, precios, tipología y texto de publicación.
-  - `commands.rs`: Comandos IPC (`#[tauri::command]`) consumidos por el frontend.
-- `src-web/`: Frontend Vanilla HTML/CSS/JS (`index.html`, `js/hadron_*.js`, `data/es_ar_dict.txt`).
-  - `js/hadron_api_bridge.js`: Único puente entre `fetch('/api/...')` y `window.__TAURI__.core.invoke(...)`.
-- `scripts/audit_hadron.py`: Auditor estático automático de 5 anillos (sin dependencias externas).
-- Documentación profunda: ver `docs/ARCHITECTURE.md`, `docs/DATA_SCHEMA.md`, `docs/BACKUP_POLICY.md` y `docs/IPC_CONTRACTS.md`.
+## 1. Stack y Estructura del Proyecto
 
-## 2. Invariantes Críticas (NO ROMPER)
-1. **SemVer estricto y avance por letra en correcciones:** Siempre que se corrija un error o log de compilación, avanzar la versión sumando la siguiente letra al final (ej. `1.3.4` → `1.3.4a` → `1.3.4b`). Ese sufijo visible va en `constants.rs` (`APP_VERSION`), título de ventana, `index.html`, `README.md` y `CHANGELOG.md`, mientras `src-tauri/Cargo.toml` y `src-tauri/tauri.conf.json` (`version`) mantienen formato SemVer estricto (`MAJOR.MINOR.PATCH`, ej. `1.3.4`).
-2. **Candado de Workspace:** `WorkspaceStorage::for_app` nunca debe crear carpetas ni SQLite mientras `needs_setup == true`.
-3. **Integridad de Backups y Datos:**
-   - Todo campo agregado a `HadronConfig` en `storage.rs` DEBE agregarse a todos los inicializadores `HadronConfig { ... }` en `backups.rs` y a las respuestas de `commands.rs`.
-   - Toda restauración destructiva debe generar backup preventivo y validar `PRAGMA integrity_check`.
-   - Tras restaurar backups en frontend, recargar siempre TODAS las colecciones (`properties`, `clients`, `inquiries`, `weekly_activity`, `sold_records`, `tasks`, `calendar_events`, `goals`, `speeches` y `HadronNotes`).
-4. **Higiene de Privacidad (Repositorio Público):** Jamás hardcodear nombres reales de inmobiliarias, personas, teléfonos, emails ni API keys. Todo dato de marca va por configuración en Opciones (ej. `agency_code_prefix`, `broker_agency`).
+- **Backend nativo:** Rust + Tauri 2.0 (`src-tauri/src/`).
+  - `storage.rs`: SQLite en modo WAL (`hadron.db`), configuración local (`hadron_config.json`), esquema y migraciones.
+  - `backups.rs`: Exportación/restauración `.ZIP` con SHA-256, fotos, notas `.md`, diccionario ortográfico y configuración completa (inmobiliaria, matrícula, prefijo, dominio, Gemini API).
+  - `commands.rs`: Comandos IPC Tauri (`cmd_*`) y puente de guardado/exportación.
+  - `exports.rs`: Generación nativa de Excel (`.xlsx`) para Propiedades, Clientes, Consultas, Calendario, Agenda Semanal y Vendido Acumulado.
+  - `constants.rs`: `APP_VERSION` (SemVer estricto), `SCHEMA_VERSION`, `DEFAULT_CRM_KEYS` y nombres de carpetas (`GestionInmobiliaria_Datos` en estable, `GestionInmobiliaria_Datos_nightly` en tags `-nightly*`).
+- **Frontend:** HTML5 + CSS3 (`src-web/css/hadron.css` + Tailwind) + JavaScript Vanilla modular (`src-web/js/*.js`) sin bundler obligatorio.
+- **Auditoría automatizada:** `python3 scripts/audit_hadron.py` (5 Anillos concéntricos).
 
-## 3. Reglas Prácticas (Do / Don't)
-### Do
-- Vincular `String` propios en variables (`let raw = s("...");`) antes de hacer `.split(...)` o `.lines()` hacia `Vec<&str>` (evita `error[E0716]`).
-- Usar `OnceLock<Regex>` para patrones dinámicos con `format!`; reservar `cached_regex` solo para `&'static str`.
-- Pasar referencias `&re` cuando una closure recibe `&regex::Regex`.
-- Usar encadenamiento opcional (`document.getElementById('id')?.addEventListener(...)`) al eliminar o modificar controles del DOM.
-- Trabajar en pasos pequeños y ejecutar `python3 scripts/audit_hadron.py` al cerrar cada paso.
+## 2. Reglas de Oro (Inviolables)
 
-### Don't
-- No escribir literales de carácter `'\n'` desde scripts sin doble escape (`'\\n'`).
-- No dejar imports sin usar ni bloques muertos (`if (false)`).
-- No eliminar elementos HTML sin auditar todas sus referencias en `src-web/js/*.js`.
-- No empaquetar `target/`, `.git/` ni `node_modules/` en entregables.
+1. **Cero pérdida de datos y retrocompatibilidad de backups:** Todo campo nuevo en `HadronConfig` o en entidades del CRM (`properties`, `clients`, `inquiries`, `notes`, etc.) debe usar `#[serde(default)]` en Rust y degradar con valores seguros en JS para restaurar backups antiguos sin errores.
+2. **Privacidad de repositorio público (GNU GPL v3.0):** Jamás hardcodear nombres reales de inmobiliarias, matrículas, correos, teléfonos ni API keys en el código fuente. `DEFAULT_BASE_URL`, `DEFAULT_BROKER_AGENCY` y `DEFAULT_BROKER_CREDENTIAL` deben permanecer vacíos (`""`).
+3. **SemVer sincronizado en 4 lugares:** `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `src-tauri/src/constants.rs` y `#appVersionBadge` en `src-web/index.html`.
+   - Tags `-nightly*` compilan únicamente Windows en GitHub Actions y aíslan sus datos en `GestionInmobiliaria_Datos_nightly`.
+   - Tags estables (`v1.4.0`, `v1.5.0`) compilan multiplataforma (Windows, macOS, Linux y Android).
+4. **Cero scripts JS huérfanos:** Todo archivo en `src-web/js/*.js` debe estar enlazado con prefijo `./js/` en `src-web/index.html`. El Anillo 3 de `scripts/audit_hadron.py` bloquea automáticamente cualquier archivo faltante.
+5. **Fechas siempre en hora local (nunca `toISOString().slice(0, 10)`):** En zonas horarias negativas (ej. Argentina UTC-3), `toISOString()` adelanta un día después de las 21:00 hs. Usar siempre `localIsoDate(d)` basado en `getFullYear()`, `getMonth() + 1` y `getDate()`.
+6. **Animaciones simétricas ("ida y vuelta") sin parpadeo:**
+   - Evitar `opacity: 0` en cambios de pestaña sobre fondos oscuros (usar `opacity: 0.78 -> 1` para evitar parpadeos negros).
+   - Al colapsar paneles o cerrar pestañas, animar las mismas propiedades que al abrir (`max-width`, `opacity`, `transform`) sin propiedades instantáneas que rompan la transición (no usar `width: 0 !important` si la transición es sobre `max-width`).
+   - En listas con borde izquierdo activo (`border-l-4`), usar `border-b` en cada ítem en lugar de `divide-y` para evitar que Tailwind sobrescriba `border-left-color` en los elementos posteriores al primero.
 
-## 4. Comandos de Verificación Obligatorios (Auditoría de 5 Anillos)
-Antes de cualquier commit, push o entrega de ZIP, ejecutar en este orden:
-```bash
-# Anillos 1 a 5: sintaxis JS, patrones Rust, contratos Struct/IPC/DOM, backups y privacidad
-python3 scripts/audit_hadron.py
+## 3. Flujo de Trabajo Spec-Driven (6 Fases)
 
-# Cuando Rust/Cargo esté disponible (entorno local o GitHub Actions):
-cd src-tauri && cargo check && cargo test --lib
-```
+1. **CLARIFY:** Aclarar alcance, datos afectados y criterios de aceptación antes de tocar código.
+2. **SPEC / PLAN:** Dividir en sprints cortos y atómicos (máximo 1 responsabilidad por módulo JS o comando Rust).
+3. **BUILD:** Aplicar cambios quirúrgicos respetando contratos IPC y zonas protegidas.
+4. **REVIEW:** Ejecutar `python3 scripts/audit_hadron.py` (debe aprobar 5/5 anillos con 0 advertencias) + `node --check` en los `.js` modificados + verificación de llaves/structs en Rust.
+5. **VERIFY:** Probar el flujo de backup/restore y los casos borde (fechas UTC-3, cierre de pestañas con `Ctrl+W`/ruedita, viewport reducido).
+6. **DELIVER:** Actualizar `CHANGELOG.md`, `README.md`, empaquetar limpio (sin `target/`, `.git/`, `node_modules/`) y etiquetar según SemVer.
+
+## 4. Contrato de Próxima Etapa: v1.5.0 (Android y Dual Viewport Desktop/Mobile)
+
+Al desarrollar para **v1.5.0**, todo módulo nuevo o refactorizado debe respetar la separación entre **Desktop (`>= 1024px`)** y **Mobile / Android (`< 1024px` o `is_mobile()`)**:
+
+- **Detección de plataforma:** En Rust usar `WorkspaceStorage::is_mobile()` (`#[cfg(target_os = "android")]`); en frontend usar `document.documentElement.dataset.platform` (`desktop` | `android`) y breakpoints responsivos (`< 1024px`).
+- **Navegación Mobile:** Barra inferior fija (Bottom Tab Bar) con áreas táctiles mínimas de `44x44px` (`safe-area-inset-bottom`), en reemplazo de hover dropdowns de escritorio.
+- **Vistas adaptativas:** En móvil las vistas duales (`Cartelera + Ficha`) funcionan en flujo **Master → Detail** con botón de regreso y gestos táctiles, sin multi-pestañas horizontales apretadas.
+- **Almacenamiento Android:** Usar el directorio privado de la app (`app_data_dir`) y el selector nativo de archivos Android para importar/exportar backups `.ZIP` y fotos de cámara/galería sin depender de rutas de escritorio.

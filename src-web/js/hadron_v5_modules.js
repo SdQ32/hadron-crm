@@ -67,16 +67,19 @@
     } catch (_) {}
   }
 
+  function localIsoDate(d) {
+    const dt = d instanceof Date ? d : new Date();
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  }
+
   function getMondaySunday(dateStr) {
     const base = dateStr ? new Date(dateStr + 'T12:00:00') : new Date();
-    if (isNaN(base.getTime())) return getMondaySunday(new Date().toISOString().slice(0, 10));
+    if (isNaN(base.getTime())) return getMondaySunday(localIsoDate(new Date()));
     const day = base.getDay();
     const diffToMon = (day === 0 ? -6 : 1 - day);
-    const mon = new Date(base);
-    mon.setDate(base.getDate() + diffToMon);
-    const sun = new Date(mon);
-    sun.setDate(mon.getDate() + 6);
-    const iso = (d) => d.toISOString().slice(0, 10);
+    const mon = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diffToMon, 12, 0, 0);
+    const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6, 12, 0, 0);
+    const iso = (d) => localIsoDate(d);
     const fmt = (d) => d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' });
     return { weekStart: iso(mon), weekEnd: iso(sun), weekLabel: `Lun ${fmt(mon)} — Dom ${fmt(sun)}` };
   }
@@ -232,7 +235,7 @@
     },
 
     getCurrentWeekStats() {
-      const { weekStart, weekEnd } = getMondaySunday(new Date().toISOString().slice(0, 10));
+      const { weekStart, weekEnd } = getMondaySunday(localIsoDate(new Date()));
       const wk = (this.app.state.weekly_activity || []).find(w => w.weekStart === weekStart);
       let contactacion = 0, seguimientos = 0, comercializacion = 0;
       if (wk && Array.isArray(wk.actions)) {
@@ -809,7 +812,7 @@
       const catSel = document.getElementById('wkActionCategory');
       const actSel = document.getElementById('wkActionType');
       const syncDate = () => {
-        const info = getMondaySunday(dateInp?.value || new Date().toISOString().slice(0, 10));
+        const info = getMondaySunday(dateInp?.value || localIsoDate(new Date()));
         if (lblEl) lblEl.textContent = info.weekLabel;
         return info;
       };
@@ -817,7 +820,7 @@
         const opts = ACTION_CATALOG[catSel?.value || 'Contactación'] || [];
         if (actSel) actSel.innerHTML = opts.map(o => `<option value="${this.app.esc(o)}">${this.app.esc(o)}</option>`).join('');
       };
-      if (dateInp) { dateInp.value = new Date().toISOString().slice(0, 10); dateInp.addEventListener('change', () => { syncDate(); this.renderWeeklyAgenda(); }); }
+      if (dateInp) { dateInp.value = localIsoDate(new Date()); dateInp.addEventListener('change', () => { syncDate(); this.renderWeeklyAgenda(); }); }
       if (catSel) { catSel.addEventListener('change', syncActionOptions); syncActionOptions(); }
       syncDate();
 
@@ -845,7 +848,7 @@
     renderWeeklyAgenda() {
       const { esc } = this.app;
       const dateInp = document.getElementById('wkCalendarPick');
-      const info = getMondaySunday(dateInp?.value || new Date().toISOString().slice(0, 10));
+      const info = getMondaySunday(dateInp?.value || localIsoDate(new Date()));
       const wk = (this.app.state.weekly_activity || []).find(w => w.weekStart === info.weekStart);
       const actions = (wk && Array.isArray(wk.actions)) ? wk.actions : [];
       const wkInqs = (this.app.state.inquiries || []).filter(inq => {

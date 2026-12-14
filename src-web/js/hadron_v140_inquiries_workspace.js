@@ -204,12 +204,23 @@
     const sid = String(inqId);
     const idx = openIds.indexOf(sid);
     if (idx === -1) return;
-    openIds.splice(idx, 1);
-    if (String(activeId) === sid) {
-      activeId = openIds[idx] || openIds[idx - 1] || null;
+    const finish = () => {
+      const i = openIds.indexOf(sid);
+      if (i === -1) return;
+      openIds.splice(i, 1);
+      if (String(activeId) === sid) {
+        activeId = openIds[i] || openIds[i - 1] || null;
+      }
+      persistTabs();
+      renderWorkspace();
+    };
+    const tabEl = document.querySelector(`#inquiryTabsBar [data-inq-tab="${CSS.escape(sid)}"]`);
+    if (tabEl && !tabEl.classList.contains('hadron-tab-closing')) {
+      tabEl.classList.add('hadron-tab-closing');
+      setTimeout(finish, 135);
+    } else {
+      finish();
     }
-    persistTabs();
-    renderWorkspace();
   }
 
   function getFilteredInquiries() {
@@ -298,7 +309,7 @@
       const budgetTxt = Number(inq.budget) > 0 ? `${inq.currency === 'ARS' ? '$ ' : 'U$D '}${Number(inq.budget).toLocaleString('es-AR')}` : '';
       const datePretty = formatSpanishDate(inq.date);
       return `
-        <button type="button" data-inq-card="${esc(inq.id)}" class="w-full text-left px-3 py-2 transition-colors border-l-4 ${active ? 'bg-[#0a84ff]/15 border-[#0a84ff]' : 'hover:bg-white/5 border-transparent'}">
+        <button type="button" data-inq-card="${esc(inq.id)}" class="w-full text-left px-3 py-2 transition-colors border-b border-white/5 border-l-4 ${active ? 'bg-[#0a84ff]/15 border-l-[#0a84ff]' : 'hover:bg-white/5 border-l-transparent'}">
           <div class="flex items-center justify-between gap-1.5">
             <span class="text-[10px] text-[#aeaeb2] truncate">${esc(datePretty)}</span>
             <div class="flex items-center gap-1 shrink-0">

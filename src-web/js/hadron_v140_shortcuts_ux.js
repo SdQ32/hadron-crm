@@ -32,6 +32,19 @@
     return 'propiedades';
   }
 
+  function updateCrmNavUnderline() {
+    const track = document.getElementById('navTrackCrm');
+    const line = document.getElementById('crmNavUnderline');
+    if (!track || !line) return;
+    const activeBtn = track.querySelector('.hadron-crm-nav-btn.active');
+    if (!activeBtn) { line.style.width = '0px'; return; }
+    const tr = track.getBoundingClientRect();
+    const br = activeBtn.getBoundingClientRect();
+    if (br.width <= 0) return;
+    line.style.width = `${Math.round(br.width)}px`;
+    line.style.transform = `translate3d(${Math.round(br.left - tr.left)}px, 0, 0)`;
+  }
+
   function setCrmNavMode(active) {
     const nav = document.getElementById('mainNavBar');
     if (!nav) return;
@@ -39,6 +52,10 @@
     closeAllNavDropdowns();
     if (window.lucide && typeof window.lucide.createIcons === 'function') {
       try { window.lucide.createIcons(); } catch (_) {}
+    }
+    if (active) {
+      requestAnimationFrame(() => updateCrmNavUnderline());
+      setTimeout(() => updateCrmNavUnderline(), 180);
     }
   }
 
@@ -246,6 +263,8 @@
     document.querySelectorAll('#navInqDropdown [data-nav-inq-view]').forEach(item => {
       item.classList.toggle('active', item.dataset.navInqView === inqMode);
     });
+
+    requestAnimationFrame(() => updateCrmNavUnderline());
   }
 
   function bindNavDropdown(wrapperId, dropdownId) {
@@ -384,6 +403,7 @@
   }
 
   function init() {
+    window.addEventListener('resize', updateCrmNavUnderline);
     bindMiddleClickTabClose();
     bindGlobalKeybinds();
     bindNavDropdown('navPropWrap', 'navPropDropdown');

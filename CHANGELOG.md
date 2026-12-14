@@ -1,3 +1,16 @@
+## [v1.4.0] - Release Estable Multiplataforma
+- **Workspace Dual Multi-Pestaña en todo el CRM:** vistas unificadas `Fichas` (Cartelera + Ficha multi-pestaña conectada) y `Base de Datos` (con exportación nativa `.xlsx`) en **Propiedades**, **Clientes** y **Consultas y Búsquedas**.
+- **Barra superior deslizable Principal ↔ CRM:** transición vertical limpia con flecha minimalista `↑` y subrayado deslizante animado (`#crmNavUnderline`) idéntico al menú principal, con desplegables `Fichas / Base de Datos` en Propiedades, Clientes y Consultas.
+- **Pulido visual y correcciones finales v1.4.0:**
+  - Eliminación del botón `+ Nota de Cliente` en el encabezado de ficha (se conserva `+ Crear nota con su nombre` en la sección de notas relacionadas).
+  - Avatares ilustrados SVG offline de clientes ampliados (`44px`/`52px`) con 10 peinados, lentes, barba opcional y mayor variedad cromática.
+  - Eliminación del parpadeo negro al cambiar de vistas, animación simétrica de cierre en el panel lateral derecho y al cerrar pestañas (`Ctrl+W`, `X` o ruedita del mouse).
+  - Corrección del desfasaje de fechas en Agenda Semanal por zona horaria UTC-3 (uso estricto de fecha local).
+  - Corrección del borde izquierdo oscuro en carteleras de Clientes y Consultas (reemplazo de `divide-y` por `border-b`) y carteleras más angostas (`col-span-3 / col-span-9`).
+  - Ícono de **Archivos y Exportaciones** corregido (`shrink-0 w-4 h-4`).
+- **Configuración y Backups completos:** bloque unificado **Datos empresariales y API Gemini** sin defaults hardcodeados en el código; respaldo y restauración integral de configuración, notas precargadas, fotos y diccionario.
+- **Documentación actualizada:** `AGENTS.md` y `CONTRIBUTING.md` renovados para el ciclo **v1.5.0 (Android y Dual Viewport Desktop/Mobile)**.
+
 ## [v1.4.0-nightly.5] - Nightly Windows (Barra CRM Deslizable + Rediseño Clientes/Consultas + Avatares SVG + Multi-vínculos)
 - **Barra superior deslizable Principal ↔ CRM:** al hacer clic en **CRM**, las pestañas principales se deslizan hacia arriba y suben en la misma posición `↑` (volver) + **Clientes**, **Consultas**, **Agenda**, **Ventas** y **Speech**, con menús desplegables glass `Fichas / Base de Datos` en **Clientes** y **Consultas**.
 - **Rediseño unificado de Clientes y Consultas:** eliminación de cabeceras muertas, barras de Base de Datos estilo Propiedades con botón **Exportar Excel**, vista **Fichas** unificada (cartelera compacta + ficha multi-pestaña), buscador integrado en cartelera (sin filtro `Calif.:` en Fichas de Clientes), avatares SVG determinísticos de personajes dibujados para cada cliente, fechas legibles (`Dom 13, Diciembre 2026`) y badges diferenciados por color para medio, tag y tipo de negocio.

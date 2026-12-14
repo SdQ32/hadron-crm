@@ -141,53 +141,114 @@
 
   function clientAvatarSvg(seedStr, size) {
     const h = hashSeed(seedStr);
-    const sz = size || 34;
-    const bgs = ['#1e3a5f', '#3b1f4a', '#1b4332', '#4a2c1d', '#2b2d42', '#1f3b4d', '#3f2a47', '#264653'];
-    const skins = ['#f6d5b8', '#eac096', '#d9a173', '#c68652', '#a86b42', '#f1c29b'];
-    const hairs = ['#1f1b18', '#4a3123', '#7a4b2a', '#b57c3e', '#2c2c34', '#8b3a2b', '#c29b61', '#5a5a66'];
-    const shirts = ['#0a84ff', '#30d158', '#bf5af2', '#ff9f0a', '#ff375f', '#64d2ff', '#5e5ce6', '#32ade6'];
+    const h2 = hashSeed(String(seedStr || '') + '_hadron_v140');
+    const sz = size || 44;
+    const bgs = [
+      '#1e3a5f', '#3b1f4a', '#1b4332', '#4a2c1d', '#2b2d42', '#1f3b4d',
+      '#3f2a47', '#264653', '#3d2645', '#1d3557', '#2d3a3a', '#432818'
+    ];
+    const skins = ['#fde2c8', '#f6d5b8', '#eac096', '#d9a173', '#c68652', '#a86b42', '#8d5524', '#f1c29b'];
+    const hairs = ['#181615', '#3b2417', '#6a3e20', '#9e6b34', '#d4a656', '#7c2d12', '#2b2d42', '#5c5c6b', '#b8b8c2', '#4a2511'];
+    const shirts = ['#0a84ff', '#30d158', '#bf5af2', '#ff9f0a', '#ff375f', '#64d2ff', '#5e5ce6', '#32ade6', '#ff6b6b', '#2ec4b6'];
 
     const bg = bgs[h % bgs.length];
-    const skin = skins[(h >>> 3) % skins.length];
-    const hair = hairs[(h >>> 6) % hairs.length];
-    const shirt = shirts[(h >>> 9) % shirts.length];
-    const hairStyle = (h >>> 12) % 5;
-    const hasGlasses = ((h >>> 15) % 4) === 0;
-    const smileType = (h >>> 17) % 2;
+    const skin = skins[(h >>> 4) % skins.length];
+    const hair = hairs[(h >>> 8) % hairs.length];
+    const shirt = shirts[(h >>> 12) % shirts.length];
+    const hairStyle = (h >>> 16) % 10;
+    const glassesType = h2 % 5; // 0-2: none, 3: round, 4: rectangular
+    const beardType = (h2 >>> 4) % 6; // 0-3: none, 4: short beard, 5: goatee/mustache
+    const accessoryType = (h2 >>> 8) % 4; // 0: plain, 1: collar/v-neck, 2: earrings, 3: blazer lapel
+    const blush = ((h2 >>> 11) % 3) === 0;
+    const smileType = (h2 >>> 13) % 3;
 
-    let hairPath = '';
-    if (hairStyle === 0) {
-      // Corte corto moderno
-      hairPath = `<path d="M13 18 C13 10, 27 10, 27 18 C25 14, 15 14, 13 18 Z" fill="${hair}"/>`;
+    // Back hair layer (for long styles)
+    let backHair = '';
+    if (hairStyle === 5) {
+      backHair = `<path d="M10.5 21 C9.5 31, 13 34, 15 34 L25 34 C27 34, 30.5 31, 29.5 21 Z" fill="${hair}"/>`;
+    } else if (hairStyle === 8) {
+      backHair = `<circle cx="11.5" cy="18" r="3.6" fill="${hair}"/><circle cx="28.5" cy="18" r="3.6" fill="${hair}"/>`;
     } else if (hairStyle === 1) {
-      // Melena bob
-      hairPath = `<path d="M11 24 C10 11, 30 11, 29 24 L27 25 C27 17, 13 17, 13 25 Z" fill="${hair}"/>`;
-    } else if (hairStyle === 2) {
-      // Rulos / volumen superior
-      hairPath = `<circle cx="16" cy="13" r="4" fill="${hair}"/><circle cx="20" cy="11.5" r="4.5" fill="${hair}"/><circle cx="24" cy="13" r="4" fill="${hair}"/>`;
-    } else if (hairStyle === 3) {
-      // Raya al costado
-      hairPath = `<path d="M12.5 19 C12.5 9.5, 27.5 9.5, 27.5 19 C24.5 13.5, 17 13, 12.5 19 Z" fill="${hair}"/><path d="M15 13 Q20 15 26 14" stroke="${hair}" stroke-width="2" fill="none"/>`;
-    } else {
-      // Rodete arriba + flequillo
-      hairPath = `<circle cx="20" cy="8.5" r="3.2" fill="${hair}"/><path d="M12.5 19 C12.5 10.5, 27.5 10.5, 27.5 19 C25 14.5, 15 14.5, 12.5 19 Z" fill="${hair}"/>`;
+      backHair = `<path d="M11 23 C10.5 28, 12.5 30, 14.5 29.5 L25.5 29.5 C27.5 30, 29.5 28, 29 23 Z" fill="${hair}"/>`;
     }
 
-    const glassesSvg = hasGlasses
-      ? `<rect x="14.2" y="18.2" width="4.8" height="3.4" rx="1.2" fill="none" stroke="#1c1c1e" stroke-width="1.1"/><rect x="21" y="18.2" width="4.8" height="3.4" rx="1.2" fill="none" stroke="#1c1c1e" stroke-width="1.1"/><line x1="19" y1="19.8" x2="21" y2="19.8" stroke="#1c1c1e" stroke-width="1.1"/>`
+    // Front hair layer (10 styles)
+    let hairPath = '';
+    if (hairStyle === 0) {
+      hairPath = `<path d="M12.5 18.5 C12.5 10, 27.5 10, 27.5 18.5 C25 14, 15 14, 12.5 18.5 Z" fill="${hair}"/>`;
+    } else if (hairStyle === 1) {
+      hairPath = `<path d="M11.5 22 C11 10.5, 29 10.5, 28.5 22 C26.5 14.5, 13.5 14.5, 11.5 22 Z" fill="${hair}"/>`;
+    } else if (hairStyle === 2) {
+      hairPath = `<circle cx="15" cy="13.5" r="3.8" fill="${hair}"/><circle cx="20" cy="11.5" r="4.5" fill="${hair}"/><circle cx="25" cy="13.5" r="3.8" fill="${hair}"/><circle cx="12.5" cy="16.5" r="2.6" fill="${hair}"/><circle cx="27.5" cy="16.5" r="2.6" fill="${hair}"/>`;
+    } else if (hairStyle === 3) {
+      hairPath = `<path d="M12.5 19 C12.5 9.5, 27.5 9.5, 27.5 19 C24.5 13.5, 17 13, 12.5 19 Z" fill="${hair}"/><path d="M14.5 12.8 Q20.5 15.2 26.5 13.8" stroke="${hair}" stroke-width="2.1" fill="none"/>`;
+    } else if (hairStyle === 4) {
+      hairPath = `<circle cx="20" cy="8.2" r="3.5" fill="${hair}"/><path d="M12.5 19 C12.5 10.5, 27.5 10.5, 27.5 19 C25 14.5, 15 14.5, 12.5 19 Z" fill="${hair}"/>`;
+    } else if (hairStyle === 5) {
+      hairPath = `<path d="M11 20 C11 9.5, 29 9.5, 29 20 C26 14.5, 21 13, 19 15.5 C16.5 13.5, 13 15.5, 11 20 Z" fill="${hair}"/>`;
+    } else if (hairStyle === 6) {
+      // Flequillo recto
+      hairPath = `<path d="M12 17 C12 9.5, 28 9.5, 28 17 L27 16.5 L13 16.5 Z" fill="${hair}"/>`;
+    } else if (hairStyle === 7) {
+      // Fade / rapado suave
+      hairPath = `<path d="M13.5 16.5 C14.5 11.2, 25.5 11.2, 26.5 16.5 C24 14, 16 14, 13.5 16.5 Z" fill="${hair}" opacity="0.9"/>`;
+    } else if (hairStyle === 8) {
+      // Medio recogido / colitas
+      hairPath = `<path d="M12.2 19 C12.2 10, 27.8 10, 27.8 19 C25.2 14, 14.8 14, 12.2 19 Z" fill="${hair}"/>`;
+    } else {
+      // Copete estilizado
+      hairPath = `<path d="M12.5 18 C12 10.5, 24 8, 28 15.5 C25 13.2, 16.5 13.5, 12.5 18 Z" fill="${hair}"/>`;
+    }
+
+    let glassesSvg = '';
+    if (glassesType === 3) {
+      glassesSvg = `<circle cx="16.8" cy="20" r="2.5" fill="rgba(255,255,255,0.12)" stroke="#1c1c1e" stroke-width="1.15"/><circle cx="23.2" cy="20" r="2.5" fill="rgba(255,255,255,0.12)" stroke="#1c1c1e" stroke-width="1.15"/><line x1="19.3" y1="20" x2="20.7" y2="20" stroke="#1c1c1e" stroke-width="1.15"/>`;
+    } else if (glassesType === 4) {
+      glassesSvg = `<rect x="14.1" y="18.1" width="5" height="3.5" rx="1.1" fill="rgba(255,255,255,0.12)" stroke="#1c1c1e" stroke-width="1.15"/><rect x="20.9" y="18.1" width="5" height="3.5" rx="1.1" fill="rgba(255,255,255,0.12)" stroke="#1c1c1e" stroke-width="1.15"/><line x1="19.1" y1="19.7" x2="20.9" y2="19.7" stroke="#1c1c1e" stroke-width="1.15"/>`;
+    }
+
+    let beardSvg = '';
+    if (beardType === 4) {
+      beardSvg = `<path d="M13.5 21.5 C14 26.8, 26 26.8, 26.5 21.5 C25.2 24.4, 14.8 24.4, 13.5 21.5 Z" fill="${hair}" opacity="0.65"/>`;
+    } else if (beardType === 5) {
+      beardSvg = `<path d="M17.2 22.8 Q20 21.8 22.8 22.8" stroke="${hair}" stroke-width="1.4" stroke-linecap="round" fill="none" opacity="0.75"/>`;
+    }
+
+    let collarSvg = '';
+    if (accessoryType === 1) {
+      collarSvg = `<path d="M16 29.2 L20 34 L24 29.2" stroke="rgba(255,255,255,0.45)" stroke-width="1.3" fill="none"/>`;
+    } else if (accessoryType === 2) {
+      collarSvg = `<circle cx="12.5" cy="22" r="1.1" fill="#ffd60a"/><circle cx="27.5" cy="22" r="1.1" fill="#ffd60a"/>`;
+    } else if (accessoryType === 3) {
+      collarSvg = `<path d="M15.5 29.2 L18.5 39 M24.5 29.2 L21.5 39" stroke="rgba(0,0,0,0.28)" stroke-width="1.3" fill="none"/>`;
+    }
+
+    const blushSvg = blush
+      ? `<circle cx="15.1" cy="22.3" r="1.3" fill="#ff6b81" opacity="0.28"/><circle cx="24.9" cy="22.3" r="1.3" fill="#ff6b81" opacity="0.28"/>`
       : '';
+
     const mouthSvg = smileType === 0
-      ? `<path d="M17.5 23.8 Q20 25.8 22.5 23.8" stroke="#6b3e2e" stroke-width="1.2" stroke-linecap="round" fill="none"/>`
-      : `<path d="M18 24.2 Q20 25.3 22 24.2" stroke="#6b3e2e" stroke-width="1.15" stroke-linecap="round" fill="none"/>`;
+      ? `<path d="M17.3 23.8 Q20 26.1 22.7 23.8" stroke="#6b3e2e" stroke-width="1.25" stroke-linecap="round" fill="none"/>`
+      : (smileType === 1
+        ? `<path d="M18 24.2 Q20 25.4 22 24.2" stroke="#6b3e2e" stroke-width="1.15" stroke-linecap="round" fill="none"/>`
+        : `<path d="M17.5 23.9 Q20 25.8 22.5 23.9 Z" fill="#ffffff" stroke="#6b3e2e" stroke-width="0.9"/>`);
 
     return `<svg width="${sz}" height="${sz}" viewBox="0 0 40 40" class="rounded-full shrink-0 border border-white/15 shadow-sm" aria-hidden="true">
       <rect width="40" height="40" rx="20" fill="${bg}"/>
-      <path d="M8 40 C9 31, 14 28.5, 20 28.5 C26 28.5, 31 31, 32 40 Z" fill="${shirt}"/>
-      <rect x="17.2" y="25.5" width="5.6" height="4.5" rx="2" fill="${skin}"/>
-      <circle cx="20" cy="19.5" r="7.2" fill="${skin}"/>
+      ${backHair}
+      <path d="M7.5 40 C8.5 31, 14 28.5, 20 28.5 C26 28.5, 31.5 31, 32.5 40 Z" fill="${shirt}"/>
+      ${collarSvg}
+      <rect x="17.2" y="25.5" width="5.6" height="4.6" rx="2" fill="${skin}"/>
+      <circle cx="12.8" cy="20.2" r="1.8" fill="${skin}"/>
+      <circle cx="27.2" cy="20.2" r="1.8" fill="${skin}"/>
+      <circle cx="20" cy="19.6" r="7.4" fill="${skin}"/>
+      ${beardSvg}
+      ${blushSvg}
       ${hairPath}
-      <circle cx="17.2" cy="19.8" r="1.05" fill="#1c1c1e"/>
-      <circle cx="22.8" cy="19.8" r="1.05" fill="#1c1c1e"/>
+      <circle cx="17" cy="19.9" r="1.05" fill="#1c1c1e"/>
+      <circle cx="23" cy="19.9" r="1.05" fill="#1c1c1e"/>
+      <circle cx="17.35" cy="19.55" r="0.32" fill="#ffffff"/>
+      <circle cx="23.35" cy="19.55" r="0.32" fill="#ffffff"/>
       ${glassesSvg}
       ${mouthSvg}
     </svg>`;
@@ -232,12 +293,23 @@
     const sid = String(clientId);
     const idx = openIds.indexOf(sid);
     if (idx === -1) return;
-    openIds.splice(idx, 1);
-    if (String(activeId) === sid) {
-      activeId = openIds[idx] || openIds[idx - 1] || null;
+    const finish = () => {
+      const i = openIds.indexOf(sid);
+      if (i === -1) return;
+      openIds.splice(i, 1);
+      if (String(activeId) === sid) {
+        activeId = openIds[i] || openIds[i - 1] || null;
+      }
+      persistTabs();
+      renderWorkspace();
+    };
+    const tabEl = document.querySelector(`#clientTabsBar [data-cl-tab="${CSS.escape(sid)}"]`);
+    if (tabEl && !tabEl.classList.contains('hadron-tab-closing')) {
+      tabEl.classList.add('hadron-tab-closing');
+      setTimeout(finish, 135);
+    } else {
+      finish();
     }
-    persistTabs();
-    renderWorkspace();
   }
 
   function getFilteredClients() {
@@ -327,9 +399,9 @@
       const roles = getRoles(c);
       const propCnt = getLinkedProperties(c).length;
       const inqCnt = getLinkedInquiries(c).length;
-      const avatar = clientAvatarSvg(`${c.id || ''}_${c.name || ''}`, 34);
+      const avatar = clientAvatarSvg(`${c.id || ''}_${c.name || ''}`, 44);
       return `
-        <button type="button" data-cl-card="${esc(c.id)}" class="w-full text-left px-3 py-2 transition-colors border-l-4 flex items-center gap-2.5 ${active ? 'bg-[#0a84ff]/15 border-[#0a84ff]' : 'hover:bg-white/5 border-transparent'}">
+        <button type="button" data-cl-card="${esc(c.id)}" class="w-full text-left px-3 py-2.5 transition-colors border-b border-white/5 border-l-4 flex items-center gap-2.5 ${active ? 'bg-[#0a84ff]/15 border-l-[#0a84ff]' : 'hover:bg-white/5 border-l-transparent'}">
           ${avatar}
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between gap-1.5">
@@ -413,7 +485,7 @@
     paneEl.innerHTML = `
       <div class="px-5 py-3.5 border-b border-white/10 bg-[#242426] flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
-          ${clientAvatarSvg(`${cl.id || ''}_${cl.name || ''}`, 42)}
+          ${clientAvatarSvg(`${cl.id || ''}_${cl.name || ''}`, 52)}
           <div class="min-w-0">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${ratingBadgeClass(cl.rating || 'B')}">Calificación ${esc(cl.rating || 'B')}</span>
@@ -423,9 +495,6 @@
           </div>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
-          <button id="btnClSheetCreateNote" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-semibold text-[#d8b4fe] border-[#bf5af2]/35 hover:bg-[#bf5af2]/20">
-            + Nota de ${esc((cl.name || 'Cliente').split(' ')[0])}
-          </button>
           <button id="btnClSheetSave" type="button" class="cu-btn-primary px-3 py-1.5 text-xs font-semibold">Guardar cambios</button>
           <button id="btnClSheetDelete" type="button" class="cu-btn-danger px-2.5 py-1.5 text-xs font-semibold" title="Eliminar cliente">Eliminar</button>
         </div>
