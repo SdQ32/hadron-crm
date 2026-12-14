@@ -765,16 +765,33 @@
       const container = document.getElementById('speechCardsGrid');
       if (!container) return;
       const cats = Object.keys(grouped);
-      container.className = 'space-y-5';
-      container.innerHTML = cats.length ? cats.map(cat => `
-        <div class="space-y-2.5">
-          <div class="flex items-center gap-2 border-b border-white/10 pb-1.5">
-            <span class="text-xs font-bold uppercase tracking-wider text-[#64d2ff]">${esc(cat)}</span>
-            <span class="text-[10px] font-mono-code text-[#8e8e93]">(${grouped[cat].length})</span>
+      const speechCatPalette = [
+        { text: '#64d2ff', bg: 'rgba(100,210,255,0.12)', border: 'rgba(100,210,255,0.34)', line: 'rgba(100,210,255,0.28)' },
+        { text: '#bf5af2', bg: 'rgba(191,90,242,0.13)', border: 'rgba(191,90,242,0.36)', line: 'rgba(191,90,242,0.28)' },
+        { text: '#30d158', bg: 'rgba(48,209,88,0.12)', border: 'rgba(48,209,88,0.34)', line: 'rgba(48,209,88,0.28)' },
+        { text: '#ffd60a', bg: 'rgba(255,214,10,0.12)', border: 'rgba(255,214,10,0.34)', line: 'rgba(255,214,10,0.28)' },
+        { text: '#ff9f0a', bg: 'rgba(255,159,10,0.12)', border: 'rgba(255,159,10,0.34)', line: 'rgba(255,159,10,0.28)' },
+        { text: '#ff6961', bg: 'rgba(255,105,97,0.12)', border: 'rgba(255,105,97,0.34)', line: 'rgba(255,105,97,0.28)' },
+        { text: '#5e5ce6', bg: 'rgba(94,92,230,0.15)', border: 'rgba(94,92,230,0.40)', line: 'rgba(94,92,230,0.30)' },
+        { text: '#40c8e0', bg: 'rgba(64,200,224,0.12)', border: 'rgba(64,200,224,0.34)', line: 'rgba(64,200,224,0.28)' }
+      ];
+      container.className = 'space-y-6';
+      container.innerHTML = cats.length ? cats.map((cat, idx) => {
+        const pal = speechCatPalette[idx % speechCatPalette.length];
+        return `
+        <div class="space-y-3">
+          <div class="flex items-center justify-center gap-3 py-1">
+            <div class="h-px flex-1 max-w-[160px]" style="background:linear-gradient(90deg,transparent,${pal.line});"></div>
+            <div class="inline-flex items-center gap-2 px-3.5 py-1 rounded-full border shadow-sm" style="background:${pal.bg};border-color:${pal.border};">
+              <span class="w-2 h-2 rounded-full" style="background:${pal.text};"></span>
+              <span class="text-xs font-bold uppercase tracking-wider" style="color:${pal.text};">${esc(cat)}</span>
+              <span class="text-[10px] font-mono-code opacity-80" style="color:${pal.text};">(${grouped[cat].length})</span>
+            </div>
+            <div class="h-px flex-1 max-w-[160px]" style="background:linear-gradient(270deg,transparent,${pal.line});"></div>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
             ${grouped[cat].map(tpl => `
-              <div class="cu-elevated p-4 flex flex-col justify-between space-y-3">
+              <div class="cu-elevated p-4 flex flex-col justify-between space-y-3" style="border-top:2px solid ${pal.border};">
                 <div class="space-y-2">
                   <div class="flex items-start justify-between gap-2">
                     <span class="text-xs font-semibold text-white">${esc(tpl.title)}</span>
@@ -788,7 +805,8 @@
                 <button type="button" data-copy-sp-id="${esc(tpl.id)}" class="cu-btn-primary w-full py-1.5 text-xs font-semibold">Copiar mensaje listo</button>
               </div>`).join('')}
           </div>
-        </div>`).join('') : '<p class="text-xs text-[#98989d] text-center py-6">Sin speechs creados. Tocá + Nuevo Speech.</p>';
+        </div>`;
+      }).join('') : '<p class="text-xs text-[#98989d] text-center py-6">Sin speechs creados. Tocá + Nuevo Speech.</p>';
 
       container.querySelectorAll('[data-copy-sp-id]').forEach(b => b.addEventListener('click', () => {
         const ta = container.querySelector(`[data-sp-val="${b.dataset.copySpId}"]`);

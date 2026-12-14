@@ -59,11 +59,24 @@ pub fn create_manual_backup_zip_with_bytes(
     let root_folder = format!("BACKUP_HADRON_v{APP_VERSION}_{stamp}");
     let zip_path = backup_dir.join(&zip_name);
 
-    // Recolectar todas las fotos y archivos de cartera bajo propiedades/
+    // Recolectar SOLO las carpetas de propiedades activas en db["properties"] (ignora carpetas residuales de propiedades borradas)
+    let active_folders: std::collections::HashSet<String> = props
+        .iter()
+        .filter_map(|p| {
+            let f = p.get("folderName").and_then(|v| v.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty())
+                .or_else(|| p.get("code").and_then(|v| v.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty()));
+            f.map(|s| s.to_string())
+        })
+        .collect();
     let props_dir = st.root.join("propiedades");
     let mut media_files: Vec<(String, PathBuf)> = Vec::new();
     if props_dir.is_dir() {
-        walk_collect_rel_files(&props_dir, &props_dir, &mut media_files);
+        for folder in &active_folders {
+            let fpath = props_dir.join(folder);
+            if fpath.is_dir() {
+                walk_collect_rel_files(&props_dir, &fpath, &mut media_files);
+            }
+        }
     }
 
     // Generar los 6 Excel ejecutivos y de seguimiento en memoria
@@ -154,7 +167,7 @@ pub fn create_manual_backup_zip_with_bytes(
                     .start_file(format!("{root_folder}/propiedades/{rel_path}"), entry_opts)
                     .is_ok()
                 {
-                    if zf.write_all(&file_bytes).is_ok() {
+                    if zf.write_all(&file_bytes).is_ok() && is_image_rel_path(rel) {
                         photos_packed += 1;
                     }
                 }
@@ -413,14 +426,46 @@ pub fn restore_manual_backup_bytes(
             restored_notes += 1;
         }
     }
+    let restored_folders: std::collections::HashSet<String> = raw_db
+        .get("properties")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|p| {
+                    p.get("folderName").and_then(|v| v.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty())
+                        .or_else(|| p.get("code").and_then(|v| v.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty()))
+                        .map(|s| s.to_string())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
     let mut photos_restored: usize = 0;
     let props_root = st.root.join("propiedades");
+    let _ = fs::create_dir_all(&props_root);
+    // Limpiar carpetas residuales de propiedades que no pertenecen al backup restaurado
+    if let Ok(entries) = fs::read_dir(&props_root) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                if let Some(dir_name) = p.file_name().and_then(|n| n.to_str()) {
+                    if !restored_folders.contains(dir_name) {
+                        let _ = fs::remove_dir_all(&p);
+                    }
+                }
+            }
+        }
+    }
     for (rel, bytes) in pending_media {
+        let top_folder = rel.split('/').next().unwrap_or("");
+        if !restored_folders.contains(top_folder) {
+            continue;
+        }
         let target = props_root.join(&rel);
         if let Some(parent) = target.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        if atomic_write_bytes(&target, &bytes).is_ok() {
+        if atomic_write_bytes(&target, &bytes).is_ok() && is_image_rel_path(&rel) {
             photos_restored += 1;
         }
     }

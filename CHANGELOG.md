@@ -1,3 +1,20 @@
+## [v1.4.1] - Release de Correcciones e Integridad de Cartera
+
+### Cambios principales
+- **Título de ventana estático:** `tauri.conf.json` ahora usa el título permanente `HADRON — CRM Inmobiliario Local` sin versiones ni etiquetas `(Nightly)`.
+- **Limpieza física al eliminar propiedades y backups precisos:**
+  - Eliminar propiedades (individual o masivo) borra automáticamente su carpeta física `propiedades/<carpeta>` en disco con validación anti-path-traversal.
+  - Al exportar o restaurar backups, solo se empaquetan, restauran y contabilizan imágenes pertenecientes a propiedades activas, eliminando carpetas residuales y corrigiendo el conteo de fotos restauradas.
+- **Títulos comerciales inteligentes (`Apto Crédito`, `Cochera`, `Apto Permuta`):**
+  - Detección estricta de negaciones (`Apto crédito: No`, `No apto crédito`, `Permuta: No`, `Cocheras: 0`, `Sin cochera`).
+  - Se evita etiquetar `APTO CRÉDITO` en terrenos/lotes/cocheras y se evita `CON COCHERA` cuando la propiedad ya es una cochera o un terreno.
+  - Detección y visibilidad destacada de `APTO PERMUTA` en el título de publicación.
+- **Organización física de fotos por categoría y `descartadas/`:**
+  - Las fotos subidas o ingeridas se guardan por defecto en `fotos/general/` (o `fotos/descartadas/` si ingresan descartadas).
+  - Cambiar de categoría o descartar/restaurar una foto mueve el archivo físicamente a `fotos/<categoria>/` o `fotos/descartadas/` manteniendo compatibilidad total con rutas heredadas.
+- **Descripciones completas sin cortes:** Extracción de la descripción íntegra desde `__NEXT_DATA__` (Adinco / portales Next.js) y JSON-LD, y ajuste del sanitizador para no truncar texto ante subtítulos internos como `UBICACIÓN`.
+- **Speech & Mensajería:** Categorías centradas visualmente con pastillas de color diferenciado y borde superior acentuado por categoría.
+
 ## [v1.4.0] - Release Estable Multiplataforma
 - **Workspace Dual Multi-Pestaña en todo el CRM:** vistas unificadas `Fichas` (Cartelera + Ficha multi-pestaña conectada) y `Base de Datos` (con exportación nativa `.xlsx`) en **Propiedades**, **Clientes** y **Consultas y Búsquedas**.
 - **Barra superior deslizable Principal ↔ CRM:** transición vertical limpia con flecha minimalista `↑` y subrayado deslizante animado (`#crmNavUnderline`) idéntico al menú principal, con desplegables `Fichas / Base de Datos` en Propiedades, Clientes y Consultas.

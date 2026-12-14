@@ -771,18 +771,40 @@
                   </select>
                 </div>`;
 
-              card.querySelector('[data-toggle-inc]')?.addEventListener('click', (ev) => {
+              const syncPhysicalPhotoFolder = async () => {
+                const curFile = ph.file || ph.name || '';
+                if (!curFile) return;
+                try {
+                  const res = await fetch('/api/properties/move-photo', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      folderName: prop.folderName || prop.code || '',
+                      currentFile: curFile,
+                      targetCategory: ph.category || 'General',
+                      included: Boolean(ph.included)
+                    })
+                  });
+                  if (res.ok) {
+                    const data = await res.json();
+                    if (data && data.file) ph.file = data.file;
+                  }
+                } catch (_) {}
+              };
+              card.querySelector('[data-toggle-inc]')?.addEventListener('click', async (ev) => {
                 ev.stopPropagation();
                 ph.included = !ph.included;
+                await syncPhysicalPhotoFolder();
                 markDirty();
                 renderAll();
               });
               const catSel = card.querySelector('[data-photo-cat]');
               catSel?.addEventListener('pointerdown', (ev) => ev.stopPropagation());
               catSel?.addEventListener('click', (ev) => ev.stopPropagation());
-              catSel?.addEventListener('change', (ev) => {
+              catSel?.addEventListener('change', async (ev) => {
                 ev.stopPropagation();
                 ph.category = catSel.value;
+                await syncPhysicalPhotoFolder();
                 markDirty();
                 renderAll();
               });
@@ -1789,7 +1811,18 @@
           ? await window.HadronConfirm('Eliminar propiedades seleccionadas', `¿Eliminar definitivamente ${count} propiedad(es) seleccionada(s) de la cartera? Esta acción no se puede deshacer.`, 'Sí, eliminar', true)
           : false;
         if (!ok) return;
+        const deletedFolders = state.properties
+          .filter(p => ids.has(p.id))
+          .map(p => p.folderName || p.code)
+          .filter(Boolean);
         state.properties = state.properties.filter(p => !ids.has(p.id));
+        if (deletedFolders.length) {
+          fetch('/api/properties/delete-folders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ folders: deletedFolders })
+          }).catch(() => {});
+        }
         ids.clear();
         const chkAll = document.getElementById('chkSelectAllProps');
         if (chkAll) chkAll.checked = false;
@@ -1932,10 +1965,19 @@
       document.getElementById('btnAskDelete').addEventListener('click', () => document.getElementById('deleteConfirmBar').classList.remove('hidden'));
       document.getElementById('btnCancelDelete').addEventListener('click', () => document.getElementById('deleteConfirmBar').classList.add('hidden'));
       document.getElementById('btnConfirmDelete').addEventListener('click', () => {
+        const targetProp = state.properties.find(p => p.id === state.selectedId);
+        const delFolder = targetProp ? (targetProp.folderName || targetProp.code) : '';
         state.properties = state.properties.filter(p => p.id !== state.selectedId);
+        if (delFolder) {
+          fetch('/api/properties/delete-folders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ folders: [delFolder] })
+          }).catch(() => {});
+        }
         state.selectedId = state.properties[0]?.id || null;
         document.getElementById('deleteConfirmBar').classList.add('hidden');
-        saveStateToDisk(true); renderAll(); toast('Propiedad eliminada.', 'info');
+        saveStateToDisk(true); renderAll(); toast('Propiedad eliminada y carpeta limpiada.', 'info');
       });
 
       [['trkOwner','owner'],['trkStart','startDate'],['trkEnd','endDate'],['trkAppraised','appraisedPrice'],['trkPublished','publishedPrice'],['trkReserves','reserves'],['trkAuthType','authType'],['trkSign','signPlaced'],['trkStatus','marketStatus']].forEach(([id, key]) => {

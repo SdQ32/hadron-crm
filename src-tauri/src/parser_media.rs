@@ -8,9 +8,10 @@ use crate::constants::{
 };
 pub use crate::text_cleaners::{
     build_featured_sale_title, cached_regex as rx, classify_property_origin,
-    clean_services_with_context, extract_property_factors,
-    infer_property_type_scored, is_auxiliary_asset_path, is_non_property_content,
-    sanitize_property_description, split_and_clean_features_and_surfaces,
+    clean_services_with_context, detect_accepts_swap, detect_apt_credit,
+    extract_property_factors, infer_property_type_scored, is_auxiliary_asset_path,
+    is_non_property_content, sanitize_property_description,
+    split_and_clean_features_and_surfaces,
 };
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -1091,10 +1092,8 @@ pub fn parse_property_text(
         .cloned()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| mp_title.clone());
-    let apt_credit = rx(r"(?i)apto\s+cr[eé]dito|cr[eé]dito\s+hipotecario")
-        .is_match(&full);
-    let accepts_swap = rx(r"(?i)acepta\s+permuta|\bpermuta\b")
-        .is_match(&full);
+    let apt_credit = detect_apt_credit(&full);
+    let accepts_swap = detect_accepts_swap(&full);
     let (mut lat_opt, mut lng_opt) = (
         hints.get("lat").and_then(|s| s.parse::<f64>().ok()),
         hints.get("lng").and_then(|s| s.parse::<f64>().ok()),
@@ -1111,7 +1110,12 @@ pub fn parse_property_text(
         .unwrap_or_else(|| source_type.to_string());
 
     let factors = extract_property_factors(&features_clean, &desc_clean, &clean_addr, &loc_final);
-    let final_apt_credit = apt_credit || factors.apt_credit;
+    let ptype_low_chk = contextual_ptype.to_lowercase();
+    let disallow_credit_type = ptype_low_chk.contains("terreno")
+        || ptype_low_chk.contains("lote")
+        || ptype_low_chk.contains("cochera")
+        || ptype_low_chk.contains("garage");
+    let final_apt_credit = !disallow_credit_type && (apt_credit || factors.apt_credit);
     if !factors.locality.is_empty() {
         obj.insert("location".into(), json!(factors.locality));
     }
@@ -1526,20 +1530,21 @@ fn extract_zonaprop_structured(html: &str) -> (String, String, String) {
     (surf_lines.join("\n"), feat_lines.join(" | "), serv_lines.join(" | "))
 }
 
-fn extract_adinco_next_data(html: &str) -> (String, String, String, String) {
+fn extract_adinco_next_data(html: &str) -> (String, String, String, String, String) {
     let mut surf_lines: Vec<String> = Vec::new();
     let mut feat_lines: Vec<String> = Vec::new();
     let mut serv_lines: Vec<String> = Vec::new();
     let mut addr_fallback = String::new();
+    let mut full_desc = String::new();
 
     let Some(cap) = rx(r#"(?is)<script[^>]+id=["']__NEXT_DATA__["'][^>]*>(.*?)</script>"#).captures(html) else {
-        return (String::new(), String::new(), String::new(), String::new());
+        return (String::new(), String::new(), String::new(), String::new(), String::new());
     };
     let Ok(nd) = serde_json::from_str::<Value>(cap.get(1).map(|m| m.as_str()).unwrap_or("")) else {
-        return (String::new(), String::new(), String::new(), String::new());
+        return (String::new(), String::new(), String::new(), String::new(), String::new());
     };
     let Some(prop) = nd.pointer("/props/pageProps/property") else {
-        return (String::new(), String::new(), String::new(), String::new());
+        return (String::new(), String::new(), String::new(), String::new(), String::new());
     };
 
     let num_f = |k: &str| -> Option<f64> {
@@ -1580,11 +1585,11 @@ fn extract_adinco_next_data(html: &str) -> (String, String, String, String) {
     if let Some(v) = num_f("expenses").filter(|v| *v > 0.0) {
         feat_lines.push(format!("Expensas: $ {}", v as u64));
     }
-    if prop.get("aptoCredito").and_then(|v| v.as_bool()).unwrap_or(false) {
-        feat_lines.push("Apto crédito: Sí".into());
+    if let Some(ac) = prop.get("aptoCredito").and_then(|v| v.as_bool()) {
+        feat_lines.push(if ac { "Apto crédito: Sí".into() } else { "Apto crédito: No".into() });
     }
-    if prop.get("permuta").and_then(|v| v.as_bool()).unwrap_or(false) {
-        feat_lines.push("Acepta permuta: Sí".into());
+    if let Some(pm) = prop.get("permuta").and_then(|v| v.as_bool()) {
+        feat_lines.push(if pm { "Acepta permuta: Sí".into() } else { "Acepta permuta: No".into() });
     }
     if prop.get("allowsPets").and_then(|v| v.as_i64()).unwrap_or(0) > 0
         || prop.get("allowsPets").and_then(|v| v.as_bool()).unwrap_or(false)
@@ -1634,7 +1639,23 @@ fn extract_adinco_next_data(html: &str) -> (String, String, String, String) {
         }
     }
 
-    (surf_lines.join("\n"), feat_lines.join(" | "), serv_lines.join(" | "), addr_fallback)
+    for dk in ["description", "longDescription", "richDescription", "observations", "detail"] {
+        if let Some(raw_d) = prop.get(dk).and_then(|v| v.as_str()) {
+            let trimmed = raw_d.trim();
+            if trimmed.len() > full_desc.len() {
+                let with_breaks = rx(r"(?i)<br\s*/?>|</p>|</div>|</li>")
+                    .replace_all(trimmed, "\n")
+                    .to_string();
+                let no_tags = rx(r"(?is)<[^>]+>").replace_all(&with_breaks, "").to_string();
+                let unesc = html_unescape_basic(&no_tags).trim().to_string();
+                if unesc.len() > full_desc.len() {
+                    full_desc = unesc;
+                }
+            }
+        }
+    }
+
+    (surf_lines.join("\n"), feat_lines.join(" | "), serv_lines.join(" | "), addr_fallback, full_desc)
 }
 
 pub fn extract_html_metadata_only(
@@ -1720,7 +1741,7 @@ pub fn extract_html_metadata_only(
             hints.insert("services".into(), zp_serv);
         }
     } else if portal_low.contains("adinco") || html.contains("__NEXT_DATA__") {
-        let (ad_surf, ad_feat, ad_serv, ad_addr) = extract_adinco_next_data(&html);
+        let (ad_surf, ad_feat, ad_serv, ad_addr, ad_desc) = extract_adinco_next_data(&html);
         if !ad_surf.is_empty() {
             hints.insert("surfaces".into(), ad_surf);
         }
@@ -1732,6 +1753,23 @@ pub fn extract_html_metadata_only(
         }
         if !ad_addr.is_empty() && !hints.contains_key("address") {
             hints.insert("address".into(), ad_addr);
+        }
+        if !ad_desc.is_empty() {
+            hints.insert("description".into(), ad_desc);
+        }
+    }
+    if !hints.contains_key("description") {
+        // Fallback JSON-LD description (evita recortes por botón "Ver más" en DOM)
+        for cap in rx(r#"(?is)<script[^>]+type=["']application/ld\+json["'][^>]*>(.*?)</script>"#).captures_iter(&html) {
+            if let Ok(ld) = serde_json::from_str::<Value>(cap.get(1).map(|m| m.as_str()).unwrap_or("")) {
+                if let Some(d) = ld.get("description").and_then(|v| v.as_str()) {
+                    let clean_d = html_unescape_basic(d).trim().to_string();
+                    if clean_d.len() > 80 {
+                        hints.insert("description".into(), clean_d);
+                        break;
+                    }
+                }
+            }
         }
     }
 
@@ -2055,11 +2093,17 @@ fn persist_property_photos(
             .and_then(|v| v.as_str())
             .unwrap_or("foto.jpg")
             .to_string();
-        if fs::write(photos_dir.join(&name), &jpg_bytes).is_ok() {
+        let is_inc = meta.get("included").and_then(|v| v.as_bool()).unwrap_or(true);
+        let sub_dir = if is_inc { "general" } else { "descartadas" };
+        let target_dir = photos_dir.join(sub_dir);
+        let _ = fs::create_dir_all(&target_dir);
+        let rel_file = format!("{sub_dir}/{name}");
+        if fs::write(target_dir.join(&name), &jpg_bytes).is_ok() {
             let mut m = meta;
             if let Some(mobj) = m.as_object_mut() {
-                mobj.insert("file".into(), json!(name.clone()));
-                mobj.insert("webUrl".into(), json!(format!("/media/{folder}/fotos/{name}")));
+                mobj.insert("file".into(), json!(rel_file.clone()));
+                mobj.insert("category".into(), json!("General"));
+                mobj.insert("webUrl".into(), json!(format!("/media/{folder}/fotos/{rel_file}")));
             }
             if !h.is_empty() {
                 existing_hashes.insert(h);

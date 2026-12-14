@@ -237,7 +237,7 @@ pub fn cmd_upload_property_photos(
                     .and_then(|v| v.as_str())
                     .unwrap_or(&code)
                     .to_string();
-                let photo_dir = st.root.join("propiedades").join(&folder_name);
+                let photo_dir = st.root.join("propiedades").join(&folder_name).join("fotos").join("general");
                 fs::create_dir_all(&photo_dir).map_err(|e| format!("Error creando carpeta de fotos: {e}"))?;
 
                 let mut photos_arr = obj
@@ -258,7 +258,8 @@ pub fn cmd_upload_property_photos(
                     fs::write(photo_dir.join(&final_name), &bytes)
                         .map_err(|e| format!("No se pudo guardar foto {final_name}: {e}"))?;
                     photos_arr.push(json!({
-                        "file": final_name,
+                        "file": format!("general/{final_name}"),
+                        "category": "General",
                         "included": true,
                         "isCover": photos_arr.is_empty()
                     }));
@@ -293,6 +294,72 @@ pub fn cmd_upload_property_photos(
     }))
 }
 
+fn photo_category_slug(cat: &str) -> String {
+    let folded = crate::text_cleaners::fold_spanish_accents(cat);
+    let mut slug = String::new();
+    let mut prev_us = false;
+    for ch in folded.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch);
+            prev_us = false;
+        } else if !prev_us && !slug.is_empty() {
+            slug.push('_');
+            prev_us = true;
+        }
+    }
+    let clean = slug.trim_matches('_').to_string();
+    if clean.is_empty() { "general".to_string() } else { clean }
+}
+
+fn sanitize_rel_photo_parts(raw: &str) -> Vec<String> {
+    raw.split(|c| c == '/' || c == '\\')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+        .map(|s| s.to_string())
+        .collect()
+}
+
+fn resolve_existing_photo_path(prop_root: &Path, file_name: &str) -> Option<PathBuf> {
+    let parts = sanitize_rel_photo_parts(file_name);
+    if parts.is_empty() {
+        return None;
+    }
+    let basename = parts.last().cloned().unwrap_or_default();
+    let fotos_root = prop_root.join("fotos");
+
+    let mut rel_fotos = fotos_root.clone();
+    for p in &parts {
+        rel_fotos = rel_fotos.join(p);
+    }
+    if rel_fotos.is_file() {
+        return Some(rel_fotos);
+    }
+
+    let candidates = [
+        fotos_root.join(&basename),
+        prop_root.join(&basename),
+        fotos_root.join("general").join(&basename),
+        fotos_root.join("descartadas").join(&basename),
+    ];
+    for c in candidates {
+        if c.is_file() {
+            return Some(c);
+        }
+    }
+    if let Ok(entries) = fs::read_dir(&fotos_root) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                let sub = p.join(&basename);
+                if sub.is_file() {
+                    return Some(sub);
+                }
+            }
+        }
+    }
+    None
+}
+
 #[tauri::command]
 pub fn cmd_read_photo_data_url(
     app: tauri::AppHandle,
@@ -304,15 +371,15 @@ pub fn cmd_read_photo_data_url(
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(&folder_name);
-    let safe_file = Path::new(&file_name)
+    let prop_root = st.root.join("propiedades").join(safe_folder);
+    let p = resolve_existing_photo_path(&prop_root, &file_name)
+        .ok_or_else(|| format!("Foto no encontrada: {file_name}"))?;
+    let bytes = fs::read(&p).map_err(|e| format!("No se pudo leer foto: {e}"))?;
+    let lower = p
         .file_name()
         .and_then(|s| s.to_str())
-        .unwrap_or(&file_name);
-    let p_fotos = st.root.join("propiedades").join(safe_folder).join("fotos").join(safe_file);
-    let p_direct = st.root.join("propiedades").join(safe_folder).join(safe_file);
-    let p = if p_fotos.is_file() { p_fotos } else { p_direct };
-    let bytes = fs::read(&p).map_err(|e| format!("No se pudo leer foto: {e}"))?;
-    let lower = safe_file.to_lowercase();
+        .unwrap_or(&file_name)
+        .to_lowercase();
     let mime = if lower.ends_with(".png") {
         "image/png"
     } else if lower.ends_with(".webp") {
@@ -324,6 +391,75 @@ pub fn cmd_read_photo_data_url(
     };
     let data_url = format!("data:{mime};base64,{}", encode_base64(&bytes));
     Ok(json!({ "status": "ok", "data_url": data_url }))
+}
+
+#[tauri::command]
+pub fn cmd_move_property_photo(
+    app: tauri::AppHandle,
+    folder_name: String,
+    current_file: String,
+    target_category: String,
+    included: bool,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let safe_folder = Path::new(&folder_name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&folder_name);
+    let parts = sanitize_rel_photo_parts(&current_file);
+    let Some(basename) = parts.last().cloned() else {
+        return Err("Nombre de archivo inválido.".into());
+    };
+    let prop_root = st.root.join("propiedades").join(safe_folder);
+    let target_sub = if included {
+        photo_category_slug(&target_category)
+    } else {
+        "descartadas".to_string()
+    };
+    let dst_dir = prop_root.join("fotos").join(&target_sub);
+    fs::create_dir_all(&dst_dir).map_err(|e| format!("Error creando carpeta destino: {e}"))?;
+    let dst = dst_dir.join(&basename);
+
+    if let Some(src) = resolve_existing_photo_path(&prop_root, &current_file) {
+        if src != dst {
+            if fs::rename(&src, &dst).is_err() {
+                fs::copy(&src, &dst).map_err(|e| format!("No se pudo copiar foto al moverla: {e}"))?;
+                let _ = fs::remove_file(&src);
+            }
+        }
+    }
+
+    Ok(json!({
+        "status": "ok",
+        "file": format!("{target_sub}/{basename}")
+    }))
+}
+
+#[tauri::command]
+pub fn cmd_delete_property_folders(
+    app: tauri::AppHandle,
+    folders: Vec<String>,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let props_root = st.root.join("propiedades");
+    let mut deleted: usize = 0;
+    for raw_folder in folders {
+        let trimmed = raw_folder.trim();
+        if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+            continue;
+        }
+        let Some(safe_name) = Path::new(trimmed).file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if safe_name.is_empty() || safe_name == "." || safe_name == ".." {
+            continue;
+        }
+        let target = props_root.join(safe_name);
+        if target.is_dir() && fs::remove_dir_all(&target).is_ok() {
+            deleted += 1;
+        }
+    }
+    Ok(json!({ "status": "ok", "deleted": deleted }))
 }
 
 #[tauri::command]
