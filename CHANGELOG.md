@@ -1,3 +1,12 @@
+## [v1.4.3] - Release Estable Multiplataforma
+
+### Cambios consolidados
+- **Visor de Logs Diagnósticos:** el botón **Actualizar** ahora recarga con feedback visual, sello horario/contador y posiciona automáticamente el scroll en la última línea registrada.
+- **Motor físico de fotos y botón `Refrescar y ordenar fotos` (`cmd_sync_property_photos`):** búsqueda recursiva insensible a mayúsculas, invalidación de caché de miniaturas, guardado inmediato al descartar/categorizar y botón dedicado para releer la carpeta de la propiedad y distribuir todas las imágenes en `fotos/<categoría>/` (`fotos/general/` por defecto) y `fotos/descartadas/`.
+- **Modo Selección seguro + `Shift + Clic` en Base de Datos:** selección por tramo sobre el orden visible y bloqueo de apertura de ficha mientras el modo selección está activo (clic en cualquier parte de la fila suma/quita la selección sin missclicks; **Salir de selección** o `Esc` restablece la apertura normal).
+- **Rediseño de Agenda Semanal:** ventana flotante contextual al tocar cualquier día de la franja **Lun–Dom**, la semana activa o `+ Registrar acción`, multiplicador de **Cantidad** (por defecto `1`) y nueva vista **`📊 Gráficos`** con KPIs, barras apiladas de las últimas 10 semanas y ranking de acciones.
+- **Preparación CI para v1.5.0 (Windows + Android):** el workflow `release-multiplatform.yml` compila automáticamente **Windows (.exe) y Android (.apk)** tanto en releases estables como en las próximas versiones `nightly` de `v1.5.0`.
+
 ## [v1.4.3-nightly] - Sprint 3 Completo (Agenda Semanal Flotante + Multiplicador + Gráficos)
 
 ### Cambios principales
