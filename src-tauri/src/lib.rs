@@ -31,6 +31,7 @@ pub fn run() {
             commands::cmd_upload_property_photos,
             commands::cmd_read_photo_data_url,
             commands::cmd_move_property_photo,
+            commands::cmd_sync_property_photos,
             commands::cmd_delete_property_folders,
             commands::cmd_open_property_photos_folder,
             commands::cmd_ingest_pick_folder,

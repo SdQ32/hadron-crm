@@ -773,13 +773,14 @@
 
               const syncPhysicalPhotoFolder = async () => {
                 const curFile = ph.file || ph.name || '';
-                if (!curFile) return;
+                const folder = prop.folderName || prop.code || '';
+                if (!curFile || !folder) return;
                 try {
                   const res = await fetch('/api/properties/move-photo', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                      folderName: prop.folderName || prop.code || '',
+                      folderName: folder,
                       currentFile: curFile,
                       targetCategory: ph.category || 'General',
                       included: Boolean(ph.included)
@@ -787,15 +788,24 @@
                   });
                   if (res.ok) {
                     const data = await res.json();
-                    if (data && data.file) ph.file = data.file;
+                    if (data && data.file) {
+                      ph.file = data.file;
+                      window.HadronApi?.clearPhotoCache?.(folder);
+                    }
+                    if (data && data.found === false) {
+                      toast('No se encontró el archivo físico en disco; probá "Refrescar y ordenar fotos".', 'warn');
+                    }
                   }
-                } catch (_) {}
+                } catch (err) {
+                  toast('Error al mover foto en disco: ' + String(err && err.message || err), 'error');
+                }
               };
               card.querySelector('[data-toggle-inc]')?.addEventListener('click', async (ev) => {
                 ev.stopPropagation();
                 ph.included = !ph.included;
                 await syncPhysicalPhotoFolder();
                 markDirty();
+                saveStateToDisk(true);
                 renderAll();
               });
               const catSel = card.querySelector('[data-photo-cat]');
@@ -806,6 +816,7 @@
                 ph.category = catSel.value;
                 await syncPhysicalPhotoFolder();
                 markDirty();
+                saveStateToDisk(true);
                 renderAll();
               });
 
@@ -1675,21 +1686,61 @@
         finally { setLoading(false); }
       }
 
-      async function refreshLogs() {
+      async function refreshLogs(showFeedback) {
+        const btn = document.getElementById('btnRefreshLogs');
+        const badge = document.getElementById('logsLastUpdated');
+        const box = document.getElementById('logViewerBox');
+        if (btn) btn.disabled = true;
         try {
-          const lvl = document.getElementById('logLevelFilter').value;
-          const r = await fetch(`/api/logs?level=${encodeURIComponent(lvl)}&limit=150`);
+          const lvl = document.getElementById('logLevelFilter')?.value || 'ALL';
+          const r = await fetch(`/api/logs?level=${encodeURIComponent(lvl)}&limit=200&_t=${Date.now()}`);
           const d = await r.json();
-          const box = document.getElementById('logViewerBox');
-          const logs = d.logs || [];
-          box.innerHTML = logs.length ? logs.slice().reverse().map(l => {
-            const c = l.level === 'ERROR' ? 'text-[#ff6961]' : (l.level === 'WARNING' ? 'text-[#ff9f0a]' : 'text-[#d1d1d6]');
-            return `<div class="${c} break-all">${esc(l.message)}</div>`;
-          }).join('') : '<div class="text-[#98989d]">Sin eventos registrados para este filtro.</div>';
-        } catch (_) {}
+          const logs = Array.isArray(d.logs) ? d.logs : [];
+          if (box) {
+            box.innerHTML = logs.length ? logs.slice().reverse().map(l => {
+              const c = l.level === 'ERROR' ? 'text-[#ff6961]' : (l.level === 'WARNING' ? 'text-[#ff9f0a]' : 'text-[#d1d1d6]');
+              return `<div class="${c} break-all">${esc(l.message)}</div>`;
+            }).join('') : '<div class="text-[#98989d]">Sin eventos registrados para este filtro.</div>';
+            const scrollBottom = () => { box.scrollTop = box.scrollHeight; };
+            scrollBottom();
+            requestAnimationFrame(scrollBottom);
+            setTimeout(scrollBottom, 60);
+          }
+          if (badge) {
+            const now = new Date();
+            badge.textContent = `Actualizado ${now.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} (${logs.length})`;
+          }
+          if (showFeedback) toast(`Logs actualizados (${logs.length} líneas).`, 'info');
+        } catch (err) {
+          if (box) box.innerHTML = `<div class="text-[#ff6961]">Error cargando logs: ${esc(err && err.message || String(err))}</div>`;
+          if (showFeedback) toast('No se pudieron actualizar los logs.', 'error');
+        } finally {
+          if (btn) btn.disabled = false;
+        }
       }
-      document.getElementById('btnRefreshLogs').addEventListener('click', refreshLogs);
-      document.getElementById('logLevelFilter').addEventListener('change', refreshLogs);
+      document.getElementById('btnRefreshLogs')?.addEventListener('click', () => refreshLogs(true));
+      document.getElementById('logLevelFilter')?.addEventListener('change', () => refreshLogs(false));
+
+      document.getElementById('btnSyncPropertyPhotos')?.addEventListener('click', async () => {
+        const p = state.properties.find(x => x.id === state.selectedId);
+        if (!p || !p.code) return;
+        const btn = document.getElementById('btnSyncPropertyPhotos');
+        if (btn) btn.disabled = true;
+        try {
+          await saveStateToDisk(true);
+          const r = await fetch(`/api/property/${encodeURIComponent(p.code)}/sync-photos`, { method: 'POST' });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.detail || 'Error al sincronizar fotos');
+          if (d.folder) window.HadronApi?.clearPhotoCache?.(d.folder);
+          if (Array.isArray(d.properties)) state.properties = d.properties;
+          renderAll();
+          toast(`Fotos actualizadas: ${d.moved || 0} organizadas, ${d.discovered || 0} nuevas, ${d.discarded || 0} descartadas.`, 'ok');
+        } catch (err) {
+          toast(err.message || 'Error al refrescar fotos.', 'error');
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      });
 
       // ---------- GENERAL EVENT BINDINGS ----------
       // View selector handled by HadronV6.bindViewSelector()
@@ -1739,6 +1790,39 @@
       });
 
       // Acciones en lote sobre Propiedades seleccionadas
+      const exitPropSelectionMode = () => {
+        window._hadronPropSelectionMode = false;
+        window._hadronPropLastSelIdx = null;
+        window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
+        window._hadronSelectedPropIds.clear();
+        const chkAll = document.getElementById('chkSelectAllProps');
+        if (chkAll) chkAll.checked = false;
+        if (typeof window._hadronSyncPropSelectionUi === 'function') {
+          window._hadronSyncPropSelectionUi();
+        } else {
+          document.getElementById('propBulkBar')?.classList.add('hidden');
+        }
+      };
+      document.getElementById('btnTogglePropSelectionMode')?.addEventListener('click', () => {
+        window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
+        const isActive = Boolean(window._hadronPropSelectionMode || window._hadronSelectedPropIds.size > 0);
+        if (isActive) {
+          exitPropSelectionMode();
+        } else {
+          window._hadronPropSelectionMode = true;
+          window._hadronPropLastSelIdx = null;
+          if (typeof window._hadronSyncPropSelectionUi === 'function') window._hadronSyncPropSelectionUi();
+          else document.getElementById('propBulkBar')?.classList.remove('hidden');
+          toast('Modo selección activo: hacé clic en las filas o usá Shift+Clic para marcar por tramo.', 'info');
+        }
+      });
+      document.getElementById('btnPropBulkClear')?.addEventListener('click', exitPropSelectionMode);
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && (window._hadronPropSelectionMode || (window._hadronSelectedPropIds && window._hadronSelectedPropIds.size > 0))) {
+          const anyModal = document.querySelector('#optionsModal:not(.hidden), .hadron-crm-modal-backdrop.open');
+          if (!anyModal) exitPropSelectionMode();
+        }
+      });
       document.getElementById('chkSelectAllProps')?.addEventListener('change', (e) => {
         window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
         document.querySelectorAll('[data-prop-sel]').forEach(cb => {
@@ -1746,10 +1830,14 @@
           if (e.target.checked) window._hadronSelectedPropIds.add(cb.dataset.propSel);
           else window._hadronSelectedPropIds.delete(cb.dataset.propSel);
         });
-        const n = window._hadronSelectedPropIds.size;
-        document.getElementById('propBulkBar')?.classList.toggle('hidden', n === 0);
-        const cnt = document.getElementById('propBulkCount');
-        if (cnt) cnt.textContent = `${n} seleccionada(s)`;
+        if (typeof window._hadronSyncPropSelectionUi === 'function') {
+          window._hadronSyncPropSelectionUi();
+        } else {
+          const n = window._hadronSelectedPropIds.size;
+          document.getElementById('propBulkBar')?.classList.toggle('hidden', n === 0 && !window._hadronPropSelectionMode);
+          const cnt = document.getElementById('propBulkCount');
+          if (cnt) cnt.textContent = `${n} seleccionada(s)`;
+        }
       });
       const syncPropBulkValueControl = () => {
         const field = document.getElementById('propBulkField')?.value || 'mpStatus';

@@ -523,6 +523,10 @@
     }
 
     // Fotos de propiedad
+    const photosSyncMatch = url.match(/^\/api\/property\/([^/]+)\/sync-photos$/);
+    if (photosSyncMatch && m === 'POST') {
+      return { cmd: 'cmd_sync_property_photos', args: { code: decodeURIComponent(photosSyncMatch[1]) } };
+    }
     const photosUploadMatch = url.match(/^\/api\/property\/([^/]+)\/photos$/);
     if (photosUploadMatch && m === 'POST') {
       return { cmd: '__FORM_PHOTOS__', args: { code: decodeURIComponent(photosUploadMatch[1]) } };
@@ -676,10 +680,22 @@
     }
   }
 
+  function clearPhotoCache(folderName) {
+    if (!folderName) {
+      photoDataUrlCache.clear();
+      return;
+    }
+    const prefix = `${folderName}::`;
+    for (const k of Array.from(photoDataUrlCache.keys())) {
+      if (k.startsWith(prefix)) photoDataUrlCache.delete(k);
+    }
+  }
+
   window.HadronApi = {
     detectRuntime,
     resolveTauriRoute,
     resolvePhotoDataUrl,
+    clearPhotoCache,
     logContractAudit,
     isDesktopNative: () => {
       const rt = detectRuntime();

@@ -319,6 +319,38 @@ fn sanitize_rel_photo_parts(raw: &str) -> Vec<String> {
         .collect()
 }
 
+fn is_supported_photo_filename(name: &str) -> bool {
+    let low = name.to_lowercase();
+    low.ends_with(".jpg")
+        || low.ends_with(".jpeg")
+        || low.ends_with(".png")
+        || low.ends_with(".webp")
+        || low.ends_with(".gif")
+        || low.ends_with(".avif")
+}
+
+fn find_file_recursive_ci(dir: &Path, target_lower: &str, depth: usize) -> Option<PathBuf> {
+    if depth == 0 || !dir.is_dir() {
+        return None;
+    }
+    let entries = fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_file() {
+            if let Some(nm) = p.file_name().and_then(|s| s.to_str()) {
+                if nm.to_lowercase() == target_lower {
+                    return Some(p);
+                }
+            }
+        } else if p.is_dir() {
+            if let Some(found) = find_file_recursive_ci(&p, target_lower, depth - 1) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
 fn resolve_existing_photo_path(prop_root: &Path, file_name: &str) -> Option<PathBuf> {
     let parts = sanitize_rel_photo_parts(file_name);
     if parts.is_empty() {
@@ -335,6 +367,14 @@ fn resolve_existing_photo_path(prop_root: &Path, file_name: &str) -> Option<Path
         return Some(rel_fotos);
     }
 
+    let mut rel_prop = prop_root.to_path_buf();
+    for p in &parts {
+        rel_prop = rel_prop.join(p);
+    }
+    if rel_prop.is_file() {
+        return Some(rel_prop);
+    }
+
     let candidates = [
         fotos_root.join(&basename),
         prop_root.join(&basename),
@@ -346,18 +386,49 @@ fn resolve_existing_photo_path(prop_root: &Path, file_name: &str) -> Option<Path
             return Some(c);
         }
     }
-    if let Ok(entries) = fs::read_dir(&fotos_root) {
+
+    let target_low = basename.to_lowercase();
+    if let Some(found) = find_file_recursive_ci(&fotos_root, &target_low, 4) {
+        return Some(found);
+    }
+    find_file_recursive_ci(prop_root, &target_low, 3)
+}
+
+fn move_photo_file_safe(src: &Path, dst: &Path) -> Result<bool, String> {
+    if src == dst {
+        return Ok(false);
+    }
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Error creando carpeta destino: {e}"))?;
+    }
+    if dst.is_file() {
+        let _ = fs::remove_file(dst);
+    }
+    if fs::rename(src, dst).is_err() {
+        fs::copy(src, dst).map_err(|e| format!("No se pudo copiar foto al moverla: {e}"))?;
+        let _ = fs::remove_file(src);
+    }
+    Ok(true)
+}
+
+fn collect_all_images_under(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth == 0 || !dir.is_dir() {
+        return;
+    }
+    if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             let p = entry.path();
-            if p.is_dir() {
-                let sub = p.join(&basename);
-                if sub.is_file() {
-                    return Some(sub);
+            if p.is_file() {
+                if let Some(nm) = p.file_name().and_then(|s| s.to_str()) {
+                    if is_supported_photo_filename(nm) {
+                        out.push(p);
+                    }
                 }
+            } else if p.is_dir() {
+                collect_all_images_under(&p, depth - 1, out);
             }
         }
     }
-    None
 }
 
 #[tauri::command]
@@ -420,18 +491,198 @@ pub fn cmd_move_property_photo(
     fs::create_dir_all(&dst_dir).map_err(|e| format!("Error creando carpeta destino: {e}"))?;
     let dst = dst_dir.join(&basename);
 
+    let mut moved = false;
+    let mut found = false;
     if let Some(src) = resolve_existing_photo_path(&prop_root, &current_file) {
-        if src != dst {
-            if fs::rename(&src, &dst).is_err() {
-                fs::copy(&src, &dst).map_err(|e| format!("No se pudo copiar foto al moverla: {e}"))?;
-                let _ = fs::remove_file(&src);
-            }
-        }
+        found = true;
+        moved = move_photo_file_safe(&src, &dst)?;
     }
+
+    let new_rel = format!("{target_sub}/{basename}");
+    append_structured_log(
+        &st.log_file(),
+        if found { "OK" } else { "WARNING" },
+        "MOVE_PHOTO",
+        &format!("Mover foto a propiedades/{safe_folder}/fotos/{target_sub}/"),
+        &format!("file={new_rel}, found={found}, moved={moved}, included={included}"),
+    );
 
     Ok(json!({
         "status": "ok",
-        "file": format!("{target_sub}/{basename}")
+        "found": found,
+        "moved": moved,
+        "file": new_rel
+    }))
+}
+
+#[tauri::command]
+pub fn cmd_sync_property_photos(
+    app: tauri::AppHandle,
+    code: String,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let mut db = st.load_database()?;
+    let mut moved_count: usize = 0;
+    let mut discovered_count: usize = 0;
+    let mut discarded_count: usize = 0;
+    let mut folder_out = String::new();
+
+    if let Some(arr) = db.get_mut("properties").and_then(|v| v.as_array_mut()) {
+        if let Some(prop) = arr
+            .iter_mut()
+            .find(|p| p.get("code").and_then(|v| v.as_str()) == Some(code.as_str()))
+        {
+            if let Some(obj) = prop.as_object_mut() {
+                ensure_property_defaults(obj, &code);
+                let folder_name = obj
+                    .get("folderName")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&code)
+                    .to_string();
+                let safe_folder = Path::new(&folder_name)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&folder_name)
+                    .to_string();
+                folder_out = safe_folder.clone();
+
+                let prop_root = st.root.join("propiedades").join(&safe_folder);
+                let fotos_root = prop_root.join("fotos");
+                fs::create_dir_all(fotos_root.join("general"))
+                    .map_err(|e| format!("Error creando carpeta fotos/general: {e}"))?;
+
+                let mut photos_arr = obj
+                    .get("photos")
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_default();
+
+                let mut tracked_lower: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+                // 1. Reorganizar físicamente todas las fotos ya registradas en la propiedad
+                for ph in photos_arr.iter_mut() {
+                    if let Some(pobj) = ph.as_object_mut() {
+                        let cur_file = pobj
+                            .get("file")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                            .or_else(|| pobj.get("name").and_then(|v| v.as_str()))
+                            .unwrap_or("")
+                            .to_string();
+                        if cur_file.is_empty() {
+                            continue;
+                        }
+                        let parts = sanitize_rel_photo_parts(&cur_file);
+                        let Some(basename) = parts.last().cloned() else {
+                            continue;
+                        };
+                        let included = pobj.get("included").and_then(|v| v.as_bool()).unwrap_or(true);
+                        let cat_str = pobj
+                            .get("category")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.trim())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("General")
+                            .to_string();
+                        let target_sub = if included {
+                            photo_category_slug(&cat_str)
+                        } else {
+                            discarded_count += 1;
+                            "descartadas".to_string()
+                        };
+                        let dst = fotos_root.join(&target_sub).join(&basename);
+                        if let Some(src) = resolve_existing_photo_path(&prop_root, &cur_file) {
+                            if move_photo_file_safe(&src, &dst).unwrap_or(false) {
+                                moved_count += 1;
+                            }
+                        }
+                        let new_rel = format!("{target_sub}/{basename}");
+                        pobj.insert("file".into(), json!(new_rel.clone()));
+                        pobj.insert("category".into(), json!(cat_str));
+                        pobj.insert("webUrl".into(), json!(format!("/media/{safe_folder}/fotos/{new_rel}")));
+                        tracked_lower.insert(basename.to_lowercase());
+                    }
+                }
+
+                // 2. Descubrir imágenes nuevas en disco dentro de propiedades/<folder> y ordenarlas
+                let mut disk_images: Vec<PathBuf> = Vec::new();
+                collect_all_images_under(&prop_root, 4, &mut disk_images);
+                for img_path in disk_images {
+                    let Some(basename) = img_path.file_name().and_then(|s| s.to_str()).map(|s| s.to_string()) else {
+                        continue;
+                    };
+                    if tracked_lower.contains(&basename.to_lowercase()) {
+                        continue;
+                    }
+                    let parent_name = img_path
+                        .parent()
+                        .and_then(|p| p.file_name())
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("")
+                        .to_lowercase();
+                    let is_disc = parent_name == "descartadas";
+                    let (target_sub, cat_label, inc_val) = if is_disc {
+                        discarded_count += 1;
+                        ("descartadas".to_string(), "General".to_string(), false)
+                    } else if !parent_name.is_empty()
+                        && parent_name != "fotos"
+                        && parent_name != safe_folder.to_lowercase()
+                    {
+                        let slug = photo_category_slug(&parent_name);
+                        let mut chars = parent_name.chars();
+                        let pretty = match chars.next() {
+                            Some(f) => format!("{}{}", f.to_uppercase(), chars.as_str().replace('_', " ")),
+                            None => "General".to_string(),
+                        };
+                        (slug, pretty, true)
+                    } else {
+                        ("general".to_string(), "General".to_string(), true)
+                    };
+                    let dst = fotos_root.join(&target_sub).join(&basename);
+                    if move_photo_file_safe(&img_path, &dst).unwrap_or(false) {
+                        moved_count += 1;
+                    }
+                    let new_rel = format!("{target_sub}/{basename}");
+                    photos_arr.push(json!({
+                        "file": new_rel,
+                        "name": basename,
+                        "category": cat_label,
+                        "included": inc_val,
+                        "isCover": photos_arr.is_empty(),
+                        "webUrl": format!("/media/{safe_folder}/fotos/{target_sub}/{basename}")
+                    }));
+                    tracked_lower.insert(basename.to_lowercase());
+                    discovered_count += 1;
+                }
+
+                obj.insert("photos".into(), Value::Array(photos_arr));
+            }
+        } else {
+            return Err(format!("No se encontró la propiedad {code}"));
+        }
+    }
+
+    st.save_database(&db)?;
+    let reloaded = st.load_database()?;
+    let props = reloaded.get("properties").cloned().unwrap_or_else(|| json!([]));
+
+    append_structured_log(
+        &st.log_file(),
+        "OK",
+        "SYNC_PHOTOS",
+        "Releer y distribuir fotos en carpetas de categorías y descartadas",
+        &format!("Propiedad {code}: {moved_count} movidas, {discovered_count} nuevas, {discarded_count} descartadas"),
+    );
+
+    Ok(json!({
+        "status": "ok",
+        "folder": folder_out,
+        "moved": moved_count,
+        "discovered": discovered_count,
+        "discarded": discarded_count,
+        "properties": props
     }))
 }
 

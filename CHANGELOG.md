@@ -1,3 +1,23 @@
+## [v1.4.3-nightly] - Sprint 3 Completo (Agenda Semanal Flotante + Multiplicador + Gráficos)
+
+### Cambios principales
+- **Ventana flotante de carga en Agenda Semanal:** la botonera de *Contactación / Seguimientos / Comercialización*, vinculación (cliente, propiedad, consulta o nota) y observaciones salió del cuerpo fijo de la pantalla y ahora se abre en un modal flotante al hacer clic en cualquier día de la semana (franja Lun–Dom), en la semana activa o en el botón `+ Registrar acción`.
+- **Multiplicador de cantidad de acciones:** nuevo campo `Cantidad` (por defecto `1`, hasta `50`) para duplicar automáticamente una acción repetida en registros independientes.
+- **Vista de Gráficos de Actividad Semanal (`📋 Tablero semanal` / `📊 Gráficos`):** KPIs de actividad, gráfico de barras apiladas por categoría de las últimas 10 semanas y ranking de acciones más realizadas (100% offline en SVG).
+
+## [v1.4.3-nightly.2] - Sprint 2 (Modo Selección Seguro + Selección por Tramo Shift+Clic en Base de Datos)
+
+### Cambios principales
+- **Selección por tramo (`Shift + Clic`) en Base de Datos de Propiedades:** seleccionar una fila y hacer `Shift + Clic` en otra marca o desmarca automáticamente todo el tramo comprendido sobre el orden visible actual.
+- **Bloqueo de apertura de ficha en Modo Selección:** al activar **Seleccionar** o tener al menos una casilla tildada, hacer clic en cualquier parte de una fila suma o quita esa propiedad de la selección sin sacarte de la tabla por missclick. Al tocar **Salir de selección** (o presionar `Esc`), la tabla vuelve a abrir fichas con normalidad.
+
+## [v1.4.3-nightly.1] - Sprint 1 (Logs Auto-Scroll + Motor Físico de Fotos + Botón Refrescar Fotos)
+
+### Cambios principales
+- **Visor de Logs (`#btnRefreshLogs` + `#logViewerBox`):** el botón **Actualizar** ahora recarga con feedback visual, sello horario de última lectura y posiciona automáticamente el scroll en la última línea registrada.
+- **Movimiento físico confiable de fotos:** búsqueda recursiva insensible a mayúsculas dentro de `propiedades/<carpeta>`, invalidación de caché de miniaturas y guardado inmediato al descartar o cambiar categoría.
+- **Nuevo botón `Refrescar y ordenar fotos` (`cmd_sync_property_photos`):** relee la carpeta de la propiedad en disco, detecta imágenes nuevas copiadas manualmente y distribuye todas las fotos en `fotos/<categoria>/` (por defecto `fotos/general/`) y `fotos/descartadas/`.
+
 ## [v1.4.2] - Corrección de Compilación Rust + Guía de Atajos en Opciones
 
 ### Cambios principales

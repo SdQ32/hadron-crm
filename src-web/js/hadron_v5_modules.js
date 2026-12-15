@@ -844,10 +844,14 @@
 
       document.getElementById('formAddWeekAction')?.addEventListener('submit', e => {
         e.preventDefault();
+        const modalDateVal = document.getElementById('wkModalDateInput')?.value;
+        if (modalDateVal && dateInp) dateInp.value = modalDateVal;
         const info = syncDate();
         const cat = catSel.value, action = actSel.value;
         const tag = document.getElementById('wkActionTag').value.trim();
         const notes = document.getElementById('wkActionNotes').value.trim();
+        const qtyInp = document.getElementById('wkActionQty');
+        const qty = Math.max(1, Math.min(50, parseInt(qtyInp?.value, 10) || 1));
         this.app.state.weekly_activity = this.app.state.weekly_activity || [];
         let wk = this.app.state.weekly_activity.find(w => w.weekStart === info.weekStart);
         if (!wk) {
@@ -855,11 +859,24 @@
           this.app.state.weekly_activity.unshift(wk);
         }
         wk.actions = wk.actions || [];
-        wk.actions.unshift({ id: 'act_' + Date.now(), date: dateInp.value || info.weekStart, category: cat, action, tag, notes });
+        const baseTs = Date.now();
+        const actDate = (dateInp && dateInp.value) || info.weekStart;
+        for (let i = 0; i < qty; i++) {
+          wk.actions.unshift({
+            id: `act_${baseTs}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+            date: actDate,
+            category: cat,
+            action,
+            tag,
+            notes
+          });
+        }
         document.getElementById('wkActionTag').value = '';
         document.getElementById('wkActionNotes').value = '';
+        if (qtyInp) qtyInp.value = '1';
+        if (typeof window.HadronCloseWeekActionModal === 'function') window.HadronCloseWeekActionModal();
         this.app.markDirty(); this.renderWeeklyAgenda(); this.renderRightRail();
-        this.app.toast(`Acción de ${cat} agregada.`, 'success');
+        this.app.toast(qty > 1 ? `Se agregaron ${qty} acciones de ${cat}.` : `Acción de ${cat} agregada.`, 'success');
       });
     },
 
@@ -935,6 +952,184 @@
       setTxt('wkCountC', actions.filter(a => a.category === 'Contactación').length);
       setTxt('wkCountS', actions.filter(a => a.category === 'Seguimientos').length);
       setTxt('wkCountM', actions.filter(a => a.category === 'Comercialización').length + wkInqs.length);
+
+      // Renderizar franja interactiva de los 7 días de la semana (clic abre modal flotante)
+      const dayStrip = document.getElementById('wkDayButtonsStrip');
+      if (dayStrip && info.weekStart) {
+        const dayNames = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+        const [sy, sm, sd] = info.weekStart.split('-').map(Number);
+        const startDt = new Date(sy, (sm || 1) - 1, sd || 1);
+        const todayStr = localIsoDate(new Date());
+        const daysHtml = dayNames.map((dn, idx) => {
+          const dt = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate() + idx);
+          const iso = localIsoDate(dt);
+          const count = actions.filter(a => String(a.date || '').slice(0, 10) === iso).length;
+          const isToday = iso === todayStr;
+          return `
+            <button type="button" data-wk-day-iso="${iso}" data-wk-day-lbl="${dn} ${dt.getDate()}/${dt.getMonth() + 1}" class="px-2 py-2 rounded-xl border text-center transition-all hover:border-[#0a84ff] hover:bg-[#0a84ff]/15 ${isToday ? 'border-[#0a84ff]/70 bg-[#0a84ff]/15' : 'border-white/10 bg-black/25'}">
+              <div class="text-[10px] uppercase tracking-wider ${isToday ? 'text-[#64d2ff] font-bold' : 'text-[#98989d]'}">${dn}</div>
+              <div class="text-sm font-mono-code font-bold text-white leading-tight mt-0.5">${dt.getDate()}</div>
+              <div class="text-[9.5px] font-mono-code mt-0.5 ${count > 0 ? 'text-[#30d158] font-semibold' : 'text-[#636366]'}">${count > 0 ? `${count} act.` : '+ Cargar'}</div>
+            </button>`;
+        }).join('');
+        dayStrip.innerHTML = daysHtml;
+        dayStrip.querySelectorAll('[data-wk-day-iso]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (typeof window.HadronOpenWeekActionModal === 'function') {
+              window.HadronOpenWeekActionModal(btn.dataset.wkDayIso, btn.dataset.wkDayLbl);
+            }
+          });
+        });
+      }
+
+      if (window._hadronAgendaViewMode === 'charts') {
+        this.renderWeeklyAgendaCharts();
+      }
+    },
+
+    renderWeeklyAgendaCharts() {
+      const host = document.getElementById('wkChartsView');
+      if (!host) return;
+      const { esc } = this.app;
+      const weeksRaw = Array.isArray(this.app.state.weekly_activity) ? this.app.state.weekly_activity : [];
+      const sorted = weeksRaw
+        .map(w => {
+          const acts = Array.isArray(w.actions) ? w.actions : [];
+          const c = acts.filter(a => a.category === 'Contactación').length;
+          const s = acts.filter(a => a.category === 'Seguimientos').length;
+          const m = acts.filter(a => a.category === 'Comercialización').length;
+          return {
+            weekStart: w.weekStart || '',
+            label: (w.weekStart || '').slice(5).replace('-', '/'),
+            fullLabel: w.weekLabel || w.weekStart || '',
+            c, s, m,
+            total: c + s + m,
+            actions: acts
+          };
+        })
+        .filter(w => w.weekStart)
+        .sort((a, b) => a.weekStart.localeCompare(b.weekStart));
+
+      const recent = sorted.slice(-10);
+      const totalC = sorted.reduce((acc, w) => acc + w.c, 0);
+      const totalS = sorted.reduce((acc, w) => acc + w.s, 0);
+      const totalM = sorted.reduce((acc, w) => acc + w.m, 0);
+      const grandTotal = totalC + totalS + totalM;
+      const avgPerWeek = sorted.length ? (grandTotal / sorted.length).toFixed(1) : '0.0';
+      const peakWeek = sorted.reduce((best, w) => (!best || w.total > best.total ? w : best), null);
+
+      const byType = {};
+      sorted.forEach(w => {
+        w.actions.forEach(a => {
+          const key = `${a.category || 'General'} · ${a.action || 'Acción'}`;
+          byType[key] = (byType[key] || 0) + 1;
+        });
+      });
+      const topTypes = Object.entries(byType).sort((a, b) => b[1] - a[1]).slice(0, 8);
+      const maxTypeCount = topTypes.length ? topTypes[0][1] : 1;
+
+      const svgW = 680, svgH = 220, padL = 34, padR = 16, padT = 22, padB = 34;
+      const plotW = svgW - padL - padR;
+      const plotH = svgH - padT - padB;
+      const maxVal = Math.max(4, ...recent.map(w => w.total));
+      const slotW = recent.length ? plotW / recent.length : plotW;
+      const barW = Math.min(44, Math.max(16, slotW * 0.56));
+
+      const gridLines = [0, 0.25, 0.5, 0.75, 1].map(f => {
+        const y = padT + plotH * (1 - f);
+        const val = Math.round(maxVal * f);
+        return `
+          <line x1="${padL}" y1="${y.toFixed(1)}" x2="${svgW - padR}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.08)" stroke-dasharray="3,3" />
+          <text x="${padL - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="#8e8e93" font-size="9.5" font-family="monospace">${val}</text>`;
+      }).join('');
+
+      const barsSvg = recent.map((w, i) => {
+        const cx = padL + slotW * i + slotW / 2;
+        const x = cx - barW / 2;
+        const hC = (w.c / maxVal) * plotH;
+        const hS = (w.s / maxVal) * plotH;
+        const hM = (w.m / maxVal) * plotH;
+        const yC = padT + plotH - hC;
+        const yS = yC - hS;
+        const yM = yS - hM;
+        return `
+          <g>
+            <title>${esc(w.fullLabel)}: ${w.total} acciones (Contactación: ${w.c}, Seguimientos: ${w.s}, Comercialización: ${w.m})</title>
+            ${hC > 0 ? `<rect x="${x.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${hC.toFixed(1)}" rx="3" fill="#64d2ff" />` : ''}
+            ${hS > 0 ? `<rect x="${x.toFixed(1)}" y="${yS.toFixed(1)}" width="${barW.toFixed(1)}" height="${hS.toFixed(1)}" rx="3" fill="#bf5af2" />` : ''}
+            ${hM > 0 ? `<rect x="${x.toFixed(1)}" y="${yM.toFixed(1)}" width="${barW.toFixed(1)}" height="${hM.toFixed(1)}" rx="3" fill="#30d158" />` : ''}
+            ${w.total > 0 ? `<text x="${cx.toFixed(1)}" y="${(yM - 5).toFixed(1)}" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="700" font-family="monospace">${w.total}</text>` : ''}
+            <text x="${cx.toFixed(1)}" y="${(svgH - 12).toFixed(1)}" text-anchor="middle" fill="#aeaeb2" font-size="9.5" font-family="monospace">${esc(w.label)}</text>
+          </g>`;
+      }).join('');
+
+      host.innerHTML = `
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="cu-elevated p-3.5">
+            <div class="text-[10.5px] uppercase tracking-wider text-[#98989d]">Total Acciones</div>
+            <div class="text-2xl font-mono-code font-bold text-white mt-1">${grandTotal}</div>
+            <div class="text-[10.5px] text-[#8e8e93] mt-0.5">En ${sorted.length} semana(s) registradas</div>
+          </div>
+          <div class="cu-elevated p-3.5">
+            <div class="text-[10.5px] uppercase tracking-wider text-[#98989d]">Promedio Semanal</div>
+            <div class="text-2xl font-mono-code font-bold text-[#64d2ff] mt-1">${avgPerWeek}</div>
+            <div class="text-[10.5px] text-[#8e8e93] mt-0.5">Acciones por semana</div>
+          </div>
+          <div class="cu-elevated p-3.5">
+            <div class="text-[10.5px] uppercase tracking-wider text-[#98989d]">Semana Pico</div>
+            <div class="text-2xl font-mono-code font-bold text-[#30d158] mt-1">${peakWeek ? peakWeek.total : 0}</div>
+            <div class="text-[10.5px] text-[#8e8e93] truncate mt-0.5">${peakWeek ? esc(peakWeek.fullLabel) : 'Sin datos'}</div>
+          </div>
+          <div class="cu-elevated p-3.5 space-y-1">
+            <div class="text-[10.5px] uppercase tracking-wider text-[#98989d]">Por Categoría</div>
+            <div class="flex items-center justify-between text-xs"><span class="text-[#64d2ff]">Contactación</span><span class="font-mono-code font-bold text-white">${totalC}</span></div>
+            <div class="flex items-center justify-between text-xs"><span class="text-[#bf5af2]">Seguimientos</span><span class="font-mono-code font-bold text-white">${totalS}</span></div>
+            <div class="flex items-center justify-between text-xs"><span class="text-[#30d158]">Comercialización</span><span class="font-mono-code font-bold text-white">${totalM}</span></div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-7 cu-elevated p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-white">Evolución Semanal (Últimas ${recent.length || 0} semanas)</h3>
+              <div class="flex items-center gap-3 text-[10.5px]">
+                <span class="inline-flex items-center gap-1 text-[#64d2ff]"><span class="w-2 h-2 rounded-full bg-[#64d2ff]"></span>Contactación</span>
+                <span class="inline-flex items-center gap-1 text-[#bf5af2]"><span class="w-2 h-2 rounded-full bg-[#bf5af2]"></span>Seguimientos</span>
+                <span class="inline-flex items-center gap-1 text-[#30d158]"><span class="w-2 h-2 rounded-full bg-[#30d158]"></span>Comercialización</span>
+              </div>
+            </div>
+            ${recent.length ? `
+              <div class="w-full overflow-x-auto">
+                <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full h-56 min-w-[420px]">
+                  ${gridLines}
+                  ${barsSvg}
+                </svg>
+              </div>` : '<p class="text-xs text-[#98989d] text-center py-10">Registrá acciones en tu agenda semanal para ver la evolución en gráficos.</p>'}
+          </div>
+
+          <div class="lg:col-span-5 cu-elevated p-4 space-y-3">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-white">Acciones Más Realizadas</h3>
+            ${topTypes.length ? `
+              <div class="space-y-2.5">
+                ${topTypes.map(([lbl, cnt]) => {
+                  const pct = grandTotal > 0 ? Math.round((cnt / grandTotal) * 100) : 0;
+                  const barPct = Math.max(6, Math.round((cnt / maxTypeCount) * 100));
+                  const barCol = lbl.startsWith('Contactación') ? '#64d2ff' : (lbl.startsWith('Seguimientos') ? '#bf5af2' : '#30d158');
+                  return `
+                    <div class="space-y-1">
+                      <div class="flex items-center justify-between text-[11px] gap-2">
+                        <span class="text-[#e5e5ea] truncate">${esc(lbl)}</span>
+                        <span class="font-mono-code text-white font-semibold shrink-0">${cnt} <span class="text-[#8e8e93]">(${pct}%)</span></span>
+                      </div>
+                      <div class="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                        <div class="h-full rounded-full transition-all" style="width:${barPct}%;background:${barCol};"></div>
+                      </div>
+                    </div>`;
+                }).join('')}
+              </div>` : '<p class="text-xs text-[#98989d] text-center py-10">Todavía no hay acciones registradas.</p>'}
+          </div>
+        </div>
+      `;
     },
 
     openEditWeekActionModal(wk, act) {
