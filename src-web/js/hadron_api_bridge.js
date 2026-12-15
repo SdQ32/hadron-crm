@@ -454,6 +454,31 @@
     if (url === '/api/notifications/send' && m === 'POST') return { cmd: 'cmd_send_native_notification', args: { title: (bodyObj && bodyObj.title) || '', body: (bodyObj && bodyObj.body) || '' } };
     if (url === '/api/backup/export' && m === 'POST') return { cmd: 'cmd_backup_export', args: {} };
     if (url === '/api/backup/restore' && m === 'POST') return { cmd: 'cmd_backup_restore', args: {} };
+    if (url === '/api/sync/preview' && m === 'POST') return { cmd: 'cmd_sync_preview_zip', args: {} };
+    if (url === '/api/sync/preview-bytes' && m === 'POST') return {
+      cmd: 'cmd_sync_preview_bytes',
+      args: {
+        filename: (bodyObj && bodyObj.filename) || 'sync_package.zip',
+        zipBase64: (bodyObj && bodyObj.zipBase64) || ''
+      }
+    };
+    if (url === '/api/sync/apply-zip' && m === 'POST') return {
+      cmd: 'cmd_sync_apply_zip',
+      args: {
+        zipPath: (bodyObj && bodyObj.zipPath) || '',
+        modules: (bodyObj && Array.isArray(bodyObj.modules)) ? bodyObj.modules : [],
+        mode: (bodyObj && bodyObj.mode) || 'smart_merge'
+      }
+    };
+    if (url === '/api/sync/apply-bytes' && m === 'POST') return {
+      cmd: 'cmd_backup_restore_selective_bytes',
+      args: {
+        filename: (bodyObj && bodyObj.filename) || 'sync_package.zip',
+        zipBase64: (bodyObj && bodyObj.zipBase64) || '',
+        modules: (bodyObj && Array.isArray(bodyObj.modules)) ? bodyObj.modules : [],
+        mode: (bodyObj && bodyObj.mode) || 'smart_merge'
+      }
+    };
     if (url === '/api/backup/restore-selective' && m === 'POST') return {
       cmd: 'cmd_backup_restore_selective',
       args: {
@@ -616,6 +641,18 @@
             if (route.cmd === 'cmd_backup_restore' && res && res.status === 'use_file_picker') {
               const restored = await pickZipAndRestoreViaBytes();
               return makeJsonResponse(restored, restored && restored.detail ? 400 : 200);
+            }
+            if (route.cmd === 'cmd_sync_preview_zip' && res && res.status === 'use_file_picker') {
+              const files = await pickFilesViaInput('.zip,application/zip', false);
+              if (!files.length) return makeJsonResponse({ status: 'cancelled' }, 200);
+              const buf = await files[0].arrayBuffer();
+              const b64 = arrayBufferToBase64(buf);
+              const prev = await window.__TAURI__.core.invoke('cmd_sync_preview_bytes', {
+                filename: files[0].name || 'sync_package.zip',
+                zipBase64: b64
+              });
+              const mergedPrev = Object.assign({}, prev, { _mobile_zip_base64: b64, _mobile_filename: files[0].name || 'sync_package.zip' });
+              return makeJsonResponse(mergedPrev, mergedPrev && mergedPrev.detail ? 400 : 200);
             }
             if (route.cmd === 'cmd_backup_restore_selective' && res && res.status === 'use_file_picker') {
               const restored = await pickZipAndRestoreSelectiveViaBytes(route.args.modules, route.args.mode);

@@ -100,7 +100,7 @@
   // 3. ACCIONES DE NAVEGACIÓN (DELEGAN EN LOS HANDLERS EXISTENTES)
   // =========================================================================
   function navigateToMainTab(tabKey) {
-    document.body.classList.remove('mobile-prop-detail-open', 'mobile-tasks-sheet-open');
+    document.body.classList.remove('mobile-prop-detail-open', 'mobile-client-detail-open', 'mobile-inquiry-detail-open', 'mobile-tasks-sheet-open');
     const targetBtn = document.querySelector(`.main-tab-btn[data-main-tab="${tabKey}"]`);
     if (targetBtn) targetBtn.click();
     setTimeout(syncMobileChromeState, 20);

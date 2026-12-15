@@ -1,6 +1,6 @@
 use crate::backups::{
     create_manual_backup_zip_with_bytes, decode_base64, encode_base64,
-    restore_manual_backup_bytes, restore_selective_backup_bytes,
+    preview_sync_diff_bytes, restore_manual_backup_bytes, restore_selective_backup_bytes,
 };
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::backups::{restore_manual_backup_zip, restore_selective_backup_zip};
@@ -1372,6 +1372,94 @@ pub fn cmd_backup_restore_selective_bytes(
     Ok(res)
 }
 
+
+#[tauri::command]
+pub async fn cmd_sync_preview_zip(app: tauri::AppHandle) -> Result<Value, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let app_clone = app.clone();
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            app_clone
+                .dialog()
+                .file()
+                .add_filter("Paquete HADRON (.ZIP)", &["zip"])
+                .blocking_pick_file()
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let Some(file_path) = picked else {
+            return Ok(json!({ "status": "cancelled" }));
+        };
+        let path_buf: PathBuf = file_path
+            .into_path()
+            .map_err(|e| format!("Ruta inválida: {e}"))?;
+        let bytes = fs::read(&path_buf)
+            .map_err(|e| format!("No se pudo leer el paquete .ZIP: {e}"))?;
+        let name = path_buf
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("sync_package.zip");
+        let st = WorkspaceStorage::for_app(&app)?;
+        let mut res = preview_sync_diff_bytes(&bytes, name, &st)?;
+        if let Some(obj) = res.as_object_mut() {
+            obj.insert("zip_path".into(), json!(path_buf.to_string_lossy()));
+        }
+        Ok(res)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(json!({ "status": "use_file_picker" }))
+    }
+}
+
+#[tauri::command]
+pub fn cmd_sync_preview_bytes(
+    app: tauri::AppHandle,
+    filename: String,
+    zip_base64: String,
+) -> Result<Value, String> {
+    let bytes = decode_base64(&zip_base64)?;
+    let st = WorkspaceStorage::for_app(&app)?;
+    let name = if filename.trim().is_empty() {
+        "sync_package.zip"
+    } else {
+        filename.trim()
+    };
+    preview_sync_diff_bytes(&bytes, name, &st)
+}
+
+#[tauri::command]
+pub fn cmd_sync_apply_zip(
+    app: tauri::AppHandle,
+    zip_path: String,
+    modules: Vec<String>,
+    mode: Option<String>,
+) -> Result<Value, String> {
+    let clean = zip_path.trim();
+    if clean.is_empty() {
+        return Err("Ruta de paquete .ZIP vacía".into());
+    }
+    let st = WorkspaceStorage::for_app(&app)?;
+    let eff_mode = mode.unwrap_or_else(|| "smart_merge".to_string());
+    let path_buf = PathBuf::from(clean);
+    let bytes = fs::read(&path_buf)
+        .map_err(|e| format!("No se pudo leer el paquete .ZIP: {e}"))?;
+    let name = path_buf
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("sync_package.zip");
+    let res = restore_selective_backup_bytes(&bytes, name, &modules, &eff_mode, &st)?;
+    append_structured_log(
+        &st.log_file(),
+        "OK",
+        "SYNC_PULL_APPLY",
+        "Sincronización Pull aplicada tras Diff Preview",
+        &format!("Módulos {:?} (modo {}) desde {}", modules, eff_mode, clean),
+    );
+    Ok(res)
+}
 #[tauri::command]
 pub fn cmd_optimize_storage(app: tauri::AppHandle) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
@@ -1910,11 +1998,27 @@ pub async fn cmd_open_path(
             if want_reveal {
                 #[cfg(target_os = "windows")]
                 {
+                    use std::os::windows::process::CommandExt;
+                    let normalize_win = |path_ref: &std::path::Path| -> String {
+                        path_ref
+                            .to_string_lossy()
+                            .replace('/', "\\")
+                            .trim_start_matches(r"\\?\")
+                            .replace('"', "")
+                    };
                     let mut cmd = std::process::Command::new("explorer.exe");
                     if p.is_file() {
-                        cmd.arg(format!("/select,{}", p.to_string_lossy()));
+                        // explorer.exe exige /select,"C:\ruta con espacios\archivo.zip".
+                        // raw_arg evita que Rust envuelva "/select,..." completo entre comillas,
+                        // lo cual hacía que Explorer fallara y abriera la carpeta Documentos.
+                        let win_file = normalize_win(&p);
+                        cmd.raw_arg(format!("/select,\"{}\"", win_file));
+                    } else if p.is_dir() {
+                        cmd.arg(normalize_win(&p));
+                    } else if let Some(parent) = p.parent().filter(|parent| parent.is_dir()) {
+                        cmd.arg(normalize_win(parent));
                     } else {
-                        cmd.arg(p.to_string_lossy().to_string());
+                        cmd.arg(normalize_win(&p));
                     }
                     cmd.spawn()
                         .map_err(|e| format!("No se pudo abrir la carpeta en el Explorador: {e}"))?;

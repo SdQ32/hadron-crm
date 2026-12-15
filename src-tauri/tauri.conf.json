@@ -1,7 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "HADRON",
-  "version": "1.5.0-nightly.1",
+<<<<<<< Updated upstream
+  "version": "1.4.3",
+=======
+  "version": "1.5.0",
+>>>>>>> Stashed changes
   "identifier": "org.hadron.crm",
   "build": {
     "frontendDist": "../src-web"
