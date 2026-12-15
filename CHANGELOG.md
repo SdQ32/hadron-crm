@@ -1,5 +1,9 @@
-<<<<<<< Updated upstream
-=======
+## [v1.5.0-a] - Corrección de Auditoría CI y Empaquetado Limpio
+
+### Correcciones
+- **Limpieza y validación de `src-tauri/tauri.conf.json`:** regenerado en JSON estricto sin conflictos de merge, manteniendo versión SemVer válida (`1.5.0-a`) y título de ventana estático (`HADRON — CRM Inmobiliario Local`).
+- **Blindaje de `scripts/audit_hadron.py`:** ahora detecta automáticamente marcadores de conflicto Git (`<<<<<<<` / `>>>>>>>`) en el Anillo 1 y reporta errores de JSON en `tauri.conf.json` sin lanzar *tracebacks* crudos en el Anillo 2.
+
 ## [v1.5.0] - Release Estable Multiplataforma (Android Mobile UX + Dual Viewport + Sincronización Híbrida On-Demand)
 
 ### Novedades consolidadas (Sprints 1 a 6)
@@ -54,7 +58,6 @@
 - **Bottom Sheet táctil con gesto *swipe-down* (Uber / Airbnb):** hoja deslizable para alternar con un pulgar entre **Fichas / Base de Datos / + Nueva Propiedad** en Propiedades y entre **Clientes (Fichas / Base)**, **Consultas (Fichas / Base)**, **Agenda Semanal**, **Ventas** y **Speech** dentro del CRM.
 - **Compilación dual Windows (.exe) + Android (.apk):** lista para pruebas simultáneas en ambos dispositivos desde el tag `v1.5.0-nightly.1`.
 
->>>>>>> Stashed changes
 ## [v1.4.3] - Release Estable Multiplataforma
 
 ### Cambios consolidados

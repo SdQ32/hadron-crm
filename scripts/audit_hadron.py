@@ -83,6 +83,19 @@ def audit_ring_1():
             if "cached_regex(&format!" in line:
                 fail(ring, f"cached_regex requiere &'static str, no &format!: {fn}:{i}")
 
+    # 1b-bis. Detección de marcadores de conflicto Git (<<<<<<< / >>>>>>>)
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = [d for d in dirnames if d not in (".git", "target", "node_modules", "__pycache__")]
+        for fn in filenames:
+            if not fn.endswith((".rs", ".json", ".toml", ".js", ".css", ".html", ".yml", ".py")):
+                continue
+            fp = os.path.join(dirpath, fn)
+            rel_fp = os.path.relpath(fp, ROOT)
+            for idx, ln in enumerate(read_text(fp).splitlines(), 1):
+                if ln.startswith("<<<<<<<") or ln.startswith(">>>>>>>"):
+                    fail(ring, f"Marcador de conflicto Git sin resolver en {rel_fp}:{idx}")
+                    break
+
     # 1c. JSON validity for tauri.conf.json
     tauri_conf = os.path.join(ROOT, "src-tauri", "tauri.conf.json")
     try:
@@ -132,7 +145,11 @@ def audit_ring_2():
     if not m_cv or not semver_re.match(m_cv.group(1)):
         fail(ring, f"Versión inválida (no SemVer) en Cargo.toml: {m_cv.group(1) if m_cv else 'N/A'}")
 
-    tauri_conf = json.loads(read_text(os.path.join(ROOT, "src-tauri", "tauri.conf.json")))
+    try:
+        tauri_conf = json.loads(read_text(os.path.join(ROOT, "src-tauri", "tauri.conf.json")))
+    except Exception as e:
+        fail(ring, f"No se pudo parsear src-tauri/tauri.conf.json (¿conflicto de Git o coma faltante?): {e}")
+        return
     tv = str(tauri_conf.get("version", ""))
     if not semver_re.match(tv):
         fail(ring, f"Versión inválida (no SemVer) en tauri.conf.json: {tv}")
