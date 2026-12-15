@@ -155,7 +155,7 @@
     const imgs = rootNode.tagName === 'IMG' ? [rootNode] : Array.from(rootNode.querySelectorAll('img[src^="/api/photo/"]'));
     imgs.forEach(async (img) => {
       const src = img.getAttribute('src') || '';
-      const m = src.match(/^\/api\/photo\/([^/?#]+)\/([^/?#]+)/);
+      const m = src.match(/^\/api\/photo\/([^/?#]+)\/([^?#]+)/);
       if (!m || img.dataset.hadronPhotoHydrated === src) return;
       img.dataset.hadronPhotoHydrated = src;
       const dataUrl = await resolvePhotoDataUrl(decodeURIComponent(m[1]), decodeURIComponent(m[2]));
@@ -503,7 +503,30 @@
     if (url === '/api/ingest' && m === 'POST') return { cmd: '__FORM_INGEST__', args: {} };
     if (url === '/api/ingest-paths' && m === 'POST') return { cmd: 'cmd_ingest_paths', args: { paths: (bodyObj && bodyObj.paths) || [] } };
 
+    // Gestión física de carpetas y fotos de propiedades (v1.4.1)
+    if (url === '/api/properties/delete-folders' && m === 'POST') {
+      return {
+        cmd: 'cmd_delete_property_folders',
+        args: { folders: Array.isArray(bodyObj && bodyObj.folders) ? bodyObj.folders : [] }
+      };
+    }
+    if (url === '/api/properties/move-photo' && m === 'POST') {
+      return {
+        cmd: 'cmd_move_property_photo',
+        args: {
+          folderName: (bodyObj && (bodyObj.folderName || bodyObj.folder_name)) || '',
+          currentFile: (bodyObj && (bodyObj.currentFile || bodyObj.current_file)) || '',
+          targetCategory: (bodyObj && (bodyObj.targetCategory || bodyObj.target_category)) || 'General',
+          included: Boolean(bodyObj && bodyObj.included)
+        }
+      };
+    }
+
     // Fotos de propiedad
+    const photosSyncMatch = url.match(/^\/api\/property\/([^/]+)\/sync-photos$/);
+    if (photosSyncMatch && m === 'POST') {
+      return { cmd: 'cmd_sync_property_photos', args: { code: decodeURIComponent(photosSyncMatch[1]) } };
+    }
     const photosUploadMatch = url.match(/^\/api\/property\/([^/]+)\/photos$/);
     if (photosUploadMatch && m === 'POST') {
       return { cmd: '__FORM_PHOTOS__', args: { code: decodeURIComponent(photosUploadMatch[1]) } };
@@ -657,10 +680,22 @@
     }
   }
 
+  function clearPhotoCache(folderName) {
+    if (!folderName) {
+      photoDataUrlCache.clear();
+      return;
+    }
+    const prefix = `${folderName}::`;
+    for (const k of Array.from(photoDataUrlCache.keys())) {
+      if (k.startsWith(prefix)) photoDataUrlCache.delete(k);
+    }
+  }
+
   window.HadronApi = {
     detectRuntime,
     resolveTauriRoute,
     resolvePhotoDataUrl,
+    clearPhotoCache,
     logContractAudit,
     isDesktopNative: () => {
       const rt = detectRuntime();

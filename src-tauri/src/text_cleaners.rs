@@ -385,7 +385,11 @@ pub fn sanitize_property_description(raw: &str) -> String {
             continue;
         }
         let low = trimmed.to_lowercase();
-        if low == "ubicación" || low == "ubicacion" || low == "compartir" || low == "imprimir" {
+        if low == "ubicación en el mapa"
+            || low == "ubicacion en el mapa"
+            || low == "compartir"
+            || low == "imprimir"
+        {
             if !kept.is_empty() {
                 break;
             }
@@ -698,6 +702,36 @@ pub fn infer_neighborhood(address: &str, location: &str, description: &str, feat
     String::new()
 }
 
+/// Detecta si el texto afirma Apto Crédito respetando negaciones explícitas ("Apto crédito: No", "No apto crédito", etc.).
+pub fn detect_apt_credit(text: &str) -> bool {
+    let norm = fold_spanish_accents(text);
+    let neg_re = cached_regex(
+        r"(?i)(?:\bno\s+(?:es\s+)?apto\s+(?:para\s+)?credito\b|\bapto\s+(?:para\s+)?credito\s*[:=\-]?\s*no\b|\bcredito\s+hipotecario\s*[:=\-]?\s*no\b|\bsin\s+credito\b|\bno\s+acepta\s+credito\b)",
+    );
+    if neg_re.is_match(&norm) {
+        return false;
+    }
+    let pos_re = cached_regex(
+        r"(?i)(?:\bapto\s+(?:para\s+)?credito(?:\s*[:=\-]?\s*si)?\b|\bapto\s+banco\b|\bcredito\s+hipotecario\b)",
+    );
+    pos_re.is_match(&norm)
+}
+
+/// Detecta si el texto afirma Apto / Acepta Permuta respetando negaciones explícitas ("Permuta: No", "No acepta permuta", etc.).
+pub fn detect_accepts_swap(text: &str) -> bool {
+    let norm = fold_spanish_accents(text);
+    let neg_re = cached_regex(
+        r"(?i)(?:\bno\s+(?:acepta\s+|admite\s+|es\s+apto\s+|recibe\s+)?permuta\b|\b(?:acepta\s+|apto\s+)?permuta\s*[:=\-]?\s*no\b|\bsin\s+permuta\b)",
+    );
+    if neg_re.is_match(&norm) {
+        return false;
+    }
+    let pos_re = cached_regex(
+        r"(?i)(?:\b(?:acepta|admite|recibe|apto)\s+(?:en\s+)?permuta\b|\bpermuta\s*[:=\-]?\s*si\b|\bpermuta\b)",
+    );
+    pos_re.is_match(&norm)
+}
+
 /// Extrae automáticamente Apto Crédito, Estado, Antigüedad, Orientación, Localidad específica y Barrio/Zona.
 pub fn extract_property_factors(
     features: &str,
@@ -708,10 +742,8 @@ pub fn extract_property_factors(
     let full = format!("{features}\n{description}");
     let norm = fold_spanish_accents(&full);
 
-    // 1. Apto Crédito
-    let neg_credit = norm.contains("no apto credito") || norm.contains("no es apto credito") || norm.contains("sin credito");
-    let pos_credit = norm.contains("apto credito") || norm.contains("apto banco") || norm.contains("credito hipotecario");
-    let apt_credit = pos_credit && !neg_credit;
+    // 1. Apto Crédito (con detección estricta de negaciones "Apto crédito: No")
+    let apt_credit = detect_apt_credit(&full);
 
     // 2. Estado
     let condition = if norm.contains("en construccion") || norm.contains("en pozo") {
@@ -870,13 +902,33 @@ pub fn build_featured_sale_title(
             }
         }
     }
-    if apt_credit || cached_regex(r"(?i)apto\s+credito\s*(?::\s*si)?").is_match(&ctx) && !ctx.contains("apto credito: no") {
+    let ptype_norm = fold_spanish_accents(ptype);
+    let is_cochera_type = ptype_norm.contains("cochera") || ptype_norm.contains("garage") || ptype_norm.contains("garaje");
+    let is_land_type = ptype_norm.contains("terreno") || ptype_norm.contains("lote") || ptype_norm.contains("campo");
+    let ctx_neg_credit = cached_regex(
+        r"(?i)(?:\bno\s+(?:es\s+)?apto\s+(?:para\s+)?credito\b|\bapto\s+(?:para\s+)?credito\s*[:=\-]?\s*no\b|\bsin\s+credito\b)",
+    ).is_match(&ctx);
+    let ctx_neg_swap = cached_regex(
+        r"(?i)(?:\bno\s+(?:acepta\s+|admite\s+|es\s+apto\s+|recibe\s+)?permuta\b|\b(?:acepta\s+|apto\s+)?permuta\s*[:=\-]?\s*no\b|\bsin\s+permuta\b)",
+    ).is_match(&ctx);
+    let ctx_neg_cochera = cached_regex(
+        r"(?i)(?:\bsin\s+cochera\b|\bcocheras?\s*[:=\-]?\s*(?:0|no)\b|\bgarages?\s*[:=\-]?\s*(?:0|no)\b|\bno\s+(?:tiene|posee|incluye)\s+cochera\b)",
+    ).is_match(&ctx);
+
+    if (accepts_swap || detect_accepts_swap(&ctx)) && !ctx_neg_swap {
+        scored.push((92, "APTO PERMUTA".into()));
+    }
+    if (apt_credit || detect_apt_credit(&ctx)) && !ctx_neg_credit && !is_land_type && !is_cochera_type {
         scored.push((90, "APTO CRÉDITO".into()));
     }
     if ctx.contains("piscina") || ctx.contains("pileta") {
         scored.push((85, "CON PISCINA".into()));
     }
-    if cached_regex(r"(?i)cochera|garage|garaje").is_match(&ctx) && !ctx.contains("sin cochera") {
+    if !is_cochera_type
+        && !is_land_type
+        && cached_regex(r"(?i)\b(?:cocheras?|garages?|garajes?)\b").is_match(&ctx)
+        && !ctx_neg_cochera
+    {
         scored.push((80, "CON COCHERA".into()));
     }
     if ctx.contains("terraza") && ctx.contains("parrilla") {
@@ -896,15 +948,14 @@ pub fn build_featured_sale_title(
     } else if ctx.contains("reciclad") {
         scored.push((62, "RECICLADA".into()));
     }
-    if accepts_swap || ctx.contains("acepta permuta") {
-        scored.push((55, "ACEPTA PERMUTA".into()));
-    }
     if ctx.contains("balcon") {
         scored.push((50, "CON BALCÓN".into()));
     }
 
     scored.sort_by(|a, b| b.0.cmp(&a.0));
-    let top_highlights: Vec<String> = scored.into_iter().take(2).map(|(_, s)| s).collect();
+    let has_swap = scored.iter().any(|(_, s)| s == "APTO PERMUTA");
+    let take_n = if has_swap { 3 } else { 2 };
+    let top_highlights: Vec<String> = scored.into_iter().take(take_n).map(|(_, s)| s).collect();
 
     let mut parts: Vec<String> = vec![format!("{} EN {}", ptype.to_uppercase(), op.to_uppercase())];
     if !top_highlights.is_empty() {
@@ -1145,5 +1196,52 @@ mod tests {
 
         assert_eq!(classify_property_origin("DEMO-1234", "Web", "", "DEMO-"), "Inmobiliaria propia");
         assert_eq!(classify_property_origin("DEMO-1234", "Web", "", "DEMO"), "Inmobiliaria propia");
+    }
+
+    #[test]
+    fn test_v141_credit_negation_cochera_type_and_permuta_title() {
+        assert!(!detect_apt_credit("Apto crédito: No | Cochera: 0"));
+        assert!(!detect_apt_credit("No es apto crédito hipotecario"));
+        assert!(detect_apt_credit("Apto crédito: Sí"));
+        assert!(!detect_accepts_swap("Permuta: No | No acepta permuta"));
+        assert!(detect_accepts_swap("Acepta permuta por departamento menor valor"));
+
+        // Cochera nunca debe decir "CON COCHERA" ni "APTO CRÉDITO"
+        let t_cochera = build_featured_sale_title(
+            "Cochera",
+            "Venta",
+            "Apto crédito: No | Cocheras: 1",
+            "",
+            "Sup. total: 14 m²",
+            "Cochera cubierta en edificio céntrico.",
+            "Centro",
+            "Rosario, Santa Fe",
+            false,
+            false,
+        );
+        assert!(!t_cochera.contains("CON COCHERA"), "got: {t_cochera}");
+        assert!(!t_cochera.contains("APTO CRÉDITO"), "got: {t_cochera}");
+
+        // Terreno con permuta debe mostrar APTO PERMUTA y no APTO CRÉDITO ni CON COCHERA
+        let t_lote = build_featured_sale_title(
+            "Terreno",
+            "Venta",
+            "Apto crédito: No | Acepta permuta: Sí",
+            "",
+            "Sup. terreno: 300 m²",
+            "Lote ideal desarrollo, acepta permuta.",
+            "Fisherton",
+            "Rosario, Santa Fe",
+            false,
+            true,
+        );
+        assert!(t_lote.contains("APTO PERMUTA"), "got: {t_lote}");
+        assert!(!t_lote.contains("APTO CRÉDITO"), "got: {t_lote}");
+        assert!(!t_lote.contains("CON COCHERA"), "got: {t_lote}");
+
+        // Descripción con encabezado interno "UBICACIÓN" no debe cortarse
+        let raw_desc = "CASA 2 DORMITORIOS\nUBICACIÓN\nSUIPACHA Y RUEDA\nDESCRIPCIÓN\nPatio con jardín y terraza.";
+        let cleaned = sanitize_property_description(raw_desc);
+        assert!(cleaned.contains("Patio con jardín y terraza."), "got: {cleaned}");
     }
 }

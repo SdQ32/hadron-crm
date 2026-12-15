@@ -171,7 +171,7 @@
       '👥 Nuevo Cliente (Calificación A / B / C)',
       'btnOpenModalAddClient',
       '+ Nuevo Cliente',
-      document.querySelector('#crmClientes > div:first-child > div:last-child'),
+      document.getElementById('clientsDbToolbar') || document.querySelector('#crmClientes > div:first-child > div:last-child'),
       [
         { id: 'clName', label: 'Nombre y apellido *', span2: true },
         { id: 'clRating', label: 'Calificación (A / B / C)' },
@@ -186,19 +186,17 @@
       ]
     );
 
-    // 2. Seguimiento de Consultas y Matching (buscador a la izquierda del botón + Nueva Consulta + form plano editable)
-    const consHeader = document.querySelector('#crmConsultas > div:first-child');
-    const consActions = consHeader ? consHeader.querySelector(':scope > div:last-child') : null;
-    if (consHeader) {
-      consHeader.className = 'flex flex-wrap items-center justify-between gap-3';
-      const h2 = consHeader.querySelector('h2');
-      if (h2) h2.textContent = 'Seguimiento de Consultas y Búsquedas';
-    }
+    // 2. Seguimiento de Consultas y Matching (con Título de búsqueda + múltiples propiedades y clientes vinculados)
+    const consActions = document.getElementById('inquiriesDbToolbar') || document.querySelector('#crmConsultas > div:first-child > div:last-child');
     const inqFormEl = document.getElementById('formAddInquiry');
     if (inqFormEl && !inqFormEl.dataset.hadronFlattened) {
       inqFormEl.dataset.hadronFlattened = '1';
       const submitBtn = inqFormEl.querySelector('button[type="submit"]');
-      const orderedIds = ['inqName', 'inqDate', 'inqPhone', 'inqChannel', 'inqPropCode', 'inqBusinessType', 'inqTag', 'inqLoyalty', 'inqCurrency', 'inqBudget', 'inqNotes'];
+      const orderedIds = [
+        'inqName', 'inqSearchTitle', 'inqDate', 'inqPhone', 'inqChannel',
+        'inqBusinessType', 'inqTag', 'inqLoyalty', 'inqCurrency', 'inqBudget',
+        'inqPropsMultiWrap', 'inqClientsMultiWrap', 'inqNotes'
+      ];
       const nodes = orderedIds.map(id => document.getElementById(id)).filter(Boolean);
       inqFormEl.innerHTML = '';
       nodes.forEach(n => {
@@ -214,21 +212,23 @@
     wrapFormIntoModal(
       'formAddInquiry',
       'modalCrmAddInquiry',
-      '💬 Nueva Consulta y Matching',
+      '💬 Nueva Consulta y Búsqueda',
       'btnOpenModalAddInquiry',
       '+ Nueva Consulta',
-      consActions || consHeader,
+      consActions,
       [
-        { id: 'inqName', label: 'Nombre del interesado *' },
+        { id: 'inqName', label: 'Nombre del cliente *' },
+        { id: 'inqSearchTitle', label: 'Título de la búsqueda' },
         { id: 'inqDate', label: 'Fecha de consulta' },
         { id: 'inqPhone', label: 'Teléfono / WhatsApp' },
-        { id: 'inqChannel', label: 'Canal de ingreso' },
-        { id: 'inqPropCode', label: 'Propiedad consultada' },
-        { id: 'inqBusinessType', label: 'Tipo de operación' },
-        { id: 'inqTag', label: 'Clasificación (POT / C / BDD)' },
+        { id: 'inqChannel', label: 'Medio / Canal' },
+        { id: 'inqBusinessType', label: 'Tipo de negocio' },
+        { id: 'inqTag', label: 'Tag (POT / C / BDD)' },
         { id: 'inqLoyalty', label: 'Estado de fidelización' },
         { id: 'inqCurrency', label: 'Moneda presupuesto' },
         { id: 'inqBudget', label: 'Presupuesto máximo' },
+        { id: 'inqPropsMultiWrap', label: 'Propiedades consultadas (podés sumar varias)', span2: true },
+        { id: 'inqClientsMultiWrap', label: 'Clientes vinculados adicionales', span2: true },
         { id: 'inqNotes', label: 'Detalle de búsqueda / Notas', span2: true }
       ]
     );
@@ -328,14 +328,25 @@
       if (h2) h2.textContent = '📆 Agenda Semanal (Lunes a Domingo)';
     }
 
-    // Bloque 50/50 debajo del título
+    // Header derecho con switcher Tablero / Gráficos + botón rápido + Acción
+    const headerActions = document.createElement('div');
+    headerActions.className = 'flex items-center gap-2 flex-wrap';
+    headerActions.innerHTML = `
+      <div class="cu-segmented inline-flex gap-1 text-xs font-medium">
+        <button type="button" id="btnAgendaViewBoard" data-agenda-view="board" class="cu-seg-btn active px-3 py-1">📋 Tablero semanal</button>
+        <button type="button" id="btnAgendaViewCharts" data-agenda-view="charts" class="cu-seg-btn px-3 py-1">📊 Gráficos</button>
+      </div>
+      <button type="button" id="btnOpenWkActionModal" class="cu-btn-primary px-3 py-1.5 text-xs font-semibold">+ Registrar acción</button>
+    `;
+    topHeader.appendChild(headerActions);
+
+    // Panel superior limpio de selección de Mes/Año + Semanas + Días de la semana (sin formulario fijo)
     const split50 = document.createElement('div');
     split50.id = 'hadronAgendaSplit50';
-    split50.className = 'hadron-agenda-split-50';
+    split50.className = 'space-y-3';
 
-    // 50% IZQUIERDO: Mes + Año + Detalle de semana arriba; Selector de semanas debajo
     const leftPane = document.createElement('div');
-    leftPane.className = 'hadron-agenda-left cu-elevated p-3.5 space-y-3';
+    leftPane.className = 'cu-elevated p-3.5 space-y-3';
     if (monthRow) {
       monthRow.className = 'flex flex-wrap items-center gap-2';
       leftPane.appendChild(monthRow);
@@ -345,20 +356,36 @@
       leftPane.appendChild(weekBtns);
     }
 
-    // 50% DERECHO: Selector de días + Botonera de acciones + 2 formularios debajo
-    const rightPane = document.createElement('div');
-    rightPane.className = 'hadron-agenda-right cu-elevated p-3.5 space-y-2.5';
+    // Franja interactiva de los 7 días de la semana (clic en un día abre el modal flotante con esa fecha)
+    const dayStripWrap = document.createElement('div');
+    dayStripWrap.className = 'space-y-1.5 pt-1 border-t border-white/10';
+    dayStripWrap.innerHTML = `
+      <div class="flex items-center justify-between text-[11px] text-[#98989d]">
+        <span>Tocá un día de la semana (o la semana activa) para registrar acciones en la ventana flotante</span>
+      </div>
+      <div id="wkDayButtonsStrip" class="grid grid-cols-7 gap-1.5"></div>
+    `;
+    leftPane.appendChild(dayStripWrap);
+    split50.appendChild(leftPane);
 
-    // Selector de días superior removido en v1.3.1 (se utiliza el selector integrado en la grilla semanal).
+    // Contenedor de vista de Gráficos Semanales (oculto por defecto)
+    const chartsWrap = document.createElement('div');
+    chartsWrap.id = 'wkChartsView';
+    chartsWrap.className = 'hidden space-y-4';
+    colsGrid.id = 'wkBoardColsGrid';
 
-    // Configurar el form inline dentro del 50% derecho
+    agendaSec.insertBefore(split50, colsGrid);
+    agendaSec.insertBefore(chartsWrap, colsGrid.nextSibling);
+    if (controlsWrap) controlsWrap.remove();
+
+    // Ventana flotante (Modal) para la botonera de Contactación / Seguimientos / Comercialización + Cantidad
     catSel.classList.add('hidden');
     actSel.classList.add('hidden');
-    form.className = 'space-y-2.5';
+    form.className = 'space-y-3';
 
     const board = document.createElement('div');
     board.id = 'wkSectorBoard';
-    board.className = 'space-y-2';
+    board.className = 'space-y-2.5';
     const sectorMeta = [
       { key: 'Contactación', color: '#64d2ff', cls: 'active-c', icon: '📞' },
       { key: 'Seguimientos', color: '#d8b4fe', cls: 'active-s', icon: '🔁' },
@@ -375,26 +402,118 @@
           </div>
         `).join('')}
       </div>
-      <div id="wkSelectedActionBadge" class="text-[11px] font-semibold text-[#64d2ff] px-2.5 py-1 rounded-lg bg-[#0a84ff]/15 border border-[#0a84ff]/30">
+      <div id="wkSelectedActionBadge" class="text-[11px] font-semibold text-[#64d2ff] px-2.5 py-1.5 rounded-lg bg-[#0a84ff]/15 border border-[#0a84ff]/30">
         Seleccionada: Contactación · Llamado telefónico
       </div>
     `;
 
-    // Fila inferior con los 2 campos (Etiquetado/Matching + Notas) y botón Registrar
+    // Fila de campos: Fecha + Vínculo + Detalle + Cantidad (por defecto 1) + Registrar
     const inputsRow = document.createElement('div');
-    inputsRow.className = 'grid grid-cols-1 sm:grid-cols-12 gap-2 items-center';
-    if (tagInp) { tagInp.classList.add('sm:col-span-5'); inputsRow.appendChild(tagInp); }
-    if (notesInp) { notesInp.classList.add('sm:col-span-5'); inputsRow.appendChild(notesInp); }
-    if (submitBtn) { submitBtn.classList.add('sm:col-span-2', 'w-full'); inputsRow.appendChild(submitBtn); }
+    inputsRow.className = 'grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end';
+
+    const dateCol = document.createElement('div');
+    dateCol.className = 'sm:col-span-3';
+    dateCol.innerHTML = `<label class="block text-[10px] text-[#98989d] mb-1">Fecha de la acción</label><input id="wkModalDateInput" type="date" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />`;
+    inputsRow.appendChild(dateCol);
+
+    const tagCol = document.createElement('div');
+    tagCol.className = 'sm:col-span-4';
+    tagCol.innerHTML = `<label class="block text-[10px] text-[#98989d] mb-1">Vincular cliente, propiedad o nota</label>`;
+    if (tagInp) {
+      tagInp.className = 'cu-input w-full px-2.5 py-1.5 text-xs';
+      tagCol.appendChild(tagInp);
+    }
+    inputsRow.appendChild(tagCol);
+
+    const qtyCol = document.createElement('div');
+    qtyCol.className = 'sm:col-span-2';
+    qtyCol.innerHTML = `<label class="block text-[10px] text-[#98989d] mb-1" title="Duplica esta acción la cantidad de veces indicada">Cantidad</label><input id="wkActionQty" type="number" min="1" max="50" value="1" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code font-bold text-center text-[#64d2ff]" />`;
+    inputsRow.appendChild(qtyCol);
+
+    const notesCol = document.createElement('div');
+    notesCol.className = 'sm:col-span-3';
+    notesCol.innerHTML = `<label class="block text-[10px] text-[#98989d] mb-1">Detalle / observación</label>`;
+    if (notesInp) {
+      notesInp.className = 'cu-input w-full px-2.5 py-1.5 text-xs';
+      notesCol.appendChild(notesInp);
+    }
+    inputsRow.appendChild(notesCol);
+
+    const footerRow = document.createElement('div');
+    footerRow.className = 'flex items-center justify-end gap-2 pt-2 border-t border-white/10';
+    const cancelModalBtn = document.createElement('button');
+    cancelModalBtn.type = 'button';
+    cancelModalBtn.id = 'btnCancelWkActionModal';
+    cancelModalBtn.className = 'cu-btn-secondary px-3.5 py-1.5 text-xs font-medium';
+    cancelModalBtn.textContent = 'Cancelar';
+    footerRow.appendChild(cancelModalBtn);
+    if (submitBtn) {
+      submitBtn.className = 'cu-btn-primary px-4 py-1.5 text-xs font-semibold';
+      footerRow.appendChild(submitBtn);
+    }
 
     form.insertBefore(board, form.firstChild);
     form.appendChild(inputsRow);
-    rightPane.appendChild(form);
+    form.appendChild(footerRow);
 
-    split50.appendChild(leftPane);
-    split50.appendChild(rightPane);
-    agendaSec.insertBefore(split50, colsGrid);
-    if (controlsWrap) controlsWrap.remove();
+    const modalOverlay = document.createElement('div');
+    modalOverlay.id = 'wkActionFloatingModal';
+    modalOverlay.className = 'hadron-crm-modal-backdrop';
+    modalOverlay.innerHTML = `
+      <div class="cu-card p-5 w-full max-w-3xl max-h-[88dvh] overflow-y-auto space-y-3 border border-white/15 shadow-2xl" style="background:rgba(28,28,30,0.97);backdrop-filter:blur(18px);">
+        <div class="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+          <div>
+            <h3 class="text-sm font-bold text-white">Registrar Actividad Semanal</h3>
+            <p id="wkModalSubtitle" class="text-[11px] text-[#64d2ff] font-mono-code mt-0.5"></p>
+          </div>
+          <button type="button" id="btnCloseWkActionModal" class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white text-sm font-bold flex items-center justify-center">×</button>
+        </div>
+        <div id="wkModalFormHost"></div>
+      </div>
+    `;
+    document.body.appendChild(modalOverlay);
+    modalOverlay.querySelector('#wkModalFormHost').appendChild(form);
+
+    const closeWkModal = () => modalOverlay.classList.remove('open');
+    const openWkModal = (isoDate, labelText) => {
+      const hiddenDate = document.getElementById('wkCalendarPick');
+      const modalDate = document.getElementById('wkModalDateInput');
+      const qtyEl = document.getElementById('wkActionQty');
+      const subEl = document.getElementById('wkModalSubtitle');
+      const chosen = isoDate || (hiddenDate && hiddenDate.value) || new Date().toISOString().slice(0, 10);
+      if (hiddenDate) hiddenDate.value = chosen;
+      if (modalDate) modalDate.value = chosen;
+      if (qtyEl) qtyEl.value = '1';
+      if (subEl) subEl.textContent = labelText ? `${labelText} (${chosen})` : `Fecha seleccionada: ${chosen}`;
+      syncCombinedDatalist();
+      modalOverlay.classList.add('open');
+    };
+    window.HadronOpenWeekActionModal = openWkModal;
+    window.HadronCloseWeekActionModal = closeWkModal;
+
+    document.getElementById('wkModalDateInput')?.addEventListener('change', (ev) => {
+      const hiddenDate = document.getElementById('wkCalendarPick');
+      if (hiddenDate && ev.target.value) hiddenDate.value = ev.target.value;
+    });
+    document.getElementById('btnOpenWkActionModal')?.addEventListener('click', () => openWkModal());
+    document.getElementById('btnCloseWkActionModal')?.addEventListener('click', closeWkModal);
+    cancelModalBtn.addEventListener('click', closeWkModal);
+    modalOverlay.addEventListener('mousedown', (ev) => { if (ev.target === modalOverlay) closeWkModal(); });
+
+    // Switcher Tablero semanal <-> Gráficos
+    const setAgendaView = (mode) => {
+      window._hadronAgendaViewMode = mode;
+      document.getElementById('btnAgendaViewBoard')?.classList.toggle('active', mode === 'board');
+      document.getElementById('btnAgendaViewCharts')?.classList.toggle('active', mode === 'charts');
+      split50.classList.toggle('hidden', mode === 'charts');
+      colsGrid.classList.toggle('hidden', mode === 'charts');
+      chartsWrap.classList.toggle('hidden', mode !== 'charts');
+      if (mode === 'charts' && window.HadronV5?.renderWeeklyAgendaCharts) {
+        window.HadronV5.renderWeeklyAgendaCharts();
+      }
+    };
+    document.getElementById('btnAgendaViewBoard')?.addEventListener('click', () => setAgendaView('board'));
+    document.getElementById('btnAgendaViewCharts')?.addEventListener('click', () => setAgendaView('charts'));
 
     const selectAction = (btn) => {
       const cat = btn.dataset.secCat;

@@ -167,13 +167,15 @@
   }
 
   function getBrokerSettings() {
+    const cfg = (window.HadronApp && window.HadronApp.state && window.HadronApp.state.config) || {};
     const include = localStorage.getItem('hadron_pdf_include_broker');
-    const agency = localStorage.getItem('hadron_pdf_broker_agency') || DEFAULT_BROKER_AGENCY;
-    const cred = localStorage.getItem('hadron_pdf_broker_credential') || DEFAULT_BROKER_CREDENTIAL;
+    const agency = localStorage.getItem('hadron_pdf_broker_agency') || cfg.broker_agency || DEFAULT_BROKER_AGENCY;
+    const cred = localStorage.getItem('hadron_pdf_broker_credential') || cfg.broker_credential || DEFAULT_BROKER_CREDENTIAL;
+    const incBool = include !== null ? (include === 'true') : (typeof cfg.pdf_include_broker === 'boolean' ? cfg.pdf_include_broker : true);
     return {
-      includeBroker: include === null ? true : include === 'true',
-      brokerAgency: agency.trim() || DEFAULT_BROKER_AGENCY,
-      brokerCredential: cred.trim() || DEFAULT_BROKER_CREDENTIAL
+      includeBroker: incBool,
+      brokerAgency: String(agency || '').trim() || DEFAULT_BROKER_AGENCY,
+      brokerCredential: String(cred || '').trim() || DEFAULT_BROKER_CREDENTIAL
     };
   }
 

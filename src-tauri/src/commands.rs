@@ -237,7 +237,7 @@ pub fn cmd_upload_property_photos(
                     .and_then(|v| v.as_str())
                     .unwrap_or(&code)
                     .to_string();
-                let photo_dir = st.root.join("propiedades").join(&folder_name);
+                let photo_dir = st.root.join("propiedades").join(&folder_name).join("fotos").join("general");
                 fs::create_dir_all(&photo_dir).map_err(|e| format!("Error creando carpeta de fotos: {e}"))?;
 
                 let mut photos_arr = obj
@@ -258,7 +258,8 @@ pub fn cmd_upload_property_photos(
                     fs::write(photo_dir.join(&final_name), &bytes)
                         .map_err(|e| format!("No se pudo guardar foto {final_name}: {e}"))?;
                     photos_arr.push(json!({
-                        "file": final_name,
+                        "file": format!("general/{final_name}"),
+                        "category": "General",
                         "included": true,
                         "isCover": photos_arr.is_empty()
                     }));
@@ -293,6 +294,143 @@ pub fn cmd_upload_property_photos(
     }))
 }
 
+fn photo_category_slug(cat: &str) -> String {
+    let folded = crate::text_cleaners::fold_spanish_accents(cat);
+    let mut slug = String::new();
+    let mut prev_us = false;
+    for ch in folded.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch);
+            prev_us = false;
+        } else if !prev_us && !slug.is_empty() {
+            slug.push('_');
+            prev_us = true;
+        }
+    }
+    let clean = slug.trim_matches('_').to_string();
+    if clean.is_empty() { "general".to_string() } else { clean }
+}
+
+fn sanitize_rel_photo_parts(raw: &str) -> Vec<String> {
+    raw.split(|c| c == '/' || c == '\\')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+        .map(|s| s.to_string())
+        .collect()
+}
+
+fn is_supported_photo_filename(name: &str) -> bool {
+    let low = name.to_lowercase();
+    low.ends_with(".jpg")
+        || low.ends_with(".jpeg")
+        || low.ends_with(".png")
+        || low.ends_with(".webp")
+        || low.ends_with(".gif")
+        || low.ends_with(".avif")
+}
+
+fn find_file_recursive_ci(dir: &Path, target_lower: &str, depth: usize) -> Option<PathBuf> {
+    if depth == 0 || !dir.is_dir() {
+        return None;
+    }
+    let entries = fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_file() {
+            if let Some(nm) = p.file_name().and_then(|s| s.to_str()) {
+                if nm.to_lowercase() == target_lower {
+                    return Some(p);
+                }
+            }
+        } else if p.is_dir() {
+            if let Some(found) = find_file_recursive_ci(&p, target_lower, depth - 1) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+fn resolve_existing_photo_path(prop_root: &Path, file_name: &str) -> Option<PathBuf> {
+    let parts = sanitize_rel_photo_parts(file_name);
+    if parts.is_empty() {
+        return None;
+    }
+    let basename = parts.last().cloned().unwrap_or_default();
+    let fotos_root = prop_root.join("fotos");
+
+    let mut rel_fotos = fotos_root.clone();
+    for p in &parts {
+        rel_fotos = rel_fotos.join(p);
+    }
+    if rel_fotos.is_file() {
+        return Some(rel_fotos);
+    }
+
+    let mut rel_prop = prop_root.to_path_buf();
+    for p in &parts {
+        rel_prop = rel_prop.join(p);
+    }
+    if rel_prop.is_file() {
+        return Some(rel_prop);
+    }
+
+    let candidates = [
+        fotos_root.join(&basename),
+        prop_root.join(&basename),
+        fotos_root.join("general").join(&basename),
+        fotos_root.join("descartadas").join(&basename),
+    ];
+    for c in candidates {
+        if c.is_file() {
+            return Some(c);
+        }
+    }
+
+    let target_low = basename.to_lowercase();
+    if let Some(found) = find_file_recursive_ci(&fotos_root, &target_low, 4) {
+        return Some(found);
+    }
+    find_file_recursive_ci(prop_root, &target_low, 3)
+}
+
+fn move_photo_file_safe(src: &Path, dst: &Path) -> Result<bool, String> {
+    if src == dst {
+        return Ok(false);
+    }
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Error creando carpeta destino: {e}"))?;
+    }
+    if dst.is_file() {
+        let _ = fs::remove_file(dst);
+    }
+    if fs::rename(src, dst).is_err() {
+        fs::copy(src, dst).map_err(|e| format!("No se pudo copiar foto al moverla: {e}"))?;
+        let _ = fs::remove_file(src);
+    }
+    Ok(true)
+}
+
+fn collect_all_images_under(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth == 0 || !dir.is_dir() {
+        return;
+    }
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                if let Some(nm) = p.file_name().and_then(|s| s.to_str()) {
+                    if is_supported_photo_filename(nm) {
+                        out.push(p);
+                    }
+                }
+            } else if p.is_dir() {
+                collect_all_images_under(&p, depth - 1, out);
+            }
+        }
+    }
+}
+
 #[tauri::command]
 pub fn cmd_read_photo_data_url(
     app: tauri::AppHandle,
@@ -304,15 +442,15 @@ pub fn cmd_read_photo_data_url(
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or(&folder_name);
-    let safe_file = Path::new(&file_name)
+    let prop_root = st.root.join("propiedades").join(safe_folder);
+    let p = resolve_existing_photo_path(&prop_root, &file_name)
+        .ok_or_else(|| format!("Foto no encontrada: {file_name}"))?;
+    let bytes = fs::read(&p).map_err(|e| format!("No se pudo leer foto: {e}"))?;
+    let lower = p
         .file_name()
         .and_then(|s| s.to_str())
-        .unwrap_or(&file_name);
-    let p_fotos = st.root.join("propiedades").join(safe_folder).join("fotos").join(safe_file);
-    let p_direct = st.root.join("propiedades").join(safe_folder).join(safe_file);
-    let p = if p_fotos.is_file() { p_fotos } else { p_direct };
-    let bytes = fs::read(&p).map_err(|e| format!("No se pudo leer foto: {e}"))?;
-    let lower = safe_file.to_lowercase();
+        .unwrap_or(&file_name)
+        .to_lowercase();
     let mime = if lower.ends_with(".png") {
         "image/png"
     } else if lower.ends_with(".webp") {
@@ -324,6 +462,255 @@ pub fn cmd_read_photo_data_url(
     };
     let data_url = format!("data:{mime};base64,{}", encode_base64(&bytes));
     Ok(json!({ "status": "ok", "data_url": data_url }))
+}
+
+#[tauri::command]
+pub fn cmd_move_property_photo(
+    app: tauri::AppHandle,
+    folder_name: String,
+    current_file: String,
+    target_category: String,
+    included: bool,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let safe_folder = Path::new(&folder_name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&folder_name);
+    let parts = sanitize_rel_photo_parts(&current_file);
+    let Some(basename) = parts.last().cloned() else {
+        return Err("Nombre de archivo inválido.".into());
+    };
+    let prop_root = st.root.join("propiedades").join(safe_folder);
+    let target_sub = if included {
+        photo_category_slug(&target_category)
+    } else {
+        "descartadas".to_string()
+    };
+    let dst_dir = prop_root.join("fotos").join(&target_sub);
+    fs::create_dir_all(&dst_dir).map_err(|e| format!("Error creando carpeta destino: {e}"))?;
+    let dst = dst_dir.join(&basename);
+
+    let mut moved = false;
+    let mut found = false;
+    if let Some(src) = resolve_existing_photo_path(&prop_root, &current_file) {
+        found = true;
+        moved = move_photo_file_safe(&src, &dst)?;
+    }
+
+    let new_rel = format!("{target_sub}/{basename}");
+    append_structured_log(
+        &st.log_file(),
+        if found { "OK" } else { "WARNING" },
+        "MOVE_PHOTO",
+        &format!("Mover foto a propiedades/{safe_folder}/fotos/{target_sub}/"),
+        &format!("file={new_rel}, found={found}, moved={moved}, included={included}"),
+    );
+
+    Ok(json!({
+        "status": "ok",
+        "found": found,
+        "moved": moved,
+        "file": new_rel
+    }))
+}
+
+#[tauri::command]
+pub fn cmd_sync_property_photos(
+    app: tauri::AppHandle,
+    code: String,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let mut db = st.load_database()?;
+    let mut moved_count: usize = 0;
+    let mut discovered_count: usize = 0;
+    let mut discarded_count: usize = 0;
+    let mut folder_out = String::new();
+
+    if let Some(arr) = db.get_mut("properties").and_then(|v| v.as_array_mut()) {
+        if let Some(prop) = arr
+            .iter_mut()
+            .find(|p| p.get("code").and_then(|v| v.as_str()) == Some(code.as_str()))
+        {
+            if let Some(obj) = prop.as_object_mut() {
+                ensure_property_defaults(obj, &code);
+                let folder_name = obj
+                    .get("folderName")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&code)
+                    .to_string();
+                let safe_folder = Path::new(&folder_name)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&folder_name)
+                    .to_string();
+                folder_out = safe_folder.clone();
+
+                let prop_root = st.root.join("propiedades").join(&safe_folder);
+                let fotos_root = prop_root.join("fotos");
+                fs::create_dir_all(fotos_root.join("general"))
+                    .map_err(|e| format!("Error creando carpeta fotos/general: {e}"))?;
+
+                let mut photos_arr = obj
+                    .get("photos")
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_default();
+
+                let mut tracked_lower: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+                // 1. Reorganizar físicamente todas las fotos ya registradas en la propiedad
+                for ph in photos_arr.iter_mut() {
+                    if let Some(pobj) = ph.as_object_mut() {
+                        let cur_file = pobj
+                            .get("file")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                            .or_else(|| pobj.get("name").and_then(|v| v.as_str()))
+                            .unwrap_or("")
+                            .to_string();
+                        if cur_file.is_empty() {
+                            continue;
+                        }
+                        let parts = sanitize_rel_photo_parts(&cur_file);
+                        let Some(basename) = parts.last().cloned() else {
+                            continue;
+                        };
+                        let included = pobj.get("included").and_then(|v| v.as_bool()).unwrap_or(true);
+                        let cat_str = pobj
+                            .get("category")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.trim())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or("General")
+                            .to_string();
+                        let target_sub = if included {
+                            photo_category_slug(&cat_str)
+                        } else {
+                            discarded_count += 1;
+                            "descartadas".to_string()
+                        };
+                        let dst = fotos_root.join(&target_sub).join(&basename);
+                        if let Some(src) = resolve_existing_photo_path(&prop_root, &cur_file) {
+                            if move_photo_file_safe(&src, &dst).unwrap_or(false) {
+                                moved_count += 1;
+                            }
+                        }
+                        let new_rel = format!("{target_sub}/{basename}");
+                        pobj.insert("file".into(), json!(new_rel.clone()));
+                        pobj.insert("category".into(), json!(cat_str));
+                        pobj.insert("webUrl".into(), json!(format!("/media/{safe_folder}/fotos/{new_rel}")));
+                        tracked_lower.insert(basename.to_lowercase());
+                    }
+                }
+
+                // 2. Descubrir imágenes nuevas en disco dentro de propiedades/<folder> y ordenarlas
+                let mut disk_images: Vec<PathBuf> = Vec::new();
+                collect_all_images_under(&prop_root, 4, &mut disk_images);
+                for img_path in disk_images {
+                    let Some(basename) = img_path.file_name().and_then(|s| s.to_str()).map(|s| s.to_string()) else {
+                        continue;
+                    };
+                    if tracked_lower.contains(&basename.to_lowercase()) {
+                        continue;
+                    }
+                    let parent_name = img_path
+                        .parent()
+                        .and_then(|p| p.file_name())
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("")
+                        .to_lowercase();
+                    let is_disc = parent_name == "descartadas";
+                    let (target_sub, cat_label, inc_val) = if is_disc {
+                        discarded_count += 1;
+                        ("descartadas".to_string(), "General".to_string(), false)
+                    } else if !parent_name.is_empty()
+                        && parent_name != "fotos"
+                        && parent_name != safe_folder.to_lowercase()
+                    {
+                        let slug = photo_category_slug(&parent_name);
+                        let mut chars = parent_name.chars();
+                        let pretty = match chars.next() {
+                            Some(f) => format!("{}{}", f.to_uppercase(), chars.as_str().replace('_', " ")),
+                            None => "General".to_string(),
+                        };
+                        (slug, pretty, true)
+                    } else {
+                        ("general".to_string(), "General".to_string(), true)
+                    };
+                    let dst = fotos_root.join(&target_sub).join(&basename);
+                    if move_photo_file_safe(&img_path, &dst).unwrap_or(false) {
+                        moved_count += 1;
+                    }
+                    let new_rel = format!("{target_sub}/{basename}");
+                    photos_arr.push(json!({
+                        "file": new_rel,
+                        "name": basename,
+                        "category": cat_label,
+                        "included": inc_val,
+                        "isCover": photos_arr.is_empty(),
+                        "webUrl": format!("/media/{safe_folder}/fotos/{target_sub}/{basename}")
+                    }));
+                    tracked_lower.insert(basename.to_lowercase());
+                    discovered_count += 1;
+                }
+
+                obj.insert("photos".into(), Value::Array(photos_arr));
+            }
+        } else {
+            return Err(format!("No se encontró la propiedad {code}"));
+        }
+    }
+
+    st.save_database(&db)?;
+    let reloaded = st.load_database()?;
+    let props = reloaded.get("properties").cloned().unwrap_or_else(|| json!([]));
+
+    append_structured_log(
+        &st.log_file(),
+        "OK",
+        "SYNC_PHOTOS",
+        "Releer y distribuir fotos en carpetas de categorías y descartadas",
+        &format!("Propiedad {code}: {moved_count} movidas, {discovered_count} nuevas, {discarded_count} descartadas"),
+    );
+
+    Ok(json!({
+        "status": "ok",
+        "folder": folder_out,
+        "moved": moved_count,
+        "discovered": discovered_count,
+        "discarded": discarded_count,
+        "properties": props
+    }))
+}
+
+#[tauri::command]
+pub fn cmd_delete_property_folders(
+    app: tauri::AppHandle,
+    folders: Vec<String>,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let props_root = st.root.join("propiedades");
+    let mut deleted: usize = 0;
+    for raw_folder in folders {
+        let trimmed = raw_folder.trim();
+        if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+            continue;
+        }
+        let Some(safe_name) = Path::new(trimmed).file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if safe_name.is_empty() || safe_name == "." || safe_name == ".." {
+            continue;
+        }
+        let target = props_root.join(safe_name);
+        if target.is_dir() && fs::remove_dir_all(&target).is_ok() {
+            deleted += 1;
+        }
+    }
+    Ok(json!({ "status": "ok", "deleted": deleted }))
 }
 
 #[tauri::command]
@@ -553,6 +940,9 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
     if let Some(cr) = payload.get("broker_credential").and_then(|v| v.as_str()) {
         cfg.broker_credential = Some(cr.trim().to_string());
     }
+    if let Some(pib) = payload.get("pdf_include_broker").and_then(|v| v.as_bool()) {
+        cfg.pdf_include_broker = Some(pib);
+    }
     if let Some(pc) = payload.get("profile_configured").and_then(|v| v.as_bool()) {
         cfg.profile_configured = Some(pc);
     }
@@ -717,35 +1107,110 @@ pub fn cmd_notifications_due() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn cmd_backup_export(app: tauri::AppHandle) -> Result<Value, String> {
+pub async fn cmd_backup_export(app: tauri::AppHandle) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
     let cfg = WorkspaceStorage::load_config(&app);
-    let (zip_path, count, bytes) = create_manual_backup_zip_with_bytes(&st, Some(&cfg))?;
+
+    if WorkspaceStorage::is_mobile() {
+        let (zip_path, count, bytes) = create_manual_backup_zip_with_bytes(&st, Some(&cfg))?;
+        append_structured_log(
+            &st.log_file(),
+            "OK",
+            "BACKUP_EXPORT",
+            "Generar backup ZIP local y compartir en móvil",
+            &format!(
+                "Archivo {} ({count} propiedades, {} bytes)",
+                zip_path.file_name().and_then(|n| n.to_str()).unwrap_or("backup.zip"),
+                bytes.len()
+            ),
+        );
+        let mut resp = json!({
+            "status": "ok",
+            "filename": zip_path.file_name().and_then(|n| n.to_str()).unwrap_or("backup.zip"),
+            "path": zip_path.to_string_lossy(),
+            "folder": zip_path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
+            "count": count,
+            "is_mobile": true,
+            "inside_workspace_warning": false
+        });
+        if let Some(obj) = resp.as_object_mut() {
+            obj.insert("zip_base64".into(), json!(crate::backups::encode_base64(&bytes)));
+        }
+        return Ok(resp);
+    }
+
+    // Desktop: preguntar al usuario dónde guardar el backup (sugiriendo Escritorio/Documentos fuera de la carpeta de datos)
+    let default_name = format!(
+        "HADRON_Backup_{}.zip",
+        chrono::Local::now().format("%Y%m%d_%H%M%S")
+    );
+    let default_dir = dirs::desktop_dir()
+        .or_else(dirs::document_dir)
+        .unwrap_or_else(|| st.root.parent().unwrap_or(&st.root).to_path_buf());
+
+    let app_clone = app.clone();
+    let default_name_clone = default_name.clone();
+    let default_dir_clone = default_dir.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        app_clone
+            .dialog()
+            .file()
+            .set_title("Guardar Backup HADRON (recomendado fuera de la carpeta de datos)")
+            .set_directory(default_dir_clone)
+            .set_file_name(&default_name_clone)
+            .add_filter("Backup HADRON (.zip)", &["zip"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| format!("Error abriendo selector de guardado: {e}"))?;
+
+    let Some(file_path) = picked else {
+        return Ok(json!({ "status": "cancelled", "cancelled": true }));
+    };
+
+    let mut chosen_path = file_path
+        .into_path()
+        .map_err(|_| "La ubicación elegida no es una ruta local válida.".to_string())?;
+    if chosen_path.extension().and_then(|e| e.to_str()).map(|e| !e.eq_ignore_ascii_case("zip")).unwrap_or(true) {
+        chosen_path.set_extension("zip");
+    }
+
+    let (temp_zip_path, count, bytes) = create_manual_backup_zip_with_bytes(&st, Some(&cfg))?;
+    if chosen_path != temp_zip_path {
+        crate::storage::atomic_write_bytes(&chosen_path, &bytes)?;
+        let _ = fs::remove_file(&temp_zip_path);
+    }
+
+    let inside_workspace = chosen_path.starts_with(&st.root);
+    let fname = chosen_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("backup.zip")
+        .to_string();
+
     append_structured_log(
         &st.log_file(),
         "OK",
         "BACKUP_EXPORT",
-        "Generar backup ZIP local (y compartir en Android)",
+        "Generar backup ZIP en destino elegido por el usuario",
         &format!(
-            "Archivo {} ({count} propiedades, {} bytes)",
-            zip_path.file_name().and_then(|n| n.to_str()).unwrap_or("backup.zip"),
+            "Archivo {} en {} ({count} propiedades, {} bytes, dentro_workspace={inside_workspace})",
+            fname,
+            chosen_path.display(),
             bytes.len()
         ),
     );
-    let mut resp = json!({
+
+    Ok(json!({
         "status": "ok",
-        "filename": zip_path.file_name().and_then(|n| n.to_str()).unwrap_or("backup.zip"),
-        "path": zip_path.to_string_lossy(),
-        "folder": zip_path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
+        "filename": fname,
+        "path": chosen_path.to_string_lossy(),
+        "folder": chosen_path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
         "count": count,
-        "is_mobile": WorkspaceStorage::is_mobile()
-    });
-    if WorkspaceStorage::is_mobile() {
-        if let Some(obj) = resp.as_object_mut() {
-            obj.insert("zip_base64".into(), json!(encode_base64(&bytes)));
-        }
-    }
-    Ok(resp)
+        "is_mobile": false,
+        "inside_workspace_warning": inside_workspace
+    }))
 }
 
 #[tauri::command]

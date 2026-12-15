@@ -59,11 +59,24 @@ pub fn create_manual_backup_zip_with_bytes(
     let root_folder = format!("BACKUP_HADRON_v{APP_VERSION}_{stamp}");
     let zip_path = backup_dir.join(&zip_name);
 
-    // Recolectar todas las fotos y archivos de cartera bajo propiedades/
+    // Recolectar SOLO las carpetas de propiedades activas en db["properties"] (ignora carpetas residuales de propiedades borradas)
+    let active_folders: std::collections::HashSet<String> = props
+        .iter()
+        .filter_map(|p| {
+            let f = p.get("folderName").and_then(|v| v.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty())
+                .or_else(|| p.get("code").and_then(|v| v.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty()));
+            f.map(|s| s.to_string())
+        })
+        .collect();
     let props_dir = st.root.join("propiedades");
     let mut media_files: Vec<(String, PathBuf)> = Vec::new();
     if props_dir.is_dir() {
-        walk_collect_rel_files(&props_dir, &props_dir, &mut media_files);
+        for folder in &active_folders {
+            let fpath = props_dir.join(folder);
+            if fpath.is_dir() {
+                walk_collect_rel_files(&props_dir, &fpath, &mut media_files);
+            }
+        }
     }
 
     // Generar los 6 Excel ejecutivos y de seguimiento en memoria
@@ -154,7 +167,7 @@ pub fn create_manual_backup_zip_with_bytes(
                     .start_file(format!("{root_folder}/propiedades/{rel_path}"), entry_opts)
                     .is_ok()
                 {
-                    if zf.write_all(&file_bytes).is_ok() {
+                    if zf.write_all(&file_bytes).is_ok() && is_already_compressed_media(rel_path) {
                         photos_packed += 1;
                     }
                 }
@@ -413,43 +426,88 @@ pub fn restore_manual_backup_bytes(
             restored_notes += 1;
         }
     }
+    let restored_folders: std::collections::HashSet<String> = raw_db
+        .get("properties")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|p| {
+                    p.get("folderName").and_then(|v| v.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty())
+                        .or_else(|| p.get("code").and_then(|v| v.as_str()).map(|s| s.trim()).filter(|s| !s.is_empty()))
+                        .map(|s| s.to_string())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
     let mut photos_restored: usize = 0;
     let props_root = st.root.join("propiedades");
+    let _ = fs::create_dir_all(&props_root);
+    // Limpiar carpetas residuales de propiedades que no pertenecen al backup restaurado
+    if let Ok(entries) = fs::read_dir(&props_root) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                if let Some(dir_name) = p.file_name().and_then(|n| n.to_str()) {
+                    if !restored_folders.contains(dir_name) {
+                        let _ = fs::remove_dir_all(&p);
+                    }
+                }
+            }
+        }
+    }
     for (rel, bytes) in pending_media {
+        let top_folder = rel.split('/').next().unwrap_or("");
+        if !restored_folders.contains(top_folder) {
+            continue;
+        }
         let target = props_root.join(&rel);
         if let Some(parent) = target.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        if atomic_write_bytes(&target, &bytes).is_ok() {
+        if atomic_write_bytes(&target, &bytes).is_ok() && is_already_compressed_media(&rel) {
             photos_restored += 1;
         }
     }
 
     // Restaurar configuración del programa preservando la ruta local de este dispositivo
     let mut config_restored = false;
+    let mut restored_cfg_json: Option<Value> = None;
+    let pick_non_empty = |a: Option<String>, b: Option<String>| -> Option<String> {
+        match a {
+            Some(ref s) if !s.trim().is_empty() => a,
+            _ => b,
+        }
+    };
     if let (Some(restored_cfg), Some(app_handle)) = (raw_cfg_val, app) {
         let current_cfg = WorkspaceStorage::load_config(app_handle);
         let merged_cfg = HadronConfig {
-            workspace_dir: current_cfg.workspace_dir.or(restored_cfg.workspace_dir),
+            workspace_dir: pick_non_empty(current_cfg.workspace_dir, restored_cfg.workspace_dir),
             autosave_seconds: restored_cfg.autosave_seconds.or(current_cfg.autosave_seconds),
             first_run_configured: Some(true),
-            base_url: restored_cfg.base_url.or(current_cfg.base_url),
-            gemini_api_key: restored_cfg.gemini_api_key.or(current_cfg.gemini_api_key),
-            gemini_model: restored_cfg.gemini_model.or(current_cfg.gemini_model),
+            base_url: pick_non_empty(restored_cfg.base_url, current_cfg.base_url),
+            gemini_api_key: pick_non_empty(restored_cfg.gemini_api_key, current_cfg.gemini_api_key),
+            gemini_model: pick_non_empty(restored_cfg.gemini_model, current_cfg.gemini_model),
             dollar_cache: restored_cfg.dollar_cache.or(current_cfg.dollar_cache),
-            broker_agency: restored_cfg.broker_agency.or(current_cfg.broker_agency),
-            broker_credential: restored_cfg
-                .broker_credential
-                .or(current_cfg.broker_credential),
+            broker_agency: pick_non_empty(restored_cfg.broker_agency, current_cfg.broker_agency),
+            broker_credential: pick_non_empty(
+                restored_cfg.broker_credential,
+                current_cfg.broker_credential,
+            ),
             profile_configured: restored_cfg
                 .profile_configured
                 .or(current_cfg.profile_configured),
-            agency_code_prefix: restored_cfg
-                .agency_code_prefix
-                .or(current_cfg.agency_code_prefix),
+            agency_code_prefix: pick_non_empty(
+                restored_cfg.agency_code_prefix,
+                current_cfg.agency_code_prefix,
+            ),
+            pdf_include_broker: restored_cfg
+                .pdf_include_broker
+                .or(current_cfg.pdf_include_broker),
         };
         if WorkspaceStorage::save_config(app_handle, &merged_cfg).is_ok() {
             config_restored = true;
+            restored_cfg_json = serde_json::to_value(&merged_cfg).ok();
         }
     }
 
@@ -470,6 +528,7 @@ pub fn restore_manual_backup_bytes(
         "photos_restored": photos_restored,
         "restored_notes": restored_notes,
         "config_restored": config_restored,
+        "config": restored_cfg_json,
         "integrity_verified": integrity_verified,
         "sqlite_healthy": st.check_sqlite_integrity().unwrap_or(false),
         "database_sha256": actual_db_sha,

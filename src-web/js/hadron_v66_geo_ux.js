@@ -599,6 +599,35 @@
       const qCnt = document.getElementById('queueCount');
       if (qCnt) qCnt.textContent = `${filtered.length}/${(app.state.properties || []).length}`;
 
+      // Mostrar criterios detectados para el filtrado debajo de la búsqueda de Cartera local
+      const critBar = document.getElementById('propSearchCriteriaBar');
+      if (critBar) {
+        if (!rawQ) {
+          critBar.classList.add('hidden');
+          critBar.innerHTML = '';
+        } else {
+          const chips = [];
+          const intent = (window.HadronV8Search && typeof window.HadronV8Search.parseQueryIntent === 'function')
+            ? window.HadronV8Search.parseQueryIntent(rawQ)
+            : { tokens: rawQ.split(/\s+/).filter(Boolean) };
+          if (intent.currency) chips.push({ k: 'Moneda', v: intent.currency, cls: 'bg-[#30d158]/15 text-[#30d158] border-[#30d158]/30' });
+          if (intent.minPrice) chips.push({ k: 'Desde', v: Number(intent.minPrice).toLocaleString('es-AR'), cls: 'bg-[#0a84ff]/15 text-[#64d2ff] border-[#0a84ff]/30' });
+          if (intent.maxPrice) chips.push({ k: 'Hasta', v: Number(intent.maxPrice).toLocaleString('es-AR'), cls: 'bg-[#0a84ff]/15 text-[#64d2ff] border-[#0a84ff]/30' });
+          (intent.tokens || []).slice(0, 8).forEach(tok => {
+            chips.push({ k: '', v: tok, cls: 'bg-white/10 text-[#d1d1d6] border-white/15' });
+          });
+          if (chips.length) {
+            critBar.classList.remove('hidden');
+            critBar.innerHTML = `<span class="text-[10px] text-[#8e8e93] mr-0.5">Filtros:</span>` + chips.map(c =>
+              `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${c.cls}">${c.k ? `<span class="opacity-70">${esc(c.k)}:</span>` : ''}${esc(c.v)}</span>`
+            ).join('');
+          } else {
+            critBar.classList.add('hidden');
+            critBar.innerHTML = '';
+          }
+        }
+      }
+
       if (!filtered.length) {
         listEl.innerHTML = '<p class="p-6 text-xs text-[#98989d] text-center">Sin coincidencias.</p>';
         return;
@@ -638,7 +667,7 @@
             <span class="block text-[10px] text-[#98989d]">${(p.photos || []).filter(x => x.included).length} fotos</span>
           </div>`;
         b.addEventListener('click', () => {
-          app.state.selectedId = p.id;
+          if (window.HadronPropTabs) { window.HadronPropTabs.open(p.id); return; } app.state.selectedId = p.id;
           document.getElementById('deleteConfirmBar')?.classList.add('hidden');
           app.renderAll();
           if (window.HadronAndroidUX && typeof window.HadronAndroidUX.openPropertyDetail === 'function') {

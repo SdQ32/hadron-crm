@@ -690,17 +690,66 @@
         return String(va).localeCompare(String(vb), 'es', { numeric: true }) * dir;
       });
 
+      window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
+      const rowEls = [];
+      const isSelectionModeActive = () => Boolean(window._hadronPropSelectionMode || window._hadronSelectedPropIds.size > 0);
+      const syncSelectionUi = () => {
+        const n = window._hadronSelectedPropIds.size;
+        const active = isSelectionModeActive();
+        document.getElementById('propBulkBar')?.classList.toggle('hidden', !active);
+        const cnt = document.getElementById('propBulkCount');
+        if (cnt) cnt.textContent = `${n} seleccionada(s)`;
+        const toggleBtn = document.getElementById('btnTogglePropSelectionMode');
+        if (toggleBtn) {
+          toggleBtn.classList.toggle('bg-[#0a84ff]', active);
+          toggleBtn.classList.toggle('text-white', active);
+          const lbl = toggleBtn.querySelector('span');
+          if (lbl) lbl.textContent = active ? 'Salir de selección' : 'Seleccionar';
+        }
+        const chkAll = document.getElementById('chkSelectAllProps');
+        if (chkAll) {
+          chkAll.checked = rows.length > 0 && rows.every(r => window._hadronSelectedPropIds.has(r.p.id));
+        }
+        rowEls.forEach(({ tr, cb, id }) => {
+          const sel = window._hadronSelectedPropIds.has(id);
+          if (cb) cb.checked = sel;
+          tr.classList.toggle('bg-[#0a84ff]/15', sel);
+          tr.classList.toggle('select-none', active);
+        });
+      };
+      window._hadronSyncPropSelectionUi = syncSelectionUi;
+
+      const applyRowSelection = (idx, targetChecked, shiftKey) => {
+        if (shiftKey && typeof window._hadronPropLastSelIdx === 'number' && window._hadronPropLastSelIdx >= 0 && window._hadronPropLastSelIdx < rows.length) {
+          if (window.getSelection) {
+            try { window.getSelection().removeAllRanges(); } catch (_) {}
+          }
+          const lo = Math.min(window._hadronPropLastSelIdx, idx);
+          const hi = Math.max(window._hadronPropLastSelIdx, idx);
+          for (let i = lo; i <= hi; i++) {
+            const rid = rows[i].p.id;
+            if (targetChecked) window._hadronSelectedPropIds.add(rid);
+            else window._hadronSelectedPropIds.delete(rid);
+          }
+        } else {
+          const rid = rows[idx].p.id;
+          if (targetChecked) window._hadronSelectedPropIds.add(rid);
+          else window._hadronSelectedPropIds.delete(rid);
+        }
+        window._hadronPropLastSelIdx = idx;
+        syncSelectionUi();
+      };
+
       const frag = document.createDocumentFragment();
-      rows.forEach(({ p, m, eff }) => {
+      rows.forEach(({ p, m, eff }, idx) => {
         const tr = document.createElement('tr');
-        tr.className = 'hover:bg-white/10 cursor-pointer transition-colors';
+        const isChecked = window._hadronSelectedPropIds.has(p.id);
+        tr.className = `hover:bg-white/10 cursor-pointer transition-colors ${isChecked ? 'bg-[#0a84ff]/15' : ''}`;
         const originLbl = window.HadronResolvePropertyOrigin ? window.HadronResolvePropertyOrigin(p) : (p.propertyOrigin || 'Vendedor directo');
         const originCls = originLbl === 'Inmobiliaria propia' ? 'bg-[#30d158]/20 text-[#30d158]' : (originLbl === 'Red de corredores' ? 'bg-[#0a84ff]/20 text-[#64d2ff]' : 'bg-[#ff9f0a]/20 text-[#ff9f0a]');
         const originShort = originLbl === 'Inmobiliaria propia' ? 'Propia' : (originLbl === 'Red de corredores' ? 'Red' : 'Directo');
-        window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
-        const isChecked = window._hadronSelectedPropIds.has(p.id);
         tr.innerHTML = `
-          <td class="py-2.5 px-2 text-center"><input type="checkbox" data-prop-sel="${esc(p.id)}" class="accent-[#0a84ff]" ${isChecked ? 'checked' : ''} /></td>
+          <td class="py-2.5 px-2 text-center"><input type="checkbox" data-prop-sel="${esc(p.id)}" class="accent-[#0a84ff] cursor-pointer" ${isChecked ? 'checked' : ''} /></td>
           <td class="py-2.5 px-2.5 font-mono-code font-bold text-[#64d2ff] whitespace-nowrap"><div>${esc(p.code)}</div><span class="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9.5px] font-sans font-semibold ${originCls}">${originShort}</span></td>
           <td class="py-2.5 px-2.5 text-[#d1d1d6] whitespace-nowrap">${esc((p.tracking && p.tracking.owner) || '—')}</td>
           <td class="py-2.5 px-2.5 font-semibold text-white">${esc(p.address)}</td>
@@ -717,24 +766,29 @@
           <td class="py-2.5 px-2.5 text-right font-mono-code">${m.totalShowings}</td>
           <td class="py-2.5 px-2.5 text-center font-mono-code">${(p.photos || []).filter(x => x.included).length}</td>`;
         const cb = tr.querySelector('[data-prop-sel]');
+        rowEls.push({ tr, cb, id: p.id });
         if (cb) {
-          cb.addEventListener('click', (ev) => ev.stopPropagation());
-          cb.addEventListener('change', () => {
-            window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
-            if (cb.checked) window._hadronSelectedPropIds.add(p.id);
-            else window._hadronSelectedPropIds.delete(p.id);
-            const n = window._hadronSelectedPropIds.size;
-            document.getElementById('propBulkBar')?.classList.toggle('hidden', n === 0);
-            const cnt = document.getElementById('propBulkCount');
-            if (cnt) cnt.textContent = `${n} seleccionada(s)`;
+          cb.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            applyRowSelection(idx, cb.checked, ev.shiftKey);
           });
         }
         tr.addEventListener('click', (ev) => {
           if (ev.target && ev.target.closest && ev.target.closest('input, select, button, a')) return;
-          if (ev.target.closest('select, a')) return;
-          app.state.selectedId = p.id;
-          app.state.viewMode = 'split';
-          app.renderAll();
+          // En modo selección (o Shift+Clic), hacer clic en cualquier parte de la fila selecciona sin salir de la tabla
+          if (isSelectionModeActive() || ev.shiftKey) {
+            ev.preventDefault();
+            const nextChecked = !window._hadronSelectedPropIds.has(p.id);
+            applyRowSelection(idx, nextChecked, ev.shiftKey);
+            return;
+          }
+          if (window.HadronPropTabs) {
+            window.HadronPropTabs.open(p.id, { switchToSplit: true });
+          } else {
+            app.state.selectedId = p.id;
+            app.state.viewMode = 'split';
+            app.renderAll();
+          }
         });
         tr.querySelector('[data-tbl-mp]')?.addEventListener('change', e => {
           p.mpStatus = e.target.value;
@@ -745,6 +799,7 @@
       });
       body.innerHTML = '';
       body.appendChild(frag);
+      syncSelectionUi();
     },
 
     // 8. Agenda Semanal: Month selector + Dynamic Week Buttons (replaces date input)
@@ -786,9 +841,15 @@
         </button>`).join('');
 
       box.querySelectorAll('[data-wk-btn]').forEach(b => b.addEventListener('click', () => {
-        this.agendaSelectedWeek = b.dataset.wkBtn;
+        const clickedStart = b.dataset.wkBtn;
+        const alreadyActive = clickedStart === this.agendaSelectedWeek;
+        this.agendaSelectedWeek = clickedStart;
         this.renderWeeklyMonthSelector();
         if (window.HadronV5) window.HadronV5.renderWeeklyAgenda();
+        if (alreadyActive && typeof window.HadronOpenWeekActionModal === 'function') {
+          const wObj = weeks.find(w => w.weekStart === clickedStart);
+          window.HadronOpenWeekActionModal(clickedStart, wObj ? wObj.label : clickedStart);
+        }
       }));
       if (window.HadronV5) window.HadronV5.renderWeeklyAgenda();
     },

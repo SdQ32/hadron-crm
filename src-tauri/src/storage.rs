@@ -28,6 +28,8 @@ pub struct HadronConfig {
     pub profile_configured: Option<bool>,
     #[serde(default)]
     pub agency_code_prefix: Option<String>,
+    #[serde(default)]
+    pub pdf_include_broker: Option<bool>,
 }
 
 pub struct WorkspaceStorage {

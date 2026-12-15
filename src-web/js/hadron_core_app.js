@@ -234,12 +234,36 @@
           if (d.next_raiz_code) state.nextRaizCode = d.next_raiz_code;
           setTimeout(() => window.HadronSIG?.preloadMissingCoords?.(state.properties || []), 1200);
           populateRigidSelects();
+          if (window.HadronNotes && typeof window.HadronNotes.loadNotes === 'function') {
+            try { await window.HadronNotes.loadNotes(); } catch (_) {}
+          }
           document.getElementById('appVersionBadge').textContent = 'v' + state.version;
           document.getElementById('brandStatusTooltip').title = `Proyecto: hadron (RAÍZ) v${state.version} · ${d.workspace_dir || ''}`;
           document.getElementById('workspacePathLabel').textContent = d.workspace_dir || '';
-          document.getElementById('cfgBaseUrl').value = state.config.base_url || '';
-          const agPrefEl = document.getElementById('cfgAgencyPrefix');
-          if (agPrefEl) agPrefEl.value = state.config.agency_code_prefix || '';
+          const applyConfigToUi = (cfg) => {
+            const c = cfg || {};
+            const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
+            setVal('cfgBaseUrl', c.base_url || '');
+            setVal('cfgAgencyPrefix', c.agency_code_prefix || '');
+            setVal('cfgApiKey', c.gemini_api_key || '');
+            setVal('cfgModel', c.gemini_model || 'gemini-3.5-flash-lite');
+            setVal('cfgAutosave', c.autosave_seconds || 30);
+            if (c.broker_agency !== undefined && c.broker_agency !== null && String(c.broker_agency).trim()) {
+              setVal('cfgBrokerAgency', c.broker_agency);
+              localStorage.setItem('hadron_pdf_broker_agency', String(c.broker_agency).trim());
+            }
+            if (c.broker_credential !== undefined && c.broker_credential !== null && String(c.broker_credential).trim()) {
+              setVal('cfgBrokerCredential', c.broker_credential);
+              localStorage.setItem('hadron_pdf_broker_credential', String(c.broker_credential).trim());
+            }
+            if (typeof c.pdf_include_broker === 'boolean') {
+              const cb = document.getElementById('cfgPdfIncludeBroker');
+              if (cb) cb.checked = c.pdf_include_broker;
+              localStorage.setItem('hadron_pdf_include_broker', c.pdf_include_broker ? 'true' : 'false');
+            }
+          };
+          window.HadronApplyConfigToUi = applyConfigToUi;
+          applyConfigToUi(state.config);
       window.HadronResolvePropertyOrigin = (prop) => {
         if (!prop) return 'Vendedor directo';
         const prefRaw = String((state.config && state.config.agency_code_prefix) || '').trim().toUpperCase();
@@ -373,17 +397,123 @@
         }
       }
 
+      // HADRON v1.4.0 — Motor de pestañas múltiples para Fichas de Propiedades (estilo Notas)
+      window.HadronPropTabs = (() => {
+        const STORE_KEY = 'hadron_prop_open_tabs_v1';
+        let openIds = [];
+        try {
+          const saved = JSON.parse(sessionStorage.getItem(STORE_KEY) || '[]');
+          if (Array.isArray(saved)) openIds = saved.map(String);
+        } catch (_) {}
+
+        const persist = () => {
+          try { sessionStorage.setItem(STORE_KEY, JSON.stringify(openIds)); } catch (_) {}
+        };
+
+        const syncAndRender = () => {
+          const validIds = new Set((state.properties || []).map(p => String(p.id)));
+          openIds = openIds.filter(id => validIds.has(String(id)));
+          if (state.selectedId && validIds.has(String(state.selectedId)) && !openIds.includes(String(state.selectedId))) {
+            openIds.push(String(state.selectedId));
+          }
+          persist();
+          const bar = document.getElementById('propTabsBar');
+          if (!bar) return;
+          if (!openIds.length || state.viewMode !== 'split') {
+            bar.classList.add('hidden');
+            bar.innerHTML = '';
+            return;
+          }
+          bar.classList.remove('hidden');
+          bar.innerHTML = openIds.map(id => {
+            const p = (state.properties || []).find(x => String(x.id) === String(id));
+            if (!p) return '';
+            const active = String(state.selectedId) === String(id);
+            const label = p.address || p.code || 'Propiedad';
+            return `<div class="hadron-entity-tab ${active ? 'active' : ''}" data-prop-tab="${esc(id)}" title="${esc(p.code + ' · ' + label)}">
+              <span class="font-mono-code text-[10px] text-[#64d2ff] shrink-0">${esc(p.code || '')}</span>
+              <span class="truncate">${esc(label)}</span>
+              <button type="button" class="hadron-entity-tab-close" data-prop-tab-close="${esc(id)}" title="Cerrar pestaña">×</button>
+            </div>`;
+          }).join('');
+
+          bar.querySelectorAll('[data-prop-tab]').forEach(tabEl => {
+            tabEl.addEventListener('click', (e) => {
+              const insp = document.getElementById('inspectorContent');
+              if (insp && !e.target.closest('[data-prop-tab-close]')) {
+                insp.classList.remove('hadron-tab-panel-reveal');
+                void insp.offsetWidth;
+                insp.classList.add('hadron-tab-panel-reveal');
+              }
+              if (e.target.closest('[data-prop-tab-close]')) return;
+              const id = tabEl.dataset.propTab;
+              state.selectedId = id;
+              document.getElementById('deleteConfirmBar')?.classList.add('hidden');
+              renderAll();
+            });
+          });
+          bar.querySelectorAll('[data-prop-tab-close]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              close(btn.dataset.propTabClose);
+            });
+          });
+        };
+
+        const open = (propId, opts) => {
+          if (!propId) return;
+          const sid = String(propId);
+          if (!openIds.includes(sid)) openIds.push(sid);
+          state.selectedId = sid;
+          if (opts && opts.switchToSplit) state.viewMode = 'split';
+          document.getElementById('deleteConfirmBar')?.classList.add('hidden');
+          persist();
+          renderAll();
+        };
+
+        const openMany = (propIds) => {
+          const list = Array.from(propIds || []).map(String).filter(Boolean);
+          if (!list.length) return;
+          list.forEach(id => { if (!openIds.includes(id)) openIds.push(id); });
+          state.selectedId = list[0];
+          state.viewMode = 'split';
+          document.getElementById('deleteConfirmBar')?.classList.add('hidden');
+          persist();
+          renderAll();
+        };
+
+        const close = (propId) => {
+          const sid = String(propId);
+          const idx = openIds.indexOf(sid);
+          if (idx === -1) return;
+          openIds.splice(idx, 1);
+          if (String(state.selectedId) === sid) {
+            state.selectedId = openIds[idx] || openIds[idx - 1] || null;
+          }
+          persist();
+          renderAll();
+        };
+
+        return { open, openMany, close, syncAndRender, getOpenIds: () => [...openIds] };
+      })();
+
       function renderAll() {
         refreshRelationalDatalists();
-        document.getElementById('statProps').textContent = String(state.properties.length);
-        document.getElementById('statPhotos').textContent = String(state.properties.reduce((a, p) => a + (p.photos || []).filter(ph => ph.included).length, 0));
-        document.getElementById('statInquiries').textContent = String(state.properties.reduce((a, p) => a + computeMetrics(p).totalInq, 0));
-        document.getElementById('statPublished').textContent = String(state.properties.filter(p => p.mpStatus === 'Publicado').length);
+        const elStatProps = document.getElementById('statProps');
+        if (elStatProps) elStatProps.textContent = String(state.properties.length);
+        const elStatPhotos = document.getElementById('statPhotos');
+        if (elStatPhotos) elStatPhotos.textContent = String(state.properties.reduce((a, p) => a + (p.photos || []).filter(ph => ph.included).length, 0));
+        const elStatInq = document.getElementById('statInquiries');
+        if (elStatInq) elStatInq.textContent = String(state.properties.reduce((a, p) => a + computeMetrics(p).totalInq, 0));
+        const elStatPub = document.getElementById('statPublished');
+        if (elStatPub) elStatPub.textContent = String(state.properties.filter(p => p.mpStatus === 'Publicado').length);
 
         document.getElementById('workspaceSplit').classList.toggle('hidden', state.viewMode !== 'split');
         document.getElementById('workspaceTable').classList.toggle('hidden', state.viewMode !== 'table');
         document.querySelectorAll('.view-mode-btn').forEach(x => x.classList.toggle('active', x.dataset.viewMode === state.viewMode));
+        if (window.HadronShortcutsUX?.syncDropdownActiveStates) window.HadronShortcutsUX.syncDropdownActiveStates();
 
+        if (window.HadronPropTabs) window.HadronPropTabs.syncAndRender();
         renderQueue();
         renderInspector();
         renderDatabaseTable();
@@ -422,7 +552,7 @@
               <span class="block text-[10px] font-mono-code text-[#30d158] font-semibold">${m.totalInq} cons.</span>
               <span class="block text-[10px] text-[#98989d]">${(p.photos || []).filter(x => x.included).length} fotos</span>
             </div>`;
-          b.addEventListener('click', () => { state.selectedId = p.id; document.getElementById('deleteConfirmBar').classList.add('hidden'); renderAll(); });
+          b.addEventListener('click', () => { if (window.HadronPropTabs) window.HadronPropTabs.open(p.id); else { state.selectedId = p.id; document.getElementById('deleteConfirmBar').classList.add('hidden'); renderAll(); } });
           listEl.appendChild(b);
         });
       }
@@ -641,19 +771,52 @@
                   </select>
                 </div>`;
 
-              card.querySelector('[data-toggle-inc]')?.addEventListener('click', (ev) => {
+              const syncPhysicalPhotoFolder = async () => {
+                const curFile = ph.file || ph.name || '';
+                const folder = prop.folderName || prop.code || '';
+                if (!curFile || !folder) return;
+                try {
+                  const res = await fetch('/api/properties/move-photo', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      folderName: folder,
+                      currentFile: curFile,
+                      targetCategory: ph.category || 'General',
+                      included: Boolean(ph.included)
+                    })
+                  });
+                  if (res.ok) {
+                    const data = await res.json();
+                    if (data && data.file) {
+                      ph.file = data.file;
+                      window.HadronApi?.clearPhotoCache?.(folder);
+                    }
+                    if (data && data.found === false) {
+                      toast('No se encontró el archivo físico en disco; probá "Refrescar y ordenar fotos".', 'warn');
+                    }
+                  }
+                } catch (err) {
+                  toast('Error al mover foto en disco: ' + String(err && err.message || err), 'error');
+                }
+              };
+              card.querySelector('[data-toggle-inc]')?.addEventListener('click', async (ev) => {
                 ev.stopPropagation();
                 ph.included = !ph.included;
+                await syncPhysicalPhotoFolder();
                 markDirty();
+                saveStateToDisk(true);
                 renderAll();
               });
               const catSel = card.querySelector('[data-photo-cat]');
               catSel?.addEventListener('pointerdown', (ev) => ev.stopPropagation());
               catSel?.addEventListener('click', (ev) => ev.stopPropagation());
-              catSel?.addEventListener('change', (ev) => {
+              catSel?.addEventListener('change', async (ev) => {
                 ev.stopPropagation();
                 ph.category = catSel.value;
+                await syncPhysicalPhotoFolder();
                 markDirty();
+                saveStateToDisk(true);
                 renderAll();
               });
 
@@ -784,7 +947,7 @@
             </td>`;
           body.appendChild(tr);
         });
-        body.querySelectorAll('[data-open-id]').forEach(b => b.addEventListener('click', () => { state.selectedId = b.dataset.openId; state.viewMode = 'split'; renderAll(); }));
+        body.querySelectorAll('[data-open-id]').forEach(b => b.addEventListener('click', () => { if (window.HadronPropTabs) window.HadronPropTabs.open(b.dataset.openId, { switchToSplit: true }); else { state.selectedId = b.dataset.openId; state.viewMode = 'split'; renderAll(); } }));
         body.querySelectorAll('[data-tbl-mp]').forEach(sel => sel.addEventListener('change', e => {
           const p = state.properties.find(x => x.id === e.target.dataset.tblMp);
           if (p) { p.mpStatus = e.target.value; markDirty(); renderAll(); }
@@ -844,7 +1007,7 @@
           <tr data-open-cl="${esc(c.id)}" class="hover:bg-white/10 cursor-pointer transition-colors">
             <td class="py-2 px-2"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${ratingStyle[c.rating] || ratingStyle.B}">${esc(c.rating || 'B')}</span></td>
             <td class="py-2 px-2 font-semibold text-white">${esc(c.name)}<div class="text-[10px] text-[#98989d]">${esc(c.relationship || '')}</div></td>
-            <td class="py-2 px-2 text-[#d1d1d6]">${esc(c.clientType || '—')}</td>
+            <td class="py-2 px-2 text-[#d1d1d6]">${esc((window.HadronClientRoles && window.HadronClientRoles.formatRoles(c)) || c.clientType || '—')}</td>
             <td class="py-2 px-2 font-mono-code text-[11px]">${esc(c.phone || '—')}<div class="text-[#98989d]">${esc(c.email || '')}</div></td>
             <td class="py-2 px-2">${esc(c.location || '—')}<div class="text-[10px] text-[#98989d]">${esc(c.profession || '')}</div></td>
             <td class="py-2 px-2"><div class="flex flex-wrap gap-1 mb-0.5">${((Array.isArray(c.linkedProperties) && c.linkedProperties.length) ? c.linkedProperties : (c.linkedProperty ? [c.linkedProperty] : [])).map(code => `<button type="button" data-jump-prop="${esc(code)}" class="px-1.5 py-0.5 rounded bg-[#0a84ff]/20 text-[#64d2ff] hover:bg-[#0a84ff]/35 font-mono-code text-[10px]">${esc(code)} →</button>`).join('')}${(() => {
@@ -863,7 +1026,8 @@
           </tr>`).join('') : '<tr><td colspan="7" class="py-6 text-center text-[#98989d]">Sin clientes cargados todavía.</td></tr>';
         clBody.querySelectorAll('[data-note-cl]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); if (window.HadronNotes && window.HadronNotes.openOrCreateEntityNote) window.HadronNotes.openOrCreateEntityNote('client', b.dataset.noteCl); }));
         clBody.querySelectorAll('[data-del-cl]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); state.clients = state.clients.filter(x => x.id !== b.dataset.delCl); markDirty(); renderCrm(); }));
-        clBody.querySelectorAll('[data-open-cl]').forEach(tr => tr.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; if (window.HadronV65) window.HadronV65.openClientEditor(tr.dataset.openCl); }));
+        clBody.querySelectorAll('[data-open-cl]').forEach(tr => tr.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; if (window.HadronClientsWorkspace && window.HadronClientsWorkspace.openClientTab) window.HadronClientsWorkspace.openClientTab(tr.dataset.openCl, true); else if (window.HadronV65) window.HadronV65.openClientEditor(tr.dataset.openCl); }));
+        if (window.HadronClientsWorkspace && window.HadronClientsWorkspace.renderWorkspace) window.HadronClientsWorkspace.renderWorkspace();
         clBody.querySelectorAll('[data-open-cl-inq]').forEach(b => b.addEventListener('click', (ev) => {
           ev.stopPropagation();
           if (window.HadronV5) window.HadronV5.openInquiryModal(b.dataset.openClInq);
@@ -890,7 +1054,7 @@
         const is = window._hadronInqSort;
         const inqMatchCounts = new Map();
         baseInquiries.forEach(q => {
-          const m = window.HadronV65 ? window.HadronV65.getMatchingPropertiesForInquiry(q) : [];
+          const m = (window.HadronInquiriesWorkspace && window.HadronInquiriesWorkspace.getMatches) ? window.HadronInquiriesWorkspace.getMatches(q) : (window.HadronV65 ? window.HadronV65.getMatchingPropertiesForInquiry(q) : []);
           inqMatchCounts.set(q.id, m.length);
         });
         const sortedInquiries = qInq ? baseInquiries : [...baseInquiries].sort((a, b) => {
@@ -914,7 +1078,7 @@
         });
         inqBody.innerHTML = sortedInquiries.length ? sortedInquiries.map(inq => {
           const budget = Number(inq.budget) || 0;
-          const matches = window.HadronV65 ? window.HadronV65.getMatchingPropertiesForInquiry(inq) : [];
+          const matches = (window.HadronInquiriesWorkspace && window.HadronInquiriesWorkspace.getMatches) ? window.HadronInquiriesWorkspace.getMatches(inq) : (window.HadronV65 ? window.HadronV65.getMatchingPropertiesForInquiry(inq) : []);
           return `
             <tr data-open-inq="${esc(inq.id)}" class="hover:bg-white/10 cursor-pointer transition-colors">
               <td class="py-2 px-2 font-mono-code text-[#98989d]">${esc(inq.date || '—')}</td>
@@ -932,7 +1096,8 @@
         inqBody.querySelectorAll('[data-note-inq]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); if (window.HadronNotes && window.HadronNotes.openOrCreateEntityNote) window.HadronNotes.openOrCreateEntityNote('inquiry', b.dataset.noteInq); }));
         inqBody.querySelectorAll('[data-del-inq]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); state.inquiries = state.inquiries.filter(x => x.id !== b.dataset.delInq); markDirty(); renderAll(); }));
         inqBody.querySelectorAll('[data-jump-prop]').forEach(b => b.addEventListener('click', (ev) => { ev.stopPropagation(); if (window.HadronV5) window.HadronV5.jumpToPropertyByCode(b.dataset.jumpProp); }));
-        inqBody.querySelectorAll('[data-open-inq]').forEach(tr => tr.addEventListener('click', () => { if (window.HadronV5) window.HadronV5.openInquiryModal(tr.dataset.openInq); }));
+        inqBody.querySelectorAll('[data-open-inq]').forEach(tr => tr.addEventListener('click', (ev) => { if (ev.target.closest('button')) return; if (window.HadronInquiriesWorkspace && window.HadronInquiriesWorkspace.openInquiryTab) window.HadronInquiriesWorkspace.openInquiryTab(tr.dataset.openInq, true); else if (window.HadronV5) window.HadronV5.openInquiryModal(tr.dataset.openInq); }));
+        if (window.HadronInquiriesWorkspace && window.HadronInquiriesWorkspace.renderWorkspace) window.HadronInquiriesWorkspace.renderWorkspace();
 
         // 3. Actividad Semanal (v5.0)
         if (window.HadronV5) window.HadronV5.renderWeeklyAgenda();
@@ -1067,7 +1232,8 @@
           id: 'cl_' + Date.now(),
           name: document.getElementById('clName').value.trim(),
           rating: document.getElementById('clRating').value,
-          clientType: document.getElementById('clType').value,
+          clientRoles: (window.HadronClientRoles ? window.HadronClientRoles.getSelectedAddRoles() : [document.getElementById('clType').value]),
+          clientType: (window.HadronClientRoles ? window.HadronClientRoles.getSelectedAddRoles().join(' · ') : document.getElementById('clType').value),
           phone: document.getElementById('clPhone').value.trim(),
           location: document.getElementById('clLocation').value.trim(),
           email: document.getElementById('clEmail').value.trim(),
@@ -1082,15 +1248,80 @@
         e.target.reset(); markDirty(); renderCrm(); toast('Cliente agregado a la cartera.', 'success');
       });
 
+      const pendingInqProps = [];
+      const pendingInqClientIds = [];
+      const renderPendingInqChips = () => {
+        const pBox = document.getElementById('inqPendingPropChips');
+        if (pBox) {
+          pBox.innerHTML = pendingInqProps.map((code, i) =>
+            `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0a84ff]/15 border border-[#0a84ff]/30 text-[10.5px] font-mono-code text-[#64d2ff]">${esc(code)}<button type="button" data-rm-pend-prop="${i}" class="hover:text-[#ff6961] font-bold">×</button></span>`
+          ).join('');
+          pBox.querySelectorAll('[data-rm-pend-prop]').forEach(b => b.addEventListener('click', () => {
+            pendingInqProps.splice(Number(b.dataset.rmPendProp), 1);
+            renderPendingInqChips();
+          }));
+        }
+        const cBox = document.getElementById('inqPendingClientChips');
+        if (cBox) {
+          cBox.innerHTML = pendingInqClientIds.map((cid, i) => {
+            const cl = (state.clients || []).find(x => String(x.id) === String(cid));
+            const label = cl ? cl.name : cid;
+            return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#30d158]/15 border border-[#30d158]/30 text-[10.5px] text-[#30d158]">${esc(label)}<button type="button" data-rm-pend-cl="${i}" class="hover:text-[#ff6961] font-bold">×</button></span>`;
+          }).join('');
+          cBox.querySelectorAll('[data-rm-pend-cl]').forEach(b => b.addEventListener('click', () => {
+            pendingInqClientIds.splice(Number(b.dataset.rmPendCl), 1);
+            renderPendingInqChips();
+          }));
+        }
+      };
+      document.getElementById('btnAddInqProp')?.addEventListener('click', () => {
+        const inp = document.getElementById('inqPropCode');
+        const val = (inp?.value || '').trim().toUpperCase();
+        if (!val) return;
+        if (!pendingInqProps.includes(val)) pendingInqProps.push(val);
+        if (inp) inp.value = '';
+        renderPendingInqChips();
+      });
+      document.getElementById('btnAddInqClient')?.addEventListener('click', () => {
+        const inp = document.getElementById('inqClientLinkInput');
+        const raw = (inp?.value || '').trim();
+        if (!raw) return;
+        const match = (state.clients || []).find(c => String(c.name || '').toLowerCase() === raw.toLowerCase() || String(c.id) === raw);
+        const val = match ? String(match.id) : raw;
+        if (!pendingInqClientIds.includes(val)) pendingInqClientIds.push(val);
+        if (inp) inp.value = '';
+        renderPendingInqChips();
+      });
+
       document.getElementById('formAddInquiry').addEventListener('submit', (e) => {
         e.preventDefault();
+        const leadName = document.getElementById('inqName').value.trim();
+        const singleProp = (document.getElementById('inqPropCode')?.value || '').trim().toUpperCase();
+        const allProps = pendingInqProps.slice();
+        if (singleProp && !allProps.includes(singleProp)) allProps.push(singleProp);
+
+        const allClientIds = pendingInqClientIds.slice();
+        const primaryClient = (state.clients || []).find(c => String(c.name || '').toLowerCase() === leadName.toLowerCase());
+        if (primaryClient && !allClientIds.includes(String(primaryClient.id))) {
+          allClientIds.unshift(String(primaryClient.id));
+        }
+        const singleClRaw = (document.getElementById('inqClientLinkInput')?.value || '').trim();
+        if (singleClRaw) {
+          const extraCl = (state.clients || []).find(c => String(c.name || '').toLowerCase() === singleClRaw.toLowerCase());
+          if (extraCl && !allClientIds.includes(String(extraCl.id))) allClientIds.push(String(extraCl.id));
+        }
+
         state.inquiries.unshift({
           id: 'inq_' + Date.now(),
           date: document.getElementById('inqDate').value || new Date().toISOString().slice(0, 10),
-          name: document.getElementById('inqName').value.trim(),
+          name: leadName,
+          searchTitle: (document.getElementById('inqSearchTitle')?.value || '').trim(),
           phone: document.getElementById('inqPhone').value.trim(),
           channel: document.getElementById('inqChannel').value,
-          propertyCode: document.getElementById('inqPropCode').value.trim().toUpperCase(),
+          propertyCode: allProps[0] || '',
+          propertyCodes: allProps,
+          clientId: allClientIds[0] || '',
+          linkedClientIds: allClientIds,
           businessType: document.getElementById('inqBusinessType')?.value || 'Compra',
           leadTag: document.getElementById('inqTag').value,
           loyaltyStatus: document.getElementById('inqLoyalty').value,
@@ -1098,6 +1329,9 @@
           budget: Number(document.getElementById('inqBudget').value) || 0,
           notes: document.getElementById('inqNotes').value.trim()
         });
+        pendingInqProps.length = 0;
+        pendingInqClientIds.length = 0;
+        renderPendingInqChips();
         e.target.reset(); markDirty(); renderAll(); if (window.HadronV5) { window.HadronV5.renderRightRail(); window.HadronV5.renderWeeklyAgenda(); }
         toast('Consulta registrada.', 'success');
       });
@@ -1390,6 +1624,10 @@
           const r = await fetch(url, { method: 'POST' });
           const d = await r.json();
           if (!r.ok) throw new Error(d.detail || 'Error en exportación');
+          if (d.status === 'cancelled' || d.cancelled) return;
+          if (d.inside_workspace_warning) {
+            toast('Backup guardado, pero quedó dentro de la carpeta de datos. Movelo a otro lugar: el desinstalador puede borrar esa carpeta.', 'warn');
+          }
           showDoneModal(d, label, openBtnText);
         } catch (err) { toast(err.message, 'error'); }
         finally { setLoading(false); }
@@ -1429,11 +1667,16 @@
           state.speech_templates = d.speech_templates || [];
           state.tasks = d.tasks || [];
           state.business_goals = d.business_goals || [];
+          if (d.config && typeof d.config === 'object') {
+            state.config = Object.assign(state.config || {}, d.config);
+            if (window.HadronApplyConfigToUi) window.HadronApplyConfigToUi(state.config);
+          }
           if (Array.isArray(d.spell_custom_dict) && window.HadronSpellcheck?.importCustomDict) {
             window.HadronSpellcheck.importCustomDict(d.spell_custom_dict, true);
           }
           state.selectedId = state.properties[0]?.id || null;
           if (window.HadronNotes && typeof window.HadronNotes.loadNotes === 'function') {
+            window.HadronNotes._loaded = false;
             await window.HadronNotes.loadNotes();
           }
           renderAll();
@@ -1443,21 +1686,61 @@
         finally { setLoading(false); }
       }
 
-      async function refreshLogs() {
+      async function refreshLogs(showFeedback) {
+        const btn = document.getElementById('btnRefreshLogs');
+        const badge = document.getElementById('logsLastUpdated');
+        const box = document.getElementById('logViewerBox');
+        if (btn) btn.disabled = true;
         try {
-          const lvl = document.getElementById('logLevelFilter').value;
-          const r = await fetch(`/api/logs?level=${encodeURIComponent(lvl)}&limit=150`);
+          const lvl = document.getElementById('logLevelFilter')?.value || 'ALL';
+          const r = await fetch(`/api/logs?level=${encodeURIComponent(lvl)}&limit=200&_t=${Date.now()}`);
           const d = await r.json();
-          const box = document.getElementById('logViewerBox');
-          const logs = d.logs || [];
-          box.innerHTML = logs.length ? logs.slice().reverse().map(l => {
-            const c = l.level === 'ERROR' ? 'text-[#ff6961]' : (l.level === 'WARNING' ? 'text-[#ff9f0a]' : 'text-[#d1d1d6]');
-            return `<div class="${c} break-all">${esc(l.message)}</div>`;
-          }).join('') : '<div class="text-[#98989d]">Sin eventos registrados para este filtro.</div>';
-        } catch (_) {}
+          const logs = Array.isArray(d.logs) ? d.logs : [];
+          if (box) {
+            box.innerHTML = logs.length ? logs.slice().reverse().map(l => {
+              const c = l.level === 'ERROR' ? 'text-[#ff6961]' : (l.level === 'WARNING' ? 'text-[#ff9f0a]' : 'text-[#d1d1d6]');
+              return `<div class="${c} break-all">${esc(l.message)}</div>`;
+            }).join('') : '<div class="text-[#98989d]">Sin eventos registrados para este filtro.</div>';
+            const scrollBottom = () => { box.scrollTop = box.scrollHeight; };
+            scrollBottom();
+            requestAnimationFrame(scrollBottom);
+            setTimeout(scrollBottom, 60);
+          }
+          if (badge) {
+            const now = new Date();
+            badge.textContent = `Actualizado ${now.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })} (${logs.length})`;
+          }
+          if (showFeedback) toast(`Logs actualizados (${logs.length} líneas).`, 'info');
+        } catch (err) {
+          if (box) box.innerHTML = `<div class="text-[#ff6961]">Error cargando logs: ${esc(err && err.message || String(err))}</div>`;
+          if (showFeedback) toast('No se pudieron actualizar los logs.', 'error');
+        } finally {
+          if (btn) btn.disabled = false;
+        }
       }
-      document.getElementById('btnRefreshLogs').addEventListener('click', refreshLogs);
-      document.getElementById('logLevelFilter').addEventListener('change', refreshLogs);
+      document.getElementById('btnRefreshLogs')?.addEventListener('click', () => refreshLogs(true));
+      document.getElementById('logLevelFilter')?.addEventListener('change', () => refreshLogs(false));
+
+      document.getElementById('btnSyncPropertyPhotos')?.addEventListener('click', async () => {
+        const p = state.properties.find(x => x.id === state.selectedId);
+        if (!p || !p.code) return;
+        const btn = document.getElementById('btnSyncPropertyPhotos');
+        if (btn) btn.disabled = true;
+        try {
+          await saveStateToDisk(true);
+          const r = await fetch(`/api/property/${encodeURIComponent(p.code)}/sync-photos`, { method: 'POST' });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.detail || 'Error al sincronizar fotos');
+          if (d.folder) window.HadronApi?.clearPhotoCache?.(d.folder);
+          if (Array.isArray(d.properties)) state.properties = d.properties;
+          renderAll();
+          toast(`Fotos actualizadas: ${d.moved || 0} organizadas, ${d.discovered || 0} nuevas, ${d.discarded || 0} descartadas.`, 'ok');
+        } catch (err) {
+          toast(err.message || 'Error al refrescar fotos.', 'error');
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      });
 
       // ---------- GENERAL EVENT BINDINGS ----------
       // View selector handled by HadronV6.bindViewSelector()
@@ -1507,6 +1790,39 @@
       });
 
       // Acciones en lote sobre Propiedades seleccionadas
+      const exitPropSelectionMode = () => {
+        window._hadronPropSelectionMode = false;
+        window._hadronPropLastSelIdx = null;
+        window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
+        window._hadronSelectedPropIds.clear();
+        const chkAll = document.getElementById('chkSelectAllProps');
+        if (chkAll) chkAll.checked = false;
+        if (typeof window._hadronSyncPropSelectionUi === 'function') {
+          window._hadronSyncPropSelectionUi();
+        } else {
+          document.getElementById('propBulkBar')?.classList.add('hidden');
+        }
+      };
+      document.getElementById('btnTogglePropSelectionMode')?.addEventListener('click', () => {
+        window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
+        const isActive = Boolean(window._hadronPropSelectionMode || window._hadronSelectedPropIds.size > 0);
+        if (isActive) {
+          exitPropSelectionMode();
+        } else {
+          window._hadronPropSelectionMode = true;
+          window._hadronPropLastSelIdx = null;
+          if (typeof window._hadronSyncPropSelectionUi === 'function') window._hadronSyncPropSelectionUi();
+          else document.getElementById('propBulkBar')?.classList.remove('hidden');
+          toast('Modo selección activo: hacé clic en las filas o usá Shift+Clic para marcar por tramo.', 'info');
+        }
+      });
+      document.getElementById('btnPropBulkClear')?.addEventListener('click', exitPropSelectionMode);
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && (window._hadronPropSelectionMode || (window._hadronSelectedPropIds && window._hadronSelectedPropIds.size > 0))) {
+          const anyModal = document.querySelector('#optionsModal:not(.hidden), .hadron-crm-modal-backdrop.open');
+          if (!anyModal) exitPropSelectionMode();
+        }
+      });
       document.getElementById('chkSelectAllProps')?.addEventListener('change', (e) => {
         window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
         document.querySelectorAll('[data-prop-sel]').forEach(cb => {
@@ -1514,17 +1830,42 @@
           if (e.target.checked) window._hadronSelectedPropIds.add(cb.dataset.propSel);
           else window._hadronSelectedPropIds.delete(cb.dataset.propSel);
         });
-        const n = window._hadronSelectedPropIds.size;
-        document.getElementById('propBulkBar')?.classList.toggle('hidden', n === 0);
-        const cnt = document.getElementById('propBulkCount');
-        if (cnt) cnt.textContent = `${n} seleccionada(s)`;
+        if (typeof window._hadronSyncPropSelectionUi === 'function') {
+          window._hadronSyncPropSelectionUi();
+        } else {
+          const n = window._hadronSelectedPropIds.size;
+          document.getElementById('propBulkBar')?.classList.toggle('hidden', n === 0 && !window._hadronPropSelectionMode);
+          const cnt = document.getElementById('propBulkCount');
+          if (cnt) cnt.textContent = `${n} seleccionada(s)`;
+        }
       });
+      const syncPropBulkValueControl = () => {
+        const field = document.getElementById('propBulkField')?.value || 'mpStatus';
+        document.getElementById('propBulkSelectMp')?.classList.toggle('hidden', field !== 'mpStatus');
+        document.getElementById('propBulkSelectMarket')?.classList.toggle('hidden', field !== 'marketStatus');
+        document.getElementById('propBulkValue')?.classList.toggle('hidden', field !== 'codePrefix');
+      };
+      document.getElementById('propBulkField')?.addEventListener('change', syncPropBulkValueControl);
+      syncPropBulkValueControl();
+
+      document.getElementById('btnPropBulkOpenTabs')?.addEventListener('click', () => {
+        const ids = window._hadronSelectedPropIds || new Set();
+        if (!ids.size) return;
+        if (window.HadronPropTabs) {
+          window.HadronPropTabs.openMany(ids);
+          toast(`${ids.size} ficha(s) abierta(s) en pestañas.`, 'ok');
+        }
+      });
+
       document.getElementById('btnPropBulkApply')?.addEventListener('click', () => {
         const ids = window._hadronSelectedPropIds || new Set();
         if (!ids.size) return;
         const field = document.getElementById('propBulkField')?.value || 'mpStatus';
-        const val = (document.getElementById('propBulkValue')?.value || '').trim();
-        if (!val) { toast('Ingresá el nuevo valor para aplicar en lote.', 'warn'); return; }
+        let val = '';
+        if (field === 'mpStatus') val = (document.getElementById('propBulkSelectMp')?.value || '').trim();
+        else if (field === 'marketStatus') val = (document.getElementById('propBulkSelectMarket')?.value || '').trim();
+        else val = (document.getElementById('propBulkValue')?.value || '').trim();
+        if (!val) { toast('Ingresá o seleccioná el nuevo valor para aplicar en lote.', 'warn'); return; }
         let updated = 0;
         state.properties.forEach(p => {
           if (!ids.has(p.id)) return;
@@ -1558,7 +1899,18 @@
           ? await window.HadronConfirm('Eliminar propiedades seleccionadas', `¿Eliminar definitivamente ${count} propiedad(es) seleccionada(s) de la cartera? Esta acción no se puede deshacer.`, 'Sí, eliminar', true)
           : false;
         if (!ok) return;
+        const deletedFolders = state.properties
+          .filter(p => ids.has(p.id))
+          .map(p => p.folderName || p.code)
+          .filter(Boolean);
         state.properties = state.properties.filter(p => !ids.has(p.id));
+        if (deletedFolders.length) {
+          fetch('/api/properties/delete-folders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ folders: deletedFolders })
+          }).catch(() => {});
+        }
         ids.clear();
         const chkAll = document.getElementById('chkSelectAllProps');
         if (chkAll) chkAll.checked = false;
@@ -1631,7 +1983,7 @@
               speeches: db.speeches || []
             });
           }
-          if (window.HadronNotes && window.HadronNotes.loadNotes) await window.HadronNotes.loadNotes();
+          if (window.HadronNotes && window.HadronNotes.loadNotes) { window.HadronNotes._loaded = false; await window.HadronNotes.loadNotes(); }
           renderAll();
           toast(mode === 'replace' ? 'Módulos reemplazados desde backup.' : 'Módulos sumados y actualizados desde backup.', 'ok');
         } catch (err) {
@@ -1667,7 +2019,20 @@
         if (d.status === 'ok') { await loadFromBackend(); toast('Carpeta de trabajo actualizada.', 'success'); }
       });
       document.getElementById('btnSaveConfig').addEventListener('click', async () => {
-        const payload = { base_url: document.getElementById('cfgBaseUrl').value.trim(), agency_code_prefix: (document.getElementById('cfgAgencyPrefix')?.value || '').trim().toUpperCase(), gemini_api_key: document.getElementById('cfgApiKey').value.trim(), gemini_model: document.getElementById('cfgModel').value, autosave_seconds: Number(document.getElementById('cfgAutosave').value) || 30 };
+        const brokerAgencyVal = (document.getElementById('cfgBrokerAgency')?.value || '').trim();
+        const brokerCredVal = (document.getElementById('cfgBrokerCredential')?.value || '').trim();
+        const pdfIncEl = document.getElementById('cfgPdfIncludeBroker');
+        const pdfIncludeBrokerVal = pdfIncEl ? !!pdfIncEl.checked : true;
+        const payload = {
+          base_url: document.getElementById('cfgBaseUrl').value.trim(),
+          agency_code_prefix: (document.getElementById('cfgAgencyPrefix')?.value || '').trim().toUpperCase(),
+          gemini_api_key: document.getElementById('cfgApiKey').value.trim(),
+          gemini_model: document.getElementById('cfgModel').value,
+          autosave_seconds: Number(document.getElementById('cfgAutosave').value) || 30,
+          broker_agency: brokerAgencyVal,
+          broker_credential: brokerCredVal,
+          pdf_include_broker: pdfIncludeBrokerVal
+        };
         const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         if (r.ok) {
           state.config = Object.assign(state.config || {}, payload);
@@ -1688,10 +2053,19 @@
       document.getElementById('btnAskDelete').addEventListener('click', () => document.getElementById('deleteConfirmBar').classList.remove('hidden'));
       document.getElementById('btnCancelDelete').addEventListener('click', () => document.getElementById('deleteConfirmBar').classList.add('hidden'));
       document.getElementById('btnConfirmDelete').addEventListener('click', () => {
+        const targetProp = state.properties.find(p => p.id === state.selectedId);
+        const delFolder = targetProp ? (targetProp.folderName || targetProp.code) : '';
         state.properties = state.properties.filter(p => p.id !== state.selectedId);
+        if (delFolder) {
+          fetch('/api/properties/delete-folders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ folders: [delFolder] })
+          }).catch(() => {});
+        }
         state.selectedId = state.properties[0]?.id || null;
         document.getElementById('deleteConfirmBar').classList.add('hidden');
-        saveStateToDisk(true); renderAll(); toast('Propiedad eliminada.', 'info');
+        saveStateToDisk(true); renderAll(); toast('Propiedad eliminada y carpeta limpiada.', 'info');
       });
 
       [['trkOwner','owner'],['trkStart','startDate'],['trkEnd','endDate'],['trkAppraised','appraisedPrice'],['trkPublished','publishedPrice'],['trkReserves','reserves'],['trkAuthType','authType'],['trkSign','signPlaced'],['trkStatus','marketStatus']].forEach(([id, key]) => {

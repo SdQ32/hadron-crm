@@ -64,24 +64,98 @@
         </div>
       </div>
 
-      <!-- Minimalist Centered Navigation with Sliding Underline -->
-      <nav id="mainNavBar" class="relative flex items-center justify-center gap-5 sm:gap-7 text-xs font-medium mx-auto">
-        <button type="button" data-main-tab="propiedades" class="main-tab-btn hadron-nav-tab active inline-flex items-center gap-1.5">
-          <i data-lucide="building-2" class="w-3.5 h-3.5"></i><span>Propiedades</span>
-        </button>
-        <button type="button" data-main-tab="calendario" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
-          <i data-lucide="calendar" class="w-3.5 h-3.5"></i><span>Calendario</span>
-        </button>
-        <button type="button" data-main-tab="crm" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
-          <i data-lucide="users" class="w-3.5 h-3.5"></i><span>CRM</span>
-        </button>
-        <button type="button" data-main-tab="notas" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
-          <i data-lucide="file-text" class="w-3.5 h-3.5"></i><span>Notas</span>
-        </button>
-        <button type="button" data-main-tab="archivos" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
-          <i data-lucide="folder-sync" class="w-3.5 h-3.5"></i><span>Archivos y Exportaciones</span>
-        </button>
-        <span id="mainNavUnderline"></span>
+      <!-- Minimalist Centered Navigation: Dual-Track Vertical Slide-Swap (Principal <-> CRM) -->
+      <nav id="mainNavBar" class="hadron-nav-viewport relative flex items-center justify-center text-xs font-medium mx-auto">
+        <!-- TRACK 1: PESTAÑAS PRINCIPALES -->
+        <div id="navTrackMain" class="hadron-nav-track hadron-nav-track-main flex items-center justify-center gap-5 sm:gap-7">
+          <div id="navPropWrap" class="hadron-nav-dd-wrap relative">
+            <button type="button" data-main-tab="propiedades" class="main-tab-btn hadron-nav-tab active inline-flex items-center gap-1.5">
+              <i data-lucide="building-2" class="w-3.5 h-3.5"></i><span>Propiedades</span>
+              <i data-lucide="chevron-down" class="w-3 h-3 opacity-60"></i>
+            </button>
+            <div id="navPropDropdown" class="hadron-nav-dropdown" role="menu">
+              <button type="button" data-nav-prop-view="split" class="hadron-nav-dropdown-item active">
+                <i data-lucide="layout-panel-left" class="w-3.5 h-3.5"></i>
+                <span>Fichas</span>
+                <span class="hadron-dd-dot"></span>
+              </button>
+              <button type="button" data-nav-prop-view="table" class="hadron-nav-dropdown-item">
+                <i data-lucide="table-2" class="w-3.5 h-3.5"></i>
+                <span>Base de Datos</span>
+                <span class="hadron-dd-dot"></span>
+              </button>
+            </div>
+          </div>
+          <button type="button" data-main-tab="calendario" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
+            <i data-lucide="calendar" class="w-3.5 h-3.5"></i><span>Calendario</span>
+          </button>
+          <button type="button" data-main-tab="crm" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
+            <i data-lucide="users" class="w-3.5 h-3.5"></i><span>CRM</span>
+          </button>
+          <button type="button" data-main-tab="notas" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
+            <i data-lucide="file-text" class="w-3.5 h-3.5"></i><span>Notas</span>
+          </button>
+          <button type="button" data-main-tab="archivos" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="folder-sync" class="w-4 h-4 shrink-0"></i><span>Archivos y Exportaciones</span>
+          </button>
+          <span id="mainNavUnderline"></span>
+        </div>
+
+        <!-- TRACK 2: SUB-NAVEGACIÓN CRM (misma resolución, tipografía y subrayado deslizante que el menú principal) -->
+        <div id="navTrackCrm" class="hadron-nav-track hadron-nav-track-crm flex items-center justify-center gap-5 sm:gap-7">
+          <button id="btnNavCrmBack" type="button" class="hadron-nav-tab hadron-nav-back-btn inline-flex items-center justify-center px-1 text-[#98989d] hover:text-white transition-colors" title="Volver al menú principal">
+            <i data-lucide="arrow-up" class="w-4 h-4 shrink-0"></i>
+          </button>
+
+          <div id="navClientsWrap" class="hadron-nav-dd-wrap relative">
+            <button type="button" data-nav-crm-tab="clientes" class="hadron-crm-nav-btn hadron-nav-tab active inline-flex items-center gap-1.5">
+              <i data-lucide="users" class="w-3.5 h-3.5"></i><span>Clientes</span>
+              <i data-lucide="chevron-down" class="w-3 h-3 opacity-60"></i>
+            </button>
+            <div id="navClientsDropdown" class="hadron-nav-dropdown" role="menu">
+              <button type="button" data-nav-cl-view="cards" class="hadron-nav-dropdown-item">
+                <i data-lucide="layout-panel-left" class="w-3.5 h-3.5"></i>
+                <span>Fichas</span>
+                <span class="hadron-dd-dot"></span>
+              </button>
+              <button type="button" data-nav-cl-view="table" class="hadron-nav-dropdown-item active">
+                <i data-lucide="table-2" class="w-3.5 h-3.5"></i>
+                <span>Base de Datos</span>
+                <span class="hadron-dd-dot"></span>
+              </button>
+            </div>
+          </div>
+
+          <div id="navInqWrap" class="hadron-nav-dd-wrap relative">
+            <button type="button" data-nav-crm-tab="consultas" class="hadron-crm-nav-btn hadron-nav-tab inline-flex items-center gap-1.5">
+              <i data-lucide="message-square" class="w-3.5 h-3.5"></i><span>Consultas</span>
+              <i data-lucide="chevron-down" class="w-3 h-3 opacity-60"></i>
+            </button>
+            <div id="navInqDropdown" class="hadron-nav-dropdown" role="menu">
+              <button type="button" data-nav-inq-view="cards" class="hadron-nav-dropdown-item">
+                <i data-lucide="layout-panel-left" class="w-3.5 h-3.5"></i>
+                <span>Fichas</span>
+                <span class="hadron-dd-dot"></span>
+              </button>
+              <button type="button" data-nav-inq-view="table" class="hadron-nav-dropdown-item active">
+                <i data-lucide="table-2" class="w-3.5 h-3.5"></i>
+                <span>Base de Datos</span>
+                <span class="hadron-dd-dot"></span>
+              </button>
+            </div>
+          </div>
+
+          <button type="button" data-nav-crm-tab="agenda" class="hadron-crm-nav-btn hadron-nav-tab inline-flex items-center gap-1.5">
+            <i data-lucide="calendar-check" class="w-3.5 h-3.5"></i><span>Agenda</span>
+          </button>
+          <button type="button" data-nav-crm-tab="vendido" class="hadron-crm-nav-btn hadron-nav-tab inline-flex items-center gap-1.5">
+            <i data-lucide="trophy" class="w-3.5 h-3.5"></i><span>Ventas</span>
+          </button>
+          <button type="button" data-nav-crm-tab="speech" class="hadron-crm-nav-btn hadron-nav-tab inline-flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="mail" class="w-3.5 h-3.5 shrink-0"></i><span>Speech</span>
+          </button>
+          <span id="crmNavUnderline"></span>
+        </div>
       </nav>
 
       <!-- Right HUD Controls: Command Palette (Ctrl+K), Right Rail Toggle & Options -->
@@ -101,68 +175,50 @@
     </div>
   </header>
 
-  <div class="max-w-[1680px] w-full mx-auto px-4 sm:px-5 py-4 flex-1 flex flex-col xl:flex-row gap-4 items-start">
-  <main class="flex-1 min-w-0 w-full space-y-5">
+  <div class="max-w-[1680px] w-full mx-auto px-3 sm:px-4 pt-2 pb-4 flex-1 flex flex-col xl:flex-row gap-3.5 items-start">
+  <main class="flex-1 min-w-0 w-full space-y-2.5">
 
     <!-- ===================================================================== -->
     <!-- MAIN TAB 1: PROPIEDADES, FORMULARIOS Y GRÁFICOS                       -->
     <!-- ===================================================================== -->
-    <section id="sectionPropiedades" class="space-y-4">
-      <!-- Top KPI Strip + View Switcher + New Property Button -->
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 flex-1 min-w-[280px]">
-          <div class="cu-card px-4 py-2.5 flex items-center justify-between">
-            <span class="text-[11px] text-[#98989d] font-medium">Propiedades</span>
-            <span id="statProps" class="text-lg font-bold font-mono-code text-white">0</span>
-          </div>
-          <div class="cu-card px-4 py-2.5 flex items-center justify-between">
-            <span class="text-[11px] text-[#98989d] font-medium">Fotos HD</span>
-            <span id="statPhotos" class="text-lg font-bold font-mono-code text-[#64d2ff]">0</span>
-          </div>
-          <div class="cu-card px-4 py-2.5 flex items-center justify-between">
-            <span class="text-[11px] text-[#98989d] font-medium">Consultas</span>
-            <span id="statInquiries" class="text-lg font-bold font-mono-code text-[#30d158]">0</span>
-          </div>
-          <div class="cu-card px-4 py-2.5 flex items-center justify-between">
-            <span class="text-[11px] text-[#98989d] font-medium">Publicadas</span>
-            <span id="statPublished" class="text-lg font-bold font-mono-code text-[#ff9f0a]">0</span>
-          </div>
-        </div>
-        <div class="flex items-center gap-2">
-          <div class="cu-segmented inline-flex items-center gap-0.5 text-xs font-medium">
-            <button type="button" data-view-mode="split" class="view-mode-btn cu-seg-btn active px-2.5 py-1.5">Fichas</button>
-            <button type="button" data-view-mode="table" class="view-mode-btn cu-seg-btn px-2.5 py-1.5">Base de Datos</button>
-          </div>
-          <button id="btnOpenNewProp" type="button" class="cu-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5 shadow-lg shadow-blue-500/20">
-            <i data-lucide="plus" class="w-4 h-4"></i>
-            <span>Nueva Propiedad</span>
-          </button>
-        </div>
+    <section id="sectionPropiedades" class="space-y-2.5">
+      <!-- Controles sincronizados ocultos (el switch Fichas/Base de Datos ahora vive en el desplegable superior de Propiedades) -->
+      <div class="hidden" aria-hidden="true">
+        <span id="statProps">0</span>
+        <button type="button" data-view-mode="split" class="view-mode-btn active">Fichas</button>
+        <button type="button" data-view-mode="table" class="view-mode-btn">Base de Datos</button>
       </div>
 
-      <!-- SPLIT WORKSPACE VIEW -->
-      <div id="workspaceSplit" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <!-- Left Sidebar: Queue + Filters -->
-        <aside class="lg:col-span-4 cu-card overflow-hidden">
-          <div class="px-4 py-3 border-b border-white/10 bg-[#242426] space-y-2">
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-1.5">
-                <h3 class="text-xs font-semibold uppercase tracking-wider text-[#98989d]">Cartera local</h3>
+      <!-- SPLIT WORKSPACE VIEW (bloque unificado: Cartera local + Pestañas conectadas + Ficha) -->
+      <div id="workspaceSplit" class="hadron-unified-split grid grid-cols-1 lg:grid-cols-12 gap-0 items-stretch cu-card overflow-hidden">
+        <!-- Left Sidebar: Queue + Filters + Nueva Propiedad -->
+        <aside class="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-white/10 bg-[#1e1e21]/70 flex flex-col">
+          <div class="px-3.5 py-2.5 border-b border-white/10 bg-[#242426] space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-[#98989d] truncate">Cartera local</h3>
+                <span id="queueCount" class="text-[11px] font-mono-code px-1.5 py-0.5 rounded-full bg-[#0a84ff]/15 text-[#64d2ff]">0</span>
                 <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Buscador interpretativo: lee toda la ficha, sinónimos (depto, cochera, pileta, patio), calles/barrios de Rosario y precios. Ej: 'depto 2 dorm centro hasta 120000 usd' o 'casa pileta fisherton'.">?</button>
               </div>
-              <span id="queueCount" class="text-xs font-mono-code text-[#64d2ff]">0</span>
+              <button id="btnOpenNewProp" type="button" class="cu-btn-primary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 shadow-md shadow-blue-500/20 shrink-0" title="Crear nueva propiedad (Alt+N)">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>Nueva</span>
+              </button>
             </div>
             <div class="relative">
               <i data-lucide="search" class="w-3.5 h-3.5 text-[#8e8e93] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
               <input id="searchInput" type="text" placeholder="Ej: depto 2 dorm centro hasta 120k usd..." class="cu-input w-full pl-8 pr-7 py-1.5 text-xs" />
               <button id="btnClearPropSearch" type="button" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-[#8e8e93] hover:text-white text-sm font-bold" title="Limpiar búsqueda">×</button>
             </div>
+            <div id="propSearchCriteriaBar" class="hidden flex flex-wrap items-center gap-1 pt-0.5"></div>
           </div>
-          <div id="propertyList" class="divide-y divide-white/5 max-h-[720px] overflow-y-auto"></div>
+          <div id="propertyList" class="divide-y divide-white/5 max-h-[755px] overflow-y-auto flex-1"></div>
         </aside>
 
         <!-- Right Inspector -->
-        <section class="lg:col-span-8 cu-card overflow-hidden">
+        <section class="lg:col-span-8 flex flex-col min-w-0 bg-[#1c1c1e] overflow-x-hidden">
+          <!-- Multi-Tab Bar conectado a la ficha inferior (cerrar con X, ruedita o Ctrl+W) -->
+          <div id="propTabsBar" class="hidden hadron-connected-tabs px-2 pt-1.5 pb-0 border-b border-white/10 bg-[#161618] flex items-end gap-1 overflow-x-auto"></div>
           <div id="emptyState" class="p-14 text-center space-y-3">
             <div class="w-12 h-12 rounded-2xl bg-[#2c2c2e] mx-auto flex items-center justify-center">
               <i data-lucide="home" class="w-6 h-6 text-[#98989d]"></i>
@@ -547,6 +603,9 @@
                   <button id="btnManualPhotoUpload" type="button" class="cu-btn-primary px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5">
                     <i data-lucide="image-plus" class="w-3.5 h-3.5"></i><span>Subir fotos a esta propiedad</span>
                   </button>
+                  <button id="btnSyncPropertyPhotos" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5" title="Releer fotos de la carpeta y distribuirlas físicamente en categorías y descartadas">
+                    <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>Refrescar y ordenar fotos</span>
+                  </button>
                   <input id="manualPhotoInput" type="file" accept="image/*" multiple class="hidden" />
                   <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Hacé clic en cualquier foto para incluirla o descartarla.">?</button>
                 </div>
@@ -577,19 +636,40 @@
             </select>
             <input id="tableFilterMin" type="number" min="0" placeholder="Mín." class="cu-input w-24 px-2.5 py-1.5 text-xs font-mono-code" />
             <input id="tableFilterMax" type="number" min="0" placeholder="Máx." class="cu-input w-24 px-2.5 py-1.5 text-xs font-mono-code" />
+            <button id="btnTogglePropSelectionMode" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5" title="Activar modo selección: clic en cualquier fila selecciona sin abrir la ficha (Shift+Clic selecciona por tramo)">
+              <i data-lucide="check-square" class="w-3.5 h-3.5"></i><span>Seleccionar</span>
+            </button>
             <button id="btnTableExportExcel" type="button" class="cu-btn-green px-3.5 py-1.5 text-xs font-semibold">Exportar Excel</button>
           </div>
         </div>
         <div id="propBulkBar" class="hidden flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-[#0a84ff]/15 border border-[#0a84ff]/35 text-xs mb-2">
           <span id="propBulkCount" class="font-semibold text-[#64d2ff]">0 seleccionadas</span>
+          <span class="text-[11px] text-[#d1d1d6]/80 hidden sm:inline">· Modo selección activo (Shift+Clic para tramo)</span>
+          <button id="btnPropBulkOpenTabs" type="button" class="cu-btn-secondary px-3 py-1 text-xs font-semibold inline-flex items-center gap-1.5" title="Abrir todas las propiedades seleccionadas en pestañas de Fichas">
+            <i data-lucide="panel-top" class="w-3.5 h-3.5 text-[#64d2ff]"></i><span>Abrir en Fichas</span>
+          </button>
           <select id="propBulkField" class="cu-input px-2 py-1 text-xs">
             <option value="mpStatus">Estado de publicación</option>
             <option value="marketStatus">Mercado</option>
             <option value="codePrefix">Cambio de prefijo (conserva número)</option>
           </select>
-          <input id="propBulkValue" type="text" placeholder="Nuevo valor (ej. Publicada, Reservada, PREFIJO-)" class="cu-input px-2.5 py-1 text-xs min-w-[220px]" />
+          <select id="propBulkSelectMp" class="cu-input px-2.5 py-1 text-xs min-w-[160px]">
+            <option value="Pendiente">Pendiente</option>
+            <option value="Publicado">Publicado</option>
+            <option value="Pausado">Pausado</option>
+            <option value="Vendido">Vendido</option>
+          </select>
+          <select id="propBulkSelectMarket" class="hidden cu-input px-2.5 py-1 text-xs min-w-[160px]">
+            <option value="Disponible">Disponible</option>
+            <option value="Reservada">Reservada</option>
+            <option value="Vendida">Vendida</option>
+            <option value="Alquilada">Alquilada</option>
+            <option value="Retirada">Retirada</option>
+          </select>
+          <input id="propBulkValue" type="text" placeholder="Nuevo prefijo (ej. RAGUSA-)" class="hidden cu-input px-2.5 py-1 text-xs min-w-[190px]" />
           <button id="btnPropBulkApply" type="button" class="cu-btn-primary px-3 py-1 text-xs font-semibold">Aplicar a todas</button>
           <button id="btnPropBulkDelete" type="button" class="cu-btn-danger px-3 py-1 text-xs font-semibold">Eliminar seleccionadas</button>
+          <button id="btnPropBulkClear" type="button" class="cu-btn-secondary px-2.5 py-1 text-xs font-medium ml-auto" title="Salir del modo selección y volver a abrir fichas con clic normal">Salir de selección</button>
         </div>
 <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse text-xs">
@@ -621,7 +701,7 @@
     <!-- ===================================================================== -->
     <!-- MAIN TAB: CALENDARIO (VISTA MENSUAL Y CRONOLOGÍA)                     -->
     <!-- ===================================================================== -->
-    <section id="sectionCalendario" class="hidden space-y-4">
+    <section id="sectionCalendario" class="hidden space-y-2.5">
       <div id="workspaceCalendar" class="cu-card overflow-hidden">
         <div id="calendarMainPane" class="p-4 space-y-3 min-w-0">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -656,31 +736,24 @@
     <!-- ===================================================================== -->
     <!-- MAIN TAB 2: CRM INMOBILIARIO (INSPIRED BY VAULT "TRABAJO Y DATOS")    -->
     <!-- ===================================================================== -->
-    <section id="sectionCrm" class="hidden space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="cu-segmented inline-flex flex-wrap gap-1 text-xs font-medium">
-          <button type="button" data-crm-tab="clientes" class="crm-tab-btn cu-seg-btn active px-3.5 py-1.5">👥 Clientes (A/B/C)</button>
-          <button type="button" data-crm-tab="consultas" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">💬 Consultas y Búsquedas</button>
-          <button type="button" data-crm-tab="agenda" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">📆 Actividad Semanal</button>
-          <button type="button" data-crm-tab="vendido" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">🏆 Vendido Acumulado</button>
-          <button type="button" data-crm-tab="speech" class="crm-tab-btn cu-seg-btn px-3.5 py-1.5">✉️ Speech y Mensajería</button>
-        </div>
-        <div id="crmQuickSummary" class="text-xs text-[#98989d] font-mono-code"></div>
+    <section id="sectionCrm" class="hidden space-y-2.5">
+      <!-- Sub-pestañas CRM sincronizadas (la botonera visible ahora despliega desde la pestaña superior CRM) -->
+      <div class="hidden" aria-hidden="true">
+        <button type="button" data-crm-tab="clientes" class="crm-tab-btn active">👥 Clientes</button>
+        <button type="button" data-crm-tab="consultas" class="crm-tab-btn">💬 Consultas y Búsquedas</button>
+        <button type="button" data-crm-tab="agenda" class="crm-tab-btn">📆 Actividad Semanal</button>
+        <button type="button" data-crm-tab="vendido" class="crm-tab-btn">🏆 Vendido Acumulado</button>
+        <button type="button" data-crm-tab="speech" class="crm-tab-btn">✉️ Speech y Mensajería</button>
       </div>
 
-      <!-- CRM 1: CLIENTES (A/B/C) -->
-      <div id="crmClientes" class="cu-card p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div class="flex items-center gap-1.5">
-              <h2 class="text-sm font-semibold text-white">Cartera de Clientes (Calificación A / B / C)</h2>
-              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="A: Exclusivos / Vendedores-Compradores activos · B: Prospectos / ACM presentada · C: Directorio / Nuevos contactos.">?</button>
-            </div>
-          </div>
-          <div class="flex items-center gap-2">
-            <input id="searchClients" type="text" placeholder="Buscar cliente..." class="cu-input px-3 py-1.5 text-xs" />
-          </div>
+      <!-- CRM 1: CLIENTES -->
+      <div id="crmClientes" class="cu-card overflow-hidden">
+        <!-- Switch sincronizado oculto (visible en el desplegable superior de Clientes) -->
+        <div class="hidden" aria-hidden="true">
+          <button type="button" data-cl-view-mode="table" class="active">Base de datos</button>
+          <button type="button" data-cl-view-mode="cards">Fichas</button>
         </div>
+
         <form id="formAddClient" class="cu-elevated p-4 grid grid-cols-1 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
           <input id="clName" type="text" required placeholder="Nombre y apellido *" class="cu-input px-2.5 py-1.5 text-xs sm:col-span-2" />
           <select id="clRating" class="cu-input px-2 py-1.5 text-xs">
@@ -704,36 +777,97 @@
           <input id="clNotes" type="text" placeholder="Observaciones" class="cu-input px-2.5 py-1.5 text-xs" />
           <button type="submit" class="cu-btn-primary px-3 py-1.5 text-xs font-semibold">+ Agregar Cliente</button>
         </form>
-        <div class="overflow-x-auto">
-          <table class="w-full text-xs text-left border-collapse">
-            <thead class="text-[#98989d] border-b border-white/10">
-              <tr><th data-cl-sort="rating" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Calif.<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="name" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Nombre<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="clientType" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Tipo<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="phone" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Teléfono / Email<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="location" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Localidad / Profesión<span class="cl-sort-ind ml-1"></span></th><th class="py-2 px-2">Propiedad / Notas</th><th class="py-2 px-2 w-16"></th></tr>
-            </thead>
-            <tbody id="clientsTableBody" class="divide-y divide-white/5"></tbody>
-          </table>
+
+        <!-- VISTA BASE DE DATOS DE CLIENTES (barra superior estilo Base de Datos de Propiedades) -->
+        <div id="clientsTableWrap">
+          <div class="px-5 py-3 border-b border-white/10 bg-[#242426] flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-1.5">
+              <h2 class="text-sm font-semibold text-white">Base de Datos de Clientes</h2>
+              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Calificación A: Exclusivos / Activos · B: Prospectos / ACM presentada · C: Directorio / Nuevos contactos. Pasá el mouse sobre Clientes arriba para alternar entre Base de Datos y Fichas.">?</button>
+            </div>
+            <div id="clientsDbToolbar" class="flex items-center gap-2 flex-wrap">
+              <input id="searchClients" type="text" placeholder="Filtrar clientes..." class="cu-input px-3 py-1.5 text-xs" />
+              <select id="filterClientRating" class="cu-input px-2.5 py-1.5 text-xs" title="Filtrar por calificación A/B/C">
+                <option value="ALL">Calif.: Todas</option>
+                <option value="A">Solo A</option>
+                <option value="B">Solo B</option>
+                <option value="C">Solo C</option>
+              </select>
+              <button id="btnClientsExportExcel" type="button" class="cu-btn-green px-3.5 py-1.5 text-xs font-semibold">Exportar Excel</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto px-4 py-2">
+            <table class="w-full text-xs text-left border-collapse">
+              <thead class="text-[#98989d] border-b border-white/10">
+                <tr><th data-cl-sort="rating" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Calif.<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="name" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Nombre<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="clientType" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Roles / Tipo<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="phone" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Teléfono / Email<span class="cl-sort-ind ml-1"></span></th><th data-cl-sort="location" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Localidad / Profesión<span class="cl-sort-ind ml-1"></span></th><th class="py-2 px-2">Propiedad / Notas</th><th class="py-2 px-2 w-16"></th></tr>
+              </thead>
+              <tbody id="clientsTableBody" class="divide-y divide-white/5"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- VISTA FICHAS DE CLIENTES (bloque unificado: Cartelera compacta + Ficha multi-pestaña conectada) -->
+        <div id="clientsWorkspaceSplit" class="hidden hadron-unified-split grid grid-cols-1 lg:grid-cols-12 gap-0 items-stretch overflow-hidden">
+          <aside class="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-white/10 bg-[#1e1e21]/70 flex flex-col min-w-0">
+            <div class="px-3.5 py-2.5 border-b border-white/10 bg-[#242426] space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <h3 class="text-xs font-semibold uppercase tracking-wider text-[#98989d] truncate">Cartelera de Clientes</h3>
+                  <span id="clientsCardCount" class="text-[11px] font-mono-code px-1.5 py-0.5 rounded-full bg-[#0a84ff]/15 text-[#64d2ff]">0</span>
+                </div>
+                <button id="btnCardsAddClient" type="button" class="cu-btn-primary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 shadow-md shadow-blue-500/20 shrink-0" title="Nuevo cliente">
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i><span>Nuevo</span>
+                </button>
+              </div>
+              <div class="relative">
+                <i data-lucide="search" class="w-3.5 h-3.5 text-[#8e8e93] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input id="searchClientsCards" type="text" placeholder="Buscar cliente por nombre, rol, zona..." class="cu-input w-full pl-8 pr-3 py-1.5 text-xs" />
+              </div>
+            </div>
+            <div id="clientsCardList" class="max-h-[755px] overflow-y-auto flex-1"></div>
+          </aside>
+          <section class="lg:col-span-9 flex flex-col min-w-0 bg-[#1c1c1e] overflow-x-hidden">
+            <div id="clientTabsBar" class="hidden hadron-connected-tabs px-2 pt-1.5 pb-0 border-b border-white/10 bg-[#161618] flex items-end gap-1 overflow-x-auto"></div>
+            <div id="clientInspectorEmpty" class="p-12 text-center space-y-2">
+              <p class="text-sm font-medium text-white">Seleccioná un cliente de la cartelera</p>
+              <p class="text-xs text-[#98989d]">Podés abrir varios clientes en pestañas a la vez para editar sus roles, ver sus propiedades, consultas y notas vinculadas.</p>
+            </div>
+            <div id="clientInspectorContent" class="hidden"></div>
+          </section>
         </div>
       </div>
 
       <!-- CRM 2: CONSULTAS / LEADS + MATCHING AUTOMÁTICO -->
-      <div id="crmConsultas" class="hidden cu-card p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-1.5">
-            <h2 class="text-sm font-semibold text-white">Seguimiento de Consultas y Búsquedas</h2>
-            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Registrá cada consulta o búsqueda (C = Comprador, BDD = Base de Datos, POT = Potencial), vinculala con clientes y cruzá automáticamente su presupuesto con tu cartera activa.">?</button>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <input id="searchInquiries" type="text" placeholder="Buscar consultas o seguimientos (contextual)..." class="cu-input px-2.5 py-1 text-xs min-w-[220px]" />
-          </div>
+      <div id="crmConsultas" class="hidden cu-card overflow-hidden">
+        <!-- Switch sincronizado oculto (visible en el desplegable superior de Consultas) -->
+        <div class="hidden" aria-hidden="true">
+          <button type="button" data-inq-view-mode="table" class="active">Base de datos</button>
+          <button type="button" data-inq-view-mode="cards">Fichas</button>
         </div>
+
         <form id="formAddInquiry" class="cu-elevated p-4 grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
           <div class="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2.5 content-start">
+            <input id="inqName" type="text" list="dlClients" required placeholder="Nombre del cliente *" class="cu-input px-2.5 py-1.5 text-xs sm:col-span-2" />
+            <input id="inqSearchTitle" type="text" placeholder="Título de la búsqueda (ej. Depto 2 dorm. Centro)" class="cu-input px-2.5 py-1.5 text-xs sm:col-span-2" />
             <input id="inqDate" type="date" class="cu-input px-2.5 py-1.5 text-xs" />
-            <input id="inqName" type="text" list="dlClients" required placeholder="Cliente o nombre nuevo *" class="cu-input px-2.5 py-1.5 text-xs sm:col-span-2" />
-            <input id="inqPhone" type="text" placeholder="Teléfono" class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
+            <input id="inqPhone" type="text" placeholder="Teléfono / WhatsApp" class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
             <select id="inqChannel" class="cu-input px-2 py-1.5 text-xs">
               <option value="WhatsApp">WhatsApp</option><option value="Facebook Marketplace">Facebook Marketplace</option><option value="Llamada">Llamada</option><option value="Sitio Web Propio">Sitio Web Propio</option><option value="Cartel">Cartel</option><option value="Instagram">Instagram</option><option value="Referido">Referido</option>
             </select>
-            <input id="inqPropCode" type="text" list="dlProperties" placeholder="Propiedad (RAIZ-...)" class="cu-input px-2.5 py-1.5 text-xs font-mono-code" />
+            <div id="inqPropsMultiWrap" class="sm:col-span-2 min-w-0 flex flex-col gap-1">
+              <div class="flex gap-1.5 min-w-0 w-full">
+                <input id="inqPropCode" type="text" list="dlProperties" placeholder="Agregar propiedad consultada (RAIZ-...)" class="cu-input flex-1 min-w-0 w-0 px-2.5 py-1.5 text-xs font-mono-code" />
+                <button id="btnAddInqProp" type="button" class="cu-btn-secondary shrink-0 px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap">+ Prop.</button>
+              </div>
+              <div id="inqPendingPropChips" class="flex flex-wrap gap-1"></div>
+            </div>
+            <div id="inqClientsMultiWrap" class="sm:col-span-2 min-w-0 flex flex-col gap-1">
+              <div class="flex gap-1.5 min-w-0 w-full">
+                <input id="inqClientLinkInput" type="text" list="dlClients" placeholder="Vincular cliente(s) adicional(es)..." class="cu-input flex-1 min-w-0 w-0 px-2.5 py-1.5 text-xs" />
+                <button id="btnAddInqClient" type="button" class="cu-btn-secondary shrink-0 px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap">+ Cliente</button>
+              </div>
+              <div id="inqPendingClientChips" class="flex flex-wrap gap-1"></div>
+            </div>
             <select id="inqBusinessType" class="cu-input px-2 py-1.5 text-xs">
               <option value="Compra">Negocio: Compra</option><option value="Alquiler">Negocio: Alquiler</option><option value="Alquiler Temporario">Alq. Temporario</option><option value="Tasación / Venta">Tasación / Venta</option><option value="Inversión">Inversión</option>
             </select>
@@ -753,13 +887,57 @@
             <button type="submit" class="cu-btn-primary w-full px-3 py-2 text-xs font-semibold">+ Registrar Consulta</button>
           </div>
         </form>
-        <div class="overflow-x-auto">
-          <table class="w-full text-xs text-left border-collapse">
-            <thead class="text-[#98989d] border-b border-white/10">
-              <tr><th data-inq-sort="date" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Fecha<span class="inq-sort-ind ml-1"></span></th><th data-inq-sort="name" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Lead<span class="inq-sort-ind ml-1"></span></th><th data-inq-sort="channel" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Medio / Tag<span class="inq-sort-ind ml-1"></span></th><th class="py-2 px-2">Propiedad / Búsqueda</th><th data-inq-sort="budget" class="py-2 px-2 text-right cursor-pointer hover:text-white select-none whitespace-nowrap">Presupuesto<span class="inq-sort-ind ml-1"></span></th><th data-inq-sort="matches" class="py-2 px-2 min-w-[148px] whitespace-nowrap cursor-pointer hover:text-white select-none">Matching Cartera<span class="inq-sort-ind ml-1"></span></th><th class="py-2 px-2 w-20"></th></tr>
-            </thead>
-            <tbody id="inquiriesTableBody" class="divide-y divide-white/5"></tbody>
-          </table>
+
+        <!-- VISTA BASE DE DATOS DE SEGUIMIENTO DE CONSULTAS (barra superior estilo Base de Datos de Propiedades) -->
+        <div id="inquiriesTableWrap">
+          <div class="px-5 py-3 border-b border-white/10 bg-[#242426] flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-1.5">
+              <h2 class="text-sm font-semibold text-white">Base de Datos de Consultas y Búsquedas</h2>
+              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Registrá cada consulta o búsqueda (C = Comprador, BDD = Base de Datos, POT = Potencial), vinculala con clientes y cruzá automáticamente su presupuesto con tu cartera activa.">?</button>
+            </div>
+            <div id="inquiriesDbToolbar" class="flex items-center gap-2 flex-wrap">
+              <input id="searchInquiries" type="text" placeholder="Filtrar consultas o búsquedas..." class="cu-input px-3 py-1.5 text-xs min-w-[210px]" />
+              <button id="btnInqExportExcel" type="button" class="cu-btn-green px-3.5 py-1.5 text-xs font-semibold">Exportar Excel</button>
+            </div>
+          </div>
+          <div class="overflow-x-auto px-4 py-2">
+            <table class="w-full text-xs text-left border-collapse">
+              <thead class="text-[#98989d] border-b border-white/10">
+                <tr><th data-inq-sort="date" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Fecha<span class="inq-sort-ind ml-1"></span></th><th data-inq-sort="name" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Cliente / Lead<span class="inq-sort-ind ml-1"></span></th><th data-inq-sort="channel" class="py-2 px-2 cursor-pointer hover:text-white select-none whitespace-nowrap">Medio / Tag<span class="inq-sort-ind ml-1"></span></th><th class="py-2 px-2">Propiedad / Búsqueda</th><th data-inq-sort="budget" class="py-2 px-2 text-right cursor-pointer hover:text-white select-none whitespace-nowrap">Presupuesto<span class="inq-sort-ind ml-1"></span></th><th data-inq-sort="matches" class="py-2 px-2 min-w-[148px] whitespace-nowrap cursor-pointer hover:text-white select-none">Matching Cartera<span class="inq-sort-ind ml-1"></span></th><th class="py-2 px-2 w-20"></th></tr>
+              </thead>
+              <tbody id="inquiriesTableBody" class="divide-y divide-white/5"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- VISTA FICHAS DE SEGUIMIENTO (bloque unificado: Cartelera compacta + Ficha multi-pestaña conectada) -->
+        <div id="inquiriesWorkspaceSplit" class="hidden hadron-unified-split grid grid-cols-1 lg:grid-cols-12 gap-0 items-stretch overflow-hidden">
+          <aside class="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-white/10 bg-[#1e1e21]/70 flex flex-col min-w-0">
+            <div class="px-3.5 py-2.5 border-b border-white/10 bg-[#242426] space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <h3 class="text-xs font-semibold uppercase tracking-wider text-[#98989d] truncate">Cartelera de Seguimientos</h3>
+                  <span id="inquiriesCardCount" class="text-[11px] font-mono-code px-1.5 py-0.5 rounded-full bg-[#0a84ff]/15 text-[#64d2ff]">0</span>
+                </div>
+                <button id="btnCardsAddInquiry" type="button" class="cu-btn-primary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 shadow-md shadow-blue-500/20 shrink-0" title="Nueva consulta">
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i><span>Nueva</span>
+                </button>
+              </div>
+              <div class="relative">
+                <i data-lucide="search" class="w-3.5 h-3.5 text-[#8e8e93] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input id="searchInquiriesCards" type="text" placeholder="Buscar consulta, título, medio, zona..." class="cu-input w-full pl-8 pr-3 py-1.5 text-xs" />
+              </div>
+            </div>
+            <div id="inquiriesCardList" class="max-h-[755px] overflow-y-auto flex-1"></div>
+          </aside>
+          <section class="lg:col-span-9 flex flex-col min-w-0 bg-[#1c1c1e] overflow-x-hidden">
+            <div id="inquiryTabsBar" class="hidden hadron-connected-tabs px-2 pt-1.5 pb-0 border-b border-white/10 bg-[#161618] flex items-end gap-1 overflow-x-auto"></div>
+            <div id="inquiryInspectorEmpty" class="p-12 text-center space-y-2">
+              <p class="text-sm font-medium text-white">Seleccioná un seguimiento de la cartelera</p>
+              <p class="text-xs text-[#98989d]">Podés abrir varias consultas en pestañas para editar criterios, vincular múltiples clientes y propiedades, o gestionar coincidencias.</p>
+            </div>
+            <div id="inquiryInspectorContent" class="hidden"></div>
+          </section>
         </div>
       </div>
 
@@ -914,12 +1092,17 @@
         </div>
         <div id="speechCardsGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
       </div>
+
+      <!-- Resumen compacto de métricas CRM en la parte inferior -->
+      <div class="flex items-center justify-end px-1 pt-0.5">
+        <div id="crmQuickSummary" class="text-[11px] text-[#98989d] font-mono-code px-3 py-1 rounded-full bg-white/[0.03] border border-white/10"></div>
+      </div>
     </section>
 
     <!-- ===================================================================== -->
     <!-- MAIN TAB 3: SUBIDA DE ARCHIVOS (DEDICATED VIEW)                       -->
     <!-- ===================================================================== -->
-    <section id="sectionArchivos" class="hidden space-y-5">
+    <section id="sectionArchivos" class="hidden space-y-2.5">
       <div class="cu-card p-6 space-y-5">
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -1045,7 +1228,10 @@
             <select id="logLevelFilter" class="cu-input px-2.5 py-1.5 text-xs">
               <option value="ALL">Todos los eventos</option><option value="ERROR">Solo Errores</option><option value="WARNING">Advertencias</option><option value="INFO">Info</option>
             </select>
-            <button id="btnRefreshLogs" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-medium">Actualizar</button>
+            <span id="logsLastUpdated" class="text-[10px] font-mono-code text-[#8e8e93]"></span>
+            <button id="btnRefreshLogs" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5">
+              <i data-lucide="refresh-cw" class="w-3 h-3"></i><span>Actualizar</span>
+            </button>
             <button id="btnExportLogs" type="button" class="cu-btn-primary px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5">
               <i data-lucide="file-text" class="w-3.5 h-3.5"></i><span>Exportar Reporte de Logs (.txt)</span>
             </button>
@@ -1730,13 +1916,13 @@
         </div>
       </div>
 
-      <!-- GRUPO 2: IDENTIDAD E INTEGRACIONES -->
+      <!-- GRUPO 2: DATOS EMPRESARIALES Y API GEMINI (bloque unificado) -->
       <div data-opt-group="identidad" class="cu-elevated p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Matrícula en PDF Compartido (Ley 13.154)</span>
-          <label class="inline-flex items-center gap-1.5 text-xs text-white cursor-pointer">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Datos empresariales y API Gemini</span>
+          <label class="inline-flex items-center gap-1.5 text-xs text-white cursor-pointer" title="Mostrar inmobiliaria y matrícula en el pie del PDF compartido (Ley 13.154)">
             <input id="cfgPdfIncludeBroker" type="checkbox" checked class="accent-[#0a84ff]" />
-            <span>Incluir matrícula</span>
+            <span>Incluir matrícula en PDF</span>
           </label>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1748,29 +1934,25 @@
             <label class="block text-[10px] text-[#98989d] mb-1">Corredor y Matrícula</label>
             <input id="cfgBrokerCredential" type="text" value="" placeholder="Ej.: Corredor Inmobiliario Mat. N° XXXX" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
           </div>
-          <div class="sm:col-span-2">
-            <label class="block text-[10px] text-[#98989d] mb-1">Prefijo de códigos propios de tu inmobiliaria (para separar cartera propia vs. red de corredores)</label>
-            <input id="cfgAgencyPrefix" type="text" value="" placeholder="Ej.: INMO- (separa códigos que inicien con este prefijo como Inmobiliaria propia)" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code uppercase" />
-          </div>
-        </div>
-      </div>
-
-      <div data-opt-group="identidad" class="cu-elevated p-4 space-y-3">
-        <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Integración IA (Gemini) y Dominio Web</div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div class="sm:col-span-2">
-            <label class="block text-[11px] text-[#98989d] mb-1">Dominio base inmobiliaria</label>
-            <input id="cfgBaseUrl" type="text" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
+          <div>
+            <label class="block text-[10px] text-[#98989d] mb-1">Prefijo de códigos propios</label>
+            <input id="cfgAgencyPrefix" type="text" value="" placeholder="Ej.: INMO- (separa cartera propia vs. red)" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code uppercase" />
           </div>
           <div>
-            <label class="block text-[11px] text-[#98989d] mb-1">Gemini API Key</label>
-            <input id="cfgApiKey" type="password" placeholder="AIzaSy..." class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
+            <label class="block text-[10px] text-[#98989d] mb-1">Dominio base inmobiliaria</label>
+            <input id="cfgBaseUrl" type="text" value="" placeholder="Ej.: https://www.tuinmobiliaria.com/" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
           </div>
           <div>
-            <label class="block text-[11px] text-[#98989d] mb-1">Modelo Gemini</label>
-            <select id="cfgModel" class="cu-input w-full px-3 py-1.5 text-xs">
+            <label class="block text-[10px] text-[#98989d] mb-1">Gemini API Key</label>
+            <input id="cfgApiKey" type="password" value="" placeholder="AIzaSy..." class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
+          </div>
+          <div>
+            <label class="block text-[10px] text-[#98989d] mb-1">Modelo Gemini</label>
+            <select id="cfgModel" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code">
               <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
-              <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+              <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+              <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+              <option value="gemini-2.5-pro">gemini-2.5-pro</option>
             </select>
           </div>
         </div>
@@ -1796,6 +1978,9 @@
           <button id="btnOptBackupRestore" type="button" class="cu-btn-secondary py-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
             <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i><span>Restaurar Backup (.ZIP)</span>
           </button>
+        </div>
+        <div class="rounded-lg border border-[#ff9f0a]/30 bg-[#ff9f0a]/10 px-3 py-2 text-[11px] leading-relaxed text-[#ffd699]">
+          <strong>Recomendación:</strong> guardá tus backups fuera de la carpeta de datos (por ejemplo en Escritorio, Documentos o un pendrive/nube). Si los dejás dentro de la carpeta de datos, el desinstalador puede borrarlos.
         </div>
       </div>
 
@@ -2133,7 +2318,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.3.5a</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.4.3</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>
@@ -2148,6 +2333,9 @@
   <script src="./js/hadron_loading_fx.js"></script>
   <script src="./js/hadron_alerts_audio.js"></script>
   <script src="./js/hadron_v116_crm_ux.js"></script>
+  <script src="./js/hadron_v140_clients_workspace.js"></script>
+  <script src="./js/hadron_v140_inquiries_workspace.js"></script>
+  <script src="./js/hadron_v140_shortcuts_ux.js"></script>
   <script src="./js/hadron_options_tabs.js"></script>
   <script src="./js/hadron_v120_sig_map.js"></script>
   <script src="./js/hadron_spellcheck.js"></script>

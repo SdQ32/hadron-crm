@@ -1,4 +1,111 @@
+## [v1.4.3] - Release Estable Multiplataforma
+
+### Cambios consolidados
+- **Visor de Logs Diagnósticos:** el botón **Actualizar** ahora recarga con feedback visual, sello horario/contador y posiciona automáticamente el scroll en la última línea registrada.
+- **Motor físico de fotos y botón `Refrescar y ordenar fotos` (`cmd_sync_property_photos`):** búsqueda recursiva insensible a mayúsculas, invalidación de caché de miniaturas, guardado inmediato al descartar/categorizar y botón dedicado para releer la carpeta de la propiedad y distribuir todas las imágenes en `fotos/<categoría>/` (`fotos/general/` por defecto) y `fotos/descartadas/`.
+- **Modo Selección seguro + `Shift + Clic` en Base de Datos:** selección por tramo sobre el orden visible y bloqueo de apertura de ficha mientras el modo selección está activo (clic en cualquier parte de la fila suma/quita la selección sin missclicks; **Salir de selección** o `Esc` restablece la apertura normal).
+- **Rediseño de Agenda Semanal:** ventana flotante contextual al tocar cualquier día de la franja **Lun–Dom**, la semana activa o `+ Registrar acción`, multiplicador de **Cantidad** (por defecto `1`) y nueva vista **`📊 Gráficos`** con KPIs, barras apiladas de las últimas 10 semanas y ranking de acciones.
+- **Preparación CI para v1.5.0 (Windows + Android):** el workflow `release-multiplatform.yml` compila automáticamente **Windows (.exe) y Android (.apk)** tanto en releases estables como en las próximas versiones `nightly` de `v1.5.0`.
+
+## [v1.4.3-nightly] - Sprint 3 Completo (Agenda Semanal Flotante + Multiplicador + Gráficos)
+
+### Cambios principales
+- **Ventana flotante de carga en Agenda Semanal:** la botonera de *Contactación / Seguimientos / Comercialización*, vinculación (cliente, propiedad, consulta o nota) y observaciones salió del cuerpo fijo de la pantalla y ahora se abre en un modal flotante al hacer clic en cualquier día de la semana (franja Lun–Dom), en la semana activa o en el botón `+ Registrar acción`.
+- **Multiplicador de cantidad de acciones:** nuevo campo `Cantidad` (por defecto `1`, hasta `50`) para duplicar automáticamente una acción repetida en registros independientes.
+- **Vista de Gráficos de Actividad Semanal (`📋 Tablero semanal` / `📊 Gráficos`):** KPIs de actividad, gráfico de barras apiladas por categoría de las últimas 10 semanas y ranking de acciones más realizadas (100% offline en SVG).
+
+## [v1.4.3-nightly.2] - Sprint 2 (Modo Selección Seguro + Selección por Tramo Shift+Clic en Base de Datos)
+
+### Cambios principales
+- **Selección por tramo (`Shift + Clic`) en Base de Datos de Propiedades:** seleccionar una fila y hacer `Shift + Clic` en otra marca o desmarca automáticamente todo el tramo comprendido sobre el orden visible actual.
+- **Bloqueo de apertura de ficha en Modo Selección:** al activar **Seleccionar** o tener al menos una casilla tildada, hacer clic en cualquier parte de una fila suma o quita esa propiedad de la selección sin sacarte de la tabla por missclick. Al tocar **Salir de selección** (o presionar `Esc`), la tabla vuelve a abrir fichas con normalidad.
+
+## [v1.4.3-nightly.1] - Sprint 1 (Logs Auto-Scroll + Motor Físico de Fotos + Botón Refrescar Fotos)
+
+### Cambios principales
+- **Visor de Logs (`#btnRefreshLogs` + `#logViewerBox`):** el botón **Actualizar** ahora recarga con feedback visual, sello horario de última lectura y posiciona automáticamente el scroll en la última línea registrada.
+- **Movimiento físico confiable de fotos:** búsqueda recursiva insensible a mayúsculas dentro de `propiedades/<carpeta>`, invalidación de caché de miniaturas y guardado inmediato al descartar o cambiar categoría.
+- **Nuevo botón `Refrescar y ordenar fotos` (`cmd_sync_property_photos`):** relee la carpeta de la propiedad en disco, detecta imágenes nuevas copiadas manualmente y distribuye todas las fotos en `fotos/<categoria>/` (por defecto `fotos/general/`) y `fotos/descartadas/`.
+
+## [v1.4.2] - Corrección de Compilación Rust + Guía de Atajos en Opciones
+
+### Cambios principales
+- **Corrección de compilación Rust (`cargo check`):**
+  - `src-tauri/src/backups.rs`: se corrigió el identificador `rel_path` y la llamada a `is_already_compressed_media` al contabilizar imágenes empaquetadas y restauradas.
+  - `src-tauri/src/parser_media.rs`: se corrigió la decodificación de entidades HTML usando `decode_html_entities` al extraer descripciones completas desde `__NEXT_DATA__` y JSON-LD.
+- **Nueva pestaña `⌨️ Atajos` en Opciones:** Referencia completa y categorizada de todos los atajos de teclado y mouse de HADRON (Navegación y Búsqueda, Fichas/Notas/Acciones y Editor Markdown).
+
+## [v1.4.1] - Release de Correcciones e Integridad de Cartera
+
+### Cambios principales
+- **Título de ventana estático:** `tauri.conf.json` ahora usa el título permanente `HADRON — CRM Inmobiliario Local` sin versiones ni etiquetas `(Nightly)`.
+- **Limpieza física al eliminar propiedades y backups precisos:**
+  - Eliminar propiedades (individual o masivo) borra automáticamente su carpeta física `propiedades/<carpeta>` en disco con validación anti-path-traversal.
+  - Al exportar o restaurar backups, solo se empaquetan, restauran y contabilizan imágenes pertenecientes a propiedades activas, eliminando carpetas residuales y corrigiendo el conteo de fotos restauradas.
+- **Títulos comerciales inteligentes (`Apto Crédito`, `Cochera`, `Apto Permuta`):**
+  - Detección estricta de negaciones (`Apto crédito: No`, `No apto crédito`, `Permuta: No`, `Cocheras: 0`, `Sin cochera`).
+  - Se evita etiquetar `APTO CRÉDITO` en terrenos/lotes/cocheras y se evita `CON COCHERA` cuando la propiedad ya es una cochera o un terreno.
+  - Detección y visibilidad destacada de `APTO PERMUTA` en el título de publicación.
+- **Organización física de fotos por categoría y `descartadas/`:**
+  - Las fotos subidas o ingeridas se guardan por defecto en `fotos/general/` (o `fotos/descartadas/` si ingresan descartadas).
+  - Cambiar de categoría o descartar/restaurar una foto mueve el archivo físicamente a `fotos/<categoria>/` o `fotos/descartadas/` manteniendo compatibilidad total con rutas heredadas.
+- **Descripciones completas sin cortes:** Extracción de la descripción íntegra desde `__NEXT_DATA__` (Adinco / portales Next.js) y JSON-LD, y ajuste del sanitizador para no truncar texto ante subtítulos internos como `UBICACIÓN`.
+- **Speech & Mensajería:** Categorías centradas visualmente con pastillas de color diferenciado y borde superior acentuado por categoría.
+
+## [v1.4.0] - Release Estable Multiplataforma
+- **Workspace Dual Multi-Pestaña en todo el CRM:** vistas unificadas `Fichas` (Cartelera + Ficha multi-pestaña conectada) y `Base de Datos` (con exportación nativa `.xlsx`) en **Propiedades**, **Clientes** y **Consultas y Búsquedas**.
+- **Barra superior deslizable Principal ↔ CRM:** transición vertical limpia con flecha minimalista `↑` y subrayado deslizante animado (`#crmNavUnderline`) idéntico al menú principal, con desplegables `Fichas / Base de Datos` en Propiedades, Clientes y Consultas.
+- **Pulido visual y correcciones finales v1.4.0:**
+  - Eliminación del botón `+ Nota de Cliente` en el encabezado de ficha (se conserva `+ Crear nota con su nombre` en la sección de notas relacionadas).
+  - Avatares ilustrados SVG offline de clientes ampliados (`44px`/`52px`) con 10 peinados, lentes, barba opcional y mayor variedad cromática.
+  - Eliminación del parpadeo negro al cambiar de vistas, animación simétrica de cierre en el panel lateral derecho y al cerrar pestañas (`Ctrl+W`, `X` o ruedita del mouse).
+  - Corrección del desfasaje de fechas en Agenda Semanal por zona horaria UTC-3 (uso estricto de fecha local).
+  - Corrección del borde izquierdo oscuro en carteleras de Clientes y Consultas (reemplazo de `divide-y` por `border-b`) y carteleras más angostas (`col-span-3 / col-span-9`).
+  - Ícono de **Archivos y Exportaciones** corregido (`shrink-0 w-4 h-4`).
+- **Configuración y Backups completos:** bloque unificado **Datos empresariales y API Gemini** sin defaults hardcodeados en el código; respaldo y restauración integral de configuración, notas precargadas, fotos y diccionario.
+- **Documentación actualizada:** `AGENTS.md` y `CONTRIBUTING.md` renovados para el ciclo **v1.5.0 (Android y Dual Viewport Desktop/Mobile)**.
+
+## [v1.4.0-nightly.5] - Nightly Windows (Barra CRM Deslizable + Rediseño Clientes/Consultas + Avatares SVG + Multi-vínculos)
+- **Barra superior deslizable Principal ↔ CRM:** al hacer clic en **CRM**, las pestañas principales se deslizan hacia arriba y suben en la misma posición `↑` (volver) + **Clientes**, **Consultas**, **Agenda**, **Ventas** y **Speech**, con menús desplegables glass `Fichas / Base de Datos` en **Clientes** y **Consultas**.
+- **Rediseño unificado de Clientes y Consultas:** eliminación de cabeceras muertas, barras de Base de Datos estilo Propiedades con botón **Exportar Excel**, vista **Fichas** unificada (cartelera compacta + ficha multi-pestaña), buscador integrado en cartelera (sin filtro `Calif.:` en Fichas de Clientes), avatares SVG determinísticos de personajes dibujados para cada cliente, fechas legibles (`Dom 13, Diciembre 2026`) y badges diferenciados por color para medio, tag y tipo de negocio.
+- **Nueva Consulta y Ficha multi-vínculo:** campo **Título de la búsqueda** en el alta, soporte para sumar varias propiedades consultadas y varios clientes vinculados tanto al crear como al editar (movido a **Clientes vinculados** con `+ Vincular cliente`), y eliminación del botón duplicado `Nueva nota` junto a `Guardar cambios`.
+- **Configuración unificada y sin datos predeterminados:** bloque único **Datos empresariales y API Gemini** en Opciones; datos de la inmobiliaria y matrícula vacíos por defecto en el programa y guardados/restaurados automáticamente vía backups.
+- **Fix de scroll en pestañas:** eliminación del scrollbar/desplazamiento al abrir pestañas en la vista de Fichas de Propiedades, Clientes y Consultas.
+
+## [v1.4.0-nightly.4] - Nightly Windows (Corrección Fichas CRM + Diseño Compacto + Keybinds + Backup Config + Animaciones)
+- **Fix crítico Fichas en Clientes y Consultas:** se incorporaron los scripts `./js/hadron_v140_clients_workspace.js` y `./js/hadron_v140_inquiries_workspace.js` en `index.html` y se sumó un control automático de scripts huérfanos al Anillo 3 de auditoría.
+- **Reajuste de diseño y aprovechamiento vertical:** sub-pestañas de CRM y switch `Fichas / Base de Datos` de Propiedades integrados en menús desplegables glass bajo la barra superior; resumen de métricas CRM reubicado al pie; botón `+ Nueva` integrado en el encabezado de **Cartera local**; bloque de Propiedades unificado y márgenes superiores reducidos en todas las pestañas.
+- **Pestañas conectadas y animaciones 60fps:** pestañas multi-ficha conectadas visualmente a la ficha inferior con barra de acento animada, transición suave al cambiar entre `Fichas ↔ Base de Datos` y pestañas principales, y colapso más fluido del panel lateral derecho.
+- **Backup completo de configuración:** guardado y restauración automática de inmobiliaria, matrícula, preferencia de incluir matrícula en PDF compartido, prefijo propio, dominio y API Key/modelo de Gemini.
+- **Atajos de teclado y cierre con ruedita:** `Ctrl + W` y clic de ruedita cierran pestañas abiertas (Propiedades, Clientes, Consultas y Notas); además se sumaron `Ctrl + S`, `Ctrl + Tab` / `Ctrl + Shift + Tab`, `Alt + 1..5`, `Alt + N` y `Ctrl + B`.
+
 # Changelog — HADRON CRM Inmobiliario
+
+## [1.4.0-nightly] - 2026-12-13 (Candidata Nightly Windows — Sprint 4 completo)
+### Rediseño de Seguimiento de Consultas y Búsquedas + Integración Global
+- **Doble vista en Consultas y Búsquedas (`Base de datos de Seguimiento` + `Fichas`)**: en *Fichas* se incorpora la *Cartelera de Seguimientos* (fecha, lead, medio, tag y título de búsqueda) y a la derecha una ficha multi-pestaña editable.
+- **Relacionalidad completa en Ficha de Seguimiento**: muestra **Clientes vinculados** (con salto directo a su ficha), **Notas relacionadas** (con botón para crear nota nueva desde la consulta) y **Coincidencias con la cartera** (con miniatura, clic para abrir en Propiedades → Fichas y botón **Quitar** persistente con opción de restaurar).
+- **Buscadores y navegación unificados**: `Ctrl+K`, tablas y saltos entre entidades abren directamente las fichas correspondientes en el nuevo sistema de pestañas múltiples de Propiedades, Clientes y Consultas.
+
+## [1.4.0-nightly.3] - 2026-12-13 (Preliminar Windows — Sprint 3)
+### Rediseño de Clientes (Multi-rol + Doble Vista Base de Datos / Fichas Multi-Pestaña)
+- **Nombre de pestaña limpio**: se quitó `(A/B/C)` del título de la pestaña de Clientes conservando intactos la calificación y el filtro rápido `A / B / C`.
+- **Roles múltiples acumulables**: ahora un cliente puede combinar varios roles (`Vendedor`, `Comprador`, `Locador`, `Inquilino`, `Referido / Indirecto`) con retrocompatibilidad completa en SQLite y backups.
+- **Doble vista en Clientes (`Base de datos de Clientes` + `Fichas`)**: en *Fichas* se muestra la *Cartelera de Clientes* a la izquierda (nombre, calificación, roles, cantidad de propiedades y consultas) y a la derecha una ficha multi-pestaña editable con **Propiedades vinculadas** (miniatura y datos estilo cartera local), **Consultas/Búsquedas**, **Notas donde se menciona** y botón para crear una nota con el nombre del cliente.
+
+## [1.4.0-nightly.2] - 2026-12-13 (Preliminar Windows — Sprint 2)
+### Rediseño de Propiedades (Fichas Multi-Pestaña + Base de Datos)
+- **Estética limpia estilo Notas**: eliminada la barra de 4 contadores superiores en Propiedades para priorizar el espacio de trabajo.
+- **Fichas con pestañas múltiples abiertas (`HadronPropTabs`)**: ahora se pueden abrir, editar y comparar varias propiedades a la vez desde una barra superior de pestañas con cierre individual, manteniendo intactos formularios, subida de archivos, fotos, exposición, seguimiento y mapa SIG.
+- **Criterios detectados de búsqueda en Cartera local**: al filtrar en la cartera local se muestran debajo del buscador los chips de criterios detectados (moneda, rango de precio y términos interpretados).
+- **Base de Datos enfocada en edición en lote y Excel Ejecutivo**: incorporado el botón **Abrir en Fichas** para abrir varias propiedades seleccionadas como pestañas simultáneas, y acotada la edición en bloque a **Estado de publicación** (`Pendiente`, `Publicado`, `Pausado`, `Vendido`), **Mercado** (`Disponible`, `Reservada`, `Vendida`, `Alquilada`, `Retirada`) y **Cambio de prefijo** (conservando la numeración).
+
+## [1.4.0-nightly.1] - 2026-12-13 (Preliminar Windows — Sprint 1)
+### Corregido y Mejorado
+- **Precarga automática de Notas al iniciar y tras restaurar backups**: las conexiones y menciones de Clientes y Consultas aparecen disponibles de inmediato sin necesidad de abrir primero la pestaña Notas.
+- **Animaciones restauradas en Metas Anuales y Salario Mensual Promedio**: animación fluida `0% -> valor` con efecto *shimmer* sutil al renderizar las barras de progreso.
+- **Selector nativo "Guardar como..." al crear backups (.ZIP)**: ahora pregunta dónde guardar el respaldo (sugiriendo Escritorio/Documentos fuera de la carpeta de datos), incorpora aviso preventivo en Opciones y alerta si se guarda dentro de la carpeta de datos que podría borrar el desinstalador.
+- **Notas vinculadas con nombre real de Cliente y Consulta**: corregida la lectura de estado en `openOrCreateEntityNote` para que tanto el título de la nota como el enlace (`[[client:...]]` / `[[inquiry:...]]`) muestren siempre el nombre real del Cliente o de la Consulta.
 
 ## [1.3.5a] - 2026-12-11
 ### Corregido (CI / Compilación Rust)
