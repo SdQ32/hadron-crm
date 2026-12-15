@@ -1,3 +1,60 @@
+<<<<<<< Updated upstream
+=======
+## [v1.5.0] - Release Estable Multiplataforma (Android Mobile UX + Dual Viewport + Sincronización Híbrida On-Demand)
+
+### Novedades consolidadas (Sprints 1 a 6)
+- **Centro de Sincronización Híbrida On-Demand (`hadron_v150_sync_hub.js` + `cmd_sync_preview_zip` / `cmd_sync_preview_bytes` / `cmd_sync_apply_zip`):**
+  - Nueva subpestaña **`🔄 Sincronización`** dentro de *Archivos y Exportaciones* con modo híbrido (*Paquete / Nube Personal* + *Carpeta Sincronizada / LAN Wi-Fi*).
+  - **Push & Pull con Diff Preview de 3 vías:** analiza el paquete `.ZIP` entrante (verificando `SHA-256`) y muestra exactamente cuántos registros son nuevos, cuáles son más recientes en el paquete y cuáles están protegidos localmente antes de escribir un solo byte.
+  - **Fusión Inteligente (`smart_merge`):** protege automáticamente registros locales con fecha de modificación más nueva y crea un snapshot preventivo antes de aplicar cambios.
+  - **Política móvil de fotos (`Solo Wi-Fi` vs `Wi-Fi + Datos móviles`):** cuando el teléfono usa datos móviles con *Solo Wi-Fi* activo, omite automáticamente las fotos pesadas (`no_photos`) mientras sincroniza todos los archivos livianos (Propiedades texto, Clientes, Consultas, Agenda, Tareas, Ventas y Notas `.md`).
+- **Experiencia Android y Dual Viewport (`< 1024px` vs `>= 1024px`):**
+  - Motor `data-platform` / `data-viewport`, Compact Top App Bar con píldora contextual, Bottom Tab Bar fija (`>= 48px`, `safe-area-inset-bottom`) y Bottom Sheets táctiles con gesto *swipe-down*.
+  - Flujo *Master → Detail* pantalla completa con `← Volver` en Propiedades, Clientes, Consultas y Notas, tarjetas táctiles con 1 toque a WhatsApp/Llamar y soporte nativo del botón/gesto Atrás de Android (`popstate`).
+  - Cámara trasera directa (`capture="environment"`), optimización GPU 60 FPS (*lazy-loading* + `content-visibility: auto`), Notas `100dvh` con barra Markdown fija sobre el teclado virtual (`visualViewport`) y Drawer de Tareas con contador en vivo.
+- **Correcciones y Gobernanza Open-Source:**
+  - Fix de **Abrir carpeta** en Windows (`cmd_open_path` con `CommandExt::raw_arg`) para rutas con espacios.
+  - Documentación open-source actualizada al estándar GPL-3.0 (`README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md` y toda la carpeta `docs/`).
+
+## [v1.5.0-nightly.5] - Sprint 5 (Notas Móvil 100dvh + Teclado Virtual, Calendario Táctil y Drawer de Tareas)
+
+### Cambios principales
+- **Notas Markdown adaptadas a móvil (`hadron_v150_mobile_workspace.js` + `hadron_mobile.css`):** flujo *Master → Detail* a pantalla completa (`100dvh`) con barra superior fija **`← Notas` + Guardar** y barra táctil de formato Markdown (`H1`, `H2`, `B`, `I`, `• Lista`, `☑ Tarea`, `[[CRM]]` y `⌨ ▾`) acoplada dinámicamente sobre el teclado virtual de Android vía `window.visualViewport`.
+- **Calendario táctil optimizado:** celdas de día de fácil toque con desplazamiento suave automático hacia la cronología del día seleccionado en pantallas chicas.
+- **Drawer de Tareas y Proyecto de Negocios:** animación deslizante fluida, badge contador de tareas pendientes en vivo sobre el botón flotante (**FAB**) y cierre nativo mediante el botón/gesto Atrás de Android (`popstate`).
+
+## [v1.5.0-nightly.4] - Sprint 4 (Integración Nativa Android: Cámara/Galería, Almacenamiento y Rendimiento 60 FPS)
+
+### Cambios principales
+- **Cámara nativa directa en Propiedades (`hadron_v150_android_native.js`):** nuevo botón táctil **`📸 Tomar foto`** en la pestaña *Fotos* y en el modal *Nueva Propiedad* (`capture="environment"`), conectado directamente al flujo de guardado físico por carpetas (`fotos/general/`).
+- **Tarjeta de Almacenamiento Local Móvil y Detector de Red:** visible en *Archivos y Exportaciones* en viewport móvil con estado en vivo de conexión (**Wi-Fi activo**, **Datos móviles 4G/5G** o **Offline**), accesos táctiles directos a **Exportar `.ZIP`** y **Restaurar `.ZIP`**, y ocultamiento automático en Android de botones exclusivos del Explorador de Windows.
+- **Optimización GPU y memoria en WebView Android:** *lazy-loading* estricto (`loading="lazy"`, `decoding="async"`) en galerías y listas, `content-visibility: auto` en carteleras largas y reducción de `backdrop-filter` costosos para mantener un scroll fluido a 60 FPS.
+
+## [v1.5.0-nightly.3] - Sprint 3 (Flujo Master → Detail Mobile + Tarjetas Táctiles 1-Toque WhatsApp/Llamar)
+
+### Cambios principales
+- **Master → Detail a pantalla completa (`hadron_v150_master_detail.js` + `hadron_mobile.css`):** en viewport móvil (`< 1024px`), al tocar una ficha en **Propiedades**, **Clientes** o **Consultas** (o abrirla desde la Base de Datos / búsqueda global), el detalle se desliza a pantalla completa con barra fija superior **`← Volver`** y ocultamiento automático de la barra multi-pestaña desktop (`Ctrl+W`) y la barra inferior.
+- **Acciones rápidas a 1 toque (WhatsApp y Llamar):** botones táctiles directos en las tarjetas de **Clientes** y **Consultas** y en la barra superior de la ficha abierta (normalización automática de prefijo argentino `549` para `wa.me` y apertura nativa vía `cmd_open_url` / `tel:`).
+- **Soporte nativo del gesto/botón Atrás de Android (`popstate`):** deslizar o presionar Atrás en el celular cierra limpiamente el detalle o el *Bottom Sheet* activo volviendo al listado en lugar de salir de la aplicación.
+
+## [v1.5.0-nightly.2] - Sprint 2 (Fix Explorador Windows en rutas con espacios + Gobernanza Open-Source y Docs)
+
+### Correcciones
+- **Fix "Abrir carpeta" en Windows (`cmd_open_path`):** corregido el fallo que hacía que Windows Explorer abriera *Documentos* al revelar backups o archivos en rutas con espacios (ej. `...\proyecto HADRON\HADRON_Backup_....zip`). Ahora usa `CommandExt::raw_arg` con formato nativo `/select,"<ruta>"`, normaliza barras invertidas, elimina el prefijo `\\?\` y hace fallback seguro a la carpeta padre si el archivo ya no existe.
+
+### Documentación y Estándares Open-Source
+- Actualización integral al estándar actual de software libre (**GNU GPL v3.0**) de `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md` y toda la carpeta `docs/` (`ARCHITECTURE.md`, `BACKUP_POLICY.md`, `DATA_SCHEMA.md`, `IPC_CONTRACTS.md` con los 40 comandos IPC verificados, flujo dual Windows + Android y reglas para agentes de IA).
+
+## [v1.5.0-nightly.1] - Sprint 1 (Motor de Viewport y Navegación Mobile Android/Desktop)
+
+### Cambios principales
+- **Motor de Viewport y Plataforma (`hadron_v150_mobile_shell.js` + `hadron_mobile.css`):** detección automática `html[data-platform="android|ios|desktop"]` y `html[data-viewport="mobile|desktop"]` (`< 1024px`) con cero impacto sobre el escritorio (`>= 1024px`).
+- **Bottom Tab Bar fija en zona del pulgar (Material 3 / Instagram / WhatsApp Business):** barra inferior nativa con 5 destinos principales (**Propiedades**, **CRM**, **Calendario**, **Notas** y **Archivos**), áreas táctiles `>= 48px`, indicador píldora activo y respeto automático de `env(safe-area-inset-bottom)`.
+- **Compact Mobile Top App Bar (Airbnb / WhatsApp Business):** oculta la barra superior desktop de hover-dropdowns en móvil y la reemplaza por una píldora interactiva central (*Sección · Sub-vista*) junto a botones táctiles de **Buscar** y **Opciones**.
+- **Bottom Sheet táctil con gesto *swipe-down* (Uber / Airbnb):** hoja deslizable para alternar con un pulgar entre **Fichas / Base de Datos / + Nueva Propiedad** en Propiedades y entre **Clientes (Fichas / Base)**, **Consultas (Fichas / Base)**, **Agenda Semanal**, **Ventas** y **Speech** dentro del CRM.
+- **Compilación dual Windows (.exe) + Android (.apk):** lista para pruebas simultáneas en ambos dispositivos desde el tag `v1.5.0-nightly.1`.
+
+>>>>>>> Stashed changes
 ## [v1.4.3] - Release Estable Multiplataforma
 
 ### Cambios consolidados

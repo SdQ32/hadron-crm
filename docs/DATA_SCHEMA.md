@@ -1,6 +1,6 @@
 # Esquema de Datos y Reglas de Migración (`SCHEMA_VERSION = 2`)
 
-HADRON almacena todos los datos estructurados en `<workspace>/cartera.db` (SQLite 3 en modo `WAL`, `synchronous = NORMAL`, `foreign_keys = ON`) y los archivos fotográficos en `<workspace>/propiedades/<folderName>/fotos/`.
+HADRON almacena sus datos estructurados en `<workspace>/cartera.db` (SQLite 3 en modo `WAL`, `synchronous = NORMAL`, `foreign_keys = ON`, `busy_timeout = 5000`), las notas en `<workspace>/notas/` y las fotografías organizadas físicamente por categoría en `<workspace>/propiedades/<folderName>/fotos/<categoría>/` (`general/` por defecto y `descartadas/` para las descartadas).
 
 ## 1. Tablas SQLite (`cartera.db`)
 
@@ -35,22 +35,22 @@ CREATE TABLE IF NOT EXISTS app_meta (
 ```
 
 ### Claves de `crm_collections` (`DEFAULT_CRM_KEYS`)
-1. `clients` — Cartera de clientes compradores/propietarios.
-2. `inquiries` — Consultas y matching con propiedades.
-3. `weekly_activity` — Acciones registradas en la Agenda Semanal.
+1. `clients` — Cartera de clientes compradores/propietarios (A/B/C).
+2. `inquiries` — Consultas, búsquedas y cruces automáticos con propiedades.
+3. `weekly_activity` — Acciones registradas en la Agenda Semanal (incluye multiplicador de cantidad y vinculaciones).
 4. `sold_records` — Operaciones cerradas (*Vendido Acumulado*).
-5. `speech_templates` — Plantillas de mensajería y correos al corredor.
-6. `tasks` — Tareas y recordatorios con vencimiento.
+5. `speech_templates` — Plantillas de mensajería y correos por categoría.
+6. `tasks` — Tareas, eventos recurrentes y recordatorios con vencimiento.
 7. `business_goals` — Metas comerciales y barras de progreso.
 
 ## 2. Configuración local (`hadron_config.json`)
 
-Guardada en el directorio de configuración del sistema operativo (`app_config_dir()`). Contiene `workspace_dir`, `autosave_seconds`, `first_run_configured`, `base_url`, `gemini_api_key`, `gemini_model`, `dollar_cache`, `broker_agency`, `broker_credential` y `profile_configured`.
+Guardada en el directorio de configuración del sistema operativo (`app_config_dir()`). Contiene `workspace_dir`, `autosave_seconds`, `first_run_configured`, `base_url`, `gemini_api_key`, `gemini_model`, `dollar_cache`, `broker_agency`, `broker_credential`, `profile_configured` y preferencias de la interfaz.
 
-> **Regla de privacidad:** El repositorio público **nunca** incluye datos reales de inmobiliarias, matrículas, teléfonos ni claves API.
+> **Regla de privacidad:** El repositorio público **nunca** incluye datos reales de inmobiliarias, matrículas, teléfonos, rutas personales ni claves API. Los datos empresariales se persisten únicamente en `hadron_config.json` y se viajan dentro del backup `.ZIP` del usuario.
 
 ## 3. Reglas obligatorias de evolución (`nightly` → `stable`)
 
-1. **Solo cambios aditivos:** Toda nueva propiedad o campo CRM agregado en `nightly` debe ser opcional (`Option<T>` en Rust / fallback seguro en JS) para que bases creadas en versiones anteriores abran sin errores.
-2. **Nunca eliminar ni renombrar claves existentes sin migrador:** Si cambia un formato, registrar la transformación en `migrate_backup_payload()` (`src-tauri/src/storage.rs`) e incrementar `SCHEMA_VERSION`.
-3. **Respaldo incluido desde el día 1:** Cualquier nueva colección o carpeta de archivos introducida en `nightly` debe incluirse inmediatamente en `create_manual_backup_zip_with_bytes` y `restore_manual_backup_bytes` (`src-tauri/src/backups.rs`).
+1. **Solo cambios aditivos:** todo campo nuevo en Rust debe usar `#[serde(default)]` / `Option<T>` y fallback seguro en JS para abrir bases y backups antiguos sin errores.
+2. **Nunca eliminar ni renombrar claves existentes sin migrador:** si cambia un formato, registrar la transformación en `migrate_backup_payload()` (`src-tauri/src/storage.rs`) e incrementar `SCHEMA_VERSION`.
+3. **Respaldo incluido desde el día 1:** cualquier nueva colección o subcarpeta introducida en `nightly` debe agregarse inmediatamente a `create_manual_backup_zip_with_bytes` y `restore_manual_backup_bytes` (`src-tauri/src/backups.rs`).

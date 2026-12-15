@@ -1,0 +1,990 @@
+/* ============================================================================
+ * src-web/css/hadron_mobile.css
+ * HADRON v1.5.0-nightly.1 (Sprint 1) — Motor de Viewport y Navegación Mobile
+ * Patrones adaptados de Material Design 3, Airbnb, Instagram, WhatsApp Business y Uber:
+ *  - Separación estricta html[data-viewport="mobile|desktop"] (< 1024px) y html[data-platform="android|ios|desktop"]
+ *  - Cero impacto en escritorio (>= 1024px)
+ *  - Compact Top App Bar con píldora contextual de sub-vista
+ *  - Fixed Bottom Tab Bar en zona del pulgar (>= 48px, safe-area-inset-bottom)
+ *  - Bottom Sheet táctil con agarre superior (grab handle) y swipe-down
+ * ============================================================================ */
+
+/* Por defecto (Desktop >= 1024px): toda la navegación móvil permanece oculta */
+#hadronMobileTopPill,
+#hadronMobileBottomNav,
+#hadronMobileSheetBackdrop,
+#hadronMobileBottomSheet {
+  display: none;
+}
+
+/* ============================================================================
+ * REGLAS ACTIVAS ÚNICAMENTE EN VIEWPORT MÓVIL (< 1024px)
+ * ============================================================================ */
+html[data-viewport="mobile"] {
+  overscroll-behavior-y: contain;
+  -webkit-text-size-adjust: 100%;
+}
+
+html[data-viewport="mobile"] body {
+  overflow-x: hidden;
+  padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Eliminar retraso de 300ms en WebView móvil */
+html[data-viewport="mobile"] button,
+html[data-viewport="mobile"] a,
+html[data-viewport="mobile"] [role="button"] {
+  touch-action: manipulation;
+}
+
+/* Reemplazar definitivamente el menú hamburguesa legacy de v1.1.0 */
+html[data-viewport="mobile"] #mobileDrawerToggleBtn,
+html[data-viewport="mobile"] #mobileDrawerBackdrop,
+html[data-viewport="mobile"] #mobileDrawerPanel {
+  display: none !important;
+}
+
+/* Ocultar barra de navegación desktop con hover-dropdowns y toggle de rail derecho */
+html[data-viewport="mobile"] #mainNavBar,
+html[data-viewport="mobile"] #btnToggleRightRail,
+html[data-viewport="mobile"] #hadronStatusHud {
+  display: none !important;
+}
+
+/* ============================================================================
+ * 1. COMPACT MOBILE TOP APP BAR (Airbnb / WhatsApp Business style)
+ * ============================================================================ */
+html[data-viewport="mobile"] header.cu-glass {
+  padding-top: env(safe-area-inset-top, 0px) !important;
+  border-bottom: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.08));
+}
+
+/* En Android nativo, respetar siempre el recorte superior si safe-area-inset-top no lo reporta */
+html[data-viewport="mobile"][data-platform="android"] header.cu-glass {
+  padding-top: max(env(safe-area-inset-top, 0px), 28px) !important;
+}
+
+html[data-viewport="mobile"] header.cu-glass > div {
+  padding: 8px 12px !important;
+  flex-wrap: nowrap !important;
+  gap: 8px !important;
+  min-height: 54px;
+}
+
+/* Ocultar badge "RAÍZ" en móvil para priorizar el título contextual de la vista */
+html[data-viewport="mobile"] #brandStatusTooltip > div:last-child {
+  display: none !important;
+}
+
+/* Píldora interactiva central: Sección + Sub-vista (tocar abre el Bottom Sheet) */
+html[data-viewport="mobile"] #hadronMobileTopPill {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 auto;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.1));
+  color: var(--text-primary, #f5f5f7);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.16s ease, transform 0.12s ease;
+}
+
+html[data-viewport="mobile"] #hadronMobileTopPill:active {
+  transform: scale(0.98);
+  background: rgba(10, 132, 255, 0.16);
+}
+
+html[data-viewport="mobile"] #hadronMobileTopPill .hm-pill-section {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-viewport="mobile"] #hadronMobileTopPill .hm-pill-sep {
+  opacity: 0.4;
+  font-weight: 400;
+  flex-shrink: 0;
+}
+
+html[data-viewport="mobile"] #hadronMobileTopPill .hm-pill-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent-blue, #64d2ff);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-viewport="mobile"] #hadronMobileTopPill .hm-pill-caret {
+  margin-left: auto;
+  flex-shrink: 0;
+  opacity: 0.7;
+  display: inline-flex;
+  align-items: center;
+}
+
+html[data-viewport="mobile"] #hadronMobileTopPill[data-has-sheet="false"] .hm-pill-caret {
+  display: none;
+}
+
+/* Botones de acción en el header (Buscar y Opciones): área táctil cómoda >= 42px */
+html[data-viewport="mobile"] #btnOpenCommandPalette,
+html[data-viewport="mobile"] #btnOpenOptions {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 42px !important;
+  height: 42px !important;
+  min-width: 42px !important;
+  padding: 0 !important;
+  border-radius: 12px !important;
+  flex-shrink: 0;
+}
+
+html[data-viewport="mobile"] #btnOpenCommandPalette span,
+html[data-viewport="mobile"] #btnOpenCommandPalette kbd {
+  display: none !important;
+}
+
+/* ============================================================================
+ * 2. FIXED BOTTOM TAB BAR (Material Design 3 / Instagram / WhatsApp Business)
+ * ============================================================================ */
+html[data-viewport="mobile"] #hadronMobileBottomNav {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 44;
+  background: color-mix(in srgb, var(--bg-surface, #161618) 92%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-top: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.1));
+  padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px)) 4px;
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.32);
+}
+
+.hm-tab-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 52px;
+  min-width: 48px;
+  padding: 2px 2px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary, #98989d);
+  cursor: pointer;
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: color 0.16s ease;
+}
+
+.hm-tab-btn .hm-tab-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 30px;
+  border-radius: 999px;
+  transition: background-color 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.15s ease;
+}
+
+.hm-tab-btn:active .hm-tab-pill {
+  transform: scale(0.92);
+}
+
+.hm-tab-btn .hm-tab-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.hm-tab-btn.active {
+  color: var(--accent-blue, #0a84ff);
+}
+
+.hm-tab-btn.active .hm-tab-pill {
+  background: rgba(10, 132, 255, 0.2);
+}
+
+/* Pequeño indicador de sub-menú disponible en Propiedades y CRM */
+.hm-tab-btn .hm-tab-subdot {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 20px);
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--accent-blue, #64d2ff);
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.hm-tab-btn.active .hm-tab-subdot {
+  opacity: 0.9;
+  transform: scale(1);
+}
+
+/* Elevar el FAB de Tareas y los Toasts por encima de la Bottom Tab Bar */
+html[data-viewport="mobile"] #mobileTasksFabBtn {
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px)) !important;
+  right: 14px !important;
+  height: 50px !important;
+  min-width: 50px !important;
+  border-radius: 16px !important;
+  z-index: 43 !important;
+}
+
+html[data-viewport="mobile"] #toastBox {
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important;
+  right: 12px !important;
+  left: 12px !important;
+  max-width: none !important;
+}
+
+/* Ocultar Bottom Bar cuando un detalle a pantalla completa o sheet de tareas está abierto */
+html[data-viewport="mobile"] body.mobile-prop-detail-open #hadronMobileBottomNav,
+html[data-viewport="mobile"] body.mobile-tasks-sheet-open #hadronMobileBottomNav {
+  transform: translateY(110%);
+  pointer-events: none;
+  transition: transform 0.22s ease;
+}
+
+/* ============================================================================
+ * 3. TACTILE BOTTOM SHEET (Uber / Airbnb style)
+ * ============================================================================ */
+html[data-viewport="mobile"] #hadronMobileSheetBackdrop {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 10020;
+  background: rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+
+html[data-viewport="mobile"] #hadronMobileSheetBackdrop.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+html[data-viewport="mobile"] #hadronMobileBottomSheet {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10025;
+  max-height: 82dvh;
+  background: var(--bg-surface, #1c1c1e);
+  border-top: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.12));
+  border-top-left-radius: 24px;
+  border-top-right-radius: 24px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.52);
+  transform: translateY(105%);
+  pointer-events: none;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+html[data-viewport="mobile"] #hadronMobileBottomSheet.open {
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+html[data-viewport="mobile"] #hadronMobileBottomSheet.dragging {
+  transition: none !important;
+}
+
+.hm-sheet-handle-zone {
+  padding: 10px 0 6px 0;
+  display: flex;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+}
+
+.hm-sheet-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.hm-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 18px 12px 18px;
+  border-bottom: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.08));
+}
+
+.hm-sheet-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary, #ffffff);
+  letter-spacing: -0.01em;
+}
+
+.hm-sheet-subtitle {
+  font-size: 11.5px;
+  color: var(--text-secondary, #98989d);
+  margin-top: 1px;
+}
+
+.hm-sheet-close {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.1));
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.06));
+  color: var(--text-primary, #f5f5f7);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.hm-sheet-body {
+  padding: 10px 14px 4px 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.hm-sheet-group-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary, #8e8e93);
+  padding: 8px 6px 2px 6px;
+}
+
+.hm-sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.04));
+  color: var(--text-primary, #f5f5f7);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.hm-sheet-item:active {
+  transform: scale(0.985);
+}
+
+.hm-sheet-item.active {
+  background: rgba(10, 132, 255, 0.16);
+  border-color: rgba(10, 132, 255, 0.42);
+}
+
+.hm-sheet-item-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-primary, #f5f5f7);
+}
+
+.hm-sheet-item.active .hm-sheet-item-icon {
+  background: rgba(10, 132, 255, 0.28);
+  color: #64d2ff;
+}
+
+.hm-sheet-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.hm-sheet-item-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.hm-sheet-item-desc {
+  font-size: 11.5px;
+  color: var(--text-secondary, #98989d);
+  line-height: 1.25;
+  margin-top: 1px;
+}
+
+.hm-sheet-item-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--accent-blue, #0a84ff);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* Fila dividida para elegir Fichas / Base de Datos rápido dentro del sheet CRM */
+.hm-sheet-split-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.hm-sheet-split-row .hm-sheet-item {
+  min-height: 48px;
+  padding: 9px 12px;
+}
+
+.hm-sheet-item.hm-sheet-cta {
+  background: rgba(10, 132, 255, 0.14);
+  border-color: rgba(10, 132, 255, 0.35);
+  color: #64d2ff;
+}
+
+/* ============================================================================
+ * SPRINT 3 (v1.5.0-nightly.3) — MASTER -> DETAIL + TARJETAS TÁCTILES 1-TOQUE
+ * Aplica únicamente en html[data-viewport="mobile"] (< 1024px)
+ * ============================================================================ */
+
+/* Controles exclusivos del Master->Detail ocultos en escritorio */
+#mobileClientBackBar,
+#mobileInquiryBackBar,
+.hm-card-quick-actions {
+  display: none;
+}
+
+@keyframes hmSlideInRight {
+  from {
+    opacity: 0.78;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Ocultar barras multi-pestaña de escritorio (Ctrl+W) en móvil: móvil usa Master -> Detail */
+html[data-viewport="mobile"] #propTabsBar,
+html[data-viewport="mobile"] #clientTabsBar,
+html[data-viewport="mobile"] #inquiryTabsBar {
+  display: none !important;
+}
+
+/* Ocultar Bottom Tab Bar y FAB de tareas cuando cualquier detalle pantalla completa está abierto */
+html[data-viewport="mobile"] body.mobile-client-detail-open #hadronMobileBottomNav,
+html[data-viewport="mobile"] body.mobile-inquiry-detail-open #hadronMobileBottomNav,
+html[data-viewport="mobile"] body.mobile-prop-detail-open #mobileTasksFabBtn,
+html[data-viewport="mobile"] body.mobile-client-detail-open #mobileTasksFabBtn,
+html[data-viewport="mobile"] body.mobile-inquiry-detail-open #mobileTasksFabBtn {
+  transform: translateY(115%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+/* En Clientes y Consultas (vista Fichas): Master ocupa 100% del ancho y el inspector queda oculto hasta tocar una tarjeta */
+html[data-viewport="mobile"] #clientsWorkspaceSplit > aside,
+html[data-viewport="mobile"] #inquiriesWorkspaceSplit > aside {
+  width: 100% !important;
+  border-right: none !important;
+}
+
+html[data-viewport="mobile"] #clientsCardList,
+html[data-viewport="mobile"] #inquiriesCardList {
+  max-height: none !important;
+}
+
+html[data-viewport="mobile"] #clientsWorkspaceSplit > section,
+html[data-viewport="mobile"] #inquiriesWorkspaceSplit > section {
+  display: none !important;
+}
+
+/* Detalle pantalla completa para Propiedades, Clientes y Consultas */
+html[data-viewport="mobile"] body.mobile-prop-detail-open .hadron-prop-inspector,
+html[data-viewport="mobile"] body.mobile-client-detail-open #clientsWorkspaceSplit > section,
+html[data-viewport="mobile"] body.mobile-inquiry-detail-open #inquiriesWorkspaceSplit > section {
+  display: flex !important;
+  flex-direction: column !important;
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  z-index: 46 !important;
+  border-radius: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  background: var(--bg-base, #111113) !important;
+  padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px)) !important;
+  animation: hmSlideInRight 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Barra superior fija del Detalle (← Volver + título + acciones rápidas WhatsApp / Llamar) */
+html[data-viewport="mobile"] body.mobile-prop-detail-open #mobilePropBackBar,
+html[data-viewport="mobile"] body.mobile-client-detail-open #mobileClientBackBar,
+html[data-viewport="mobile"] body.mobile-inquiry-detail-open #mobileInquiryBackBar {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px 12px;
+  background: color-mix(in srgb, var(--bg-surface, #1c1c1e) 94%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.1));
+  flex-shrink: 0;
+}
+
+html[data-viewport="mobile"][data-platform="android"] body.mobile-prop-detail-open #mobilePropBackBar,
+html[data-viewport="mobile"][data-platform="android"] body.mobile-client-detail-open #mobileClientBackBar,
+html[data-viewport="mobile"][data-platform="android"] body.mobile-inquiry-detail-open #mobileInquiryBackBar {
+  padding-top: max(env(safe-area-inset-top, 0px), 30px) !important;
+}
+
+.hm-detail-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(10, 132, 255, 0.35);
+  background: rgba(10, 132, 255, 0.16);
+  color: #64d2ff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.hm-detail-back-btn:active {
+  transform: scale(0.95);
+  background: rgba(10, 132, 255, 0.28);
+}
+
+.hm-detail-bar-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary, #ffffff);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hm-detail-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Botones táctiles 1-toque WhatsApp (verde) y Llamar (azul) */
+.hm-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 11px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid transparent;
+  cursor: pointer;
+  text-decoration: none;
+  flex-shrink: 0;
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+
+.hm-quick-btn:active {
+  transform: scale(0.94);
+}
+
+.hm-quick-btn-wa {
+  background: rgba(48, 209, 88, 0.18);
+  border-color: rgba(48, 209, 88, 0.42);
+  color: #30d158;
+}
+
+.hm-quick-btn-call {
+  background: rgba(10, 132, 255, 0.18);
+  border-color: rgba(10, 132, 255, 0.42);
+  color: #64d2ff;
+}
+
+/* Tarjetas táctiles mejoradas en Master Lists (Propiedades, Clientes, Consultas) */
+html[data-viewport="mobile"] #propertyList > button,
+html[data-viewport="mobile"] #clientsCardList > button,
+html[data-viewport="mobile"] #inquiriesCardList > button {
+  min-height: 68px;
+  padding: 12px 14px !important;
+  transition: background 0.14s ease, transform 0.1s ease;
+}
+
+html[data-viewport="mobile"] #propertyList > button:active,
+html[data-viewport="mobile"] #clientsCardList > button:active,
+html[data-viewport="mobile"] #inquiriesCardList > button:active {
+  transform: scale(0.992);
+}
+
+/* Barra inline de acciones rápidas (WhatsApp / Llamar) dentro de tarjetas de Clientes y Consultas en móvil */
+html[data-viewport="mobile"] .hm-card-quick-actions {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+html[data-viewport="mobile"] .hm-card-quick-actions .hm-quick-btn {
+  height: 36px;
+  min-width: 36px;
+  padding: 0 12px;
+  font-size: 11.5px;
+  border-radius: 10px;
+}
+
+/* ============================================================================
+ * SPRINT 4 (v1.5.0-nightly.4) — INTEGRACIÓN NATIVA ANDROID Y RENDIMIENTO 60 FPS
+ * Aplica únicamente en html[data-viewport="mobile"] (< 1024px)
+ * ============================================================================ */
+
+/* Controles exclusivos de cámara móvil y tarjeta Android ocultos en escritorio */
+#btnMobileCameraCapture,
+#btnNewPropMobileCamera,
+#hadronAndroidStorageCard {
+  display: none;
+}
+
+html[data-viewport="mobile"] #btnMobileCameraCapture,
+html[data-viewport="mobile"] #btnNewPropMobileCamera {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: rgba(48, 209, 88, 0.16);
+  border: 1px solid rgba(48, 209, 88, 0.42);
+  color: #30d158;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+html[data-viewport="mobile"] #btnMobileCameraCapture:active,
+html[data-viewport="mobile"] #btnNewPropMobileCamera:active {
+  transform: scale(0.96);
+  background: rgba(48, 209, 88, 0.28);
+}
+
+/* En Android nativo ocultar acciones exclusivas del Explorador de escritorio */
+html[data-platform="android"] #btnOpenPropPhotosFolder,
+html[data-platform="android"] #btnExcelOpenFolder {
+  display: none !important;
+}
+
+/* Tarjeta de estado de almacenamiento Android y red */
+html[data-viewport="mobile"] #hadronAndroidStorageCard {
+  display: flex !important;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  margin-bottom: 12px;
+  border-radius: 16px;
+  background: rgba(10, 132, 255, 0.08);
+  border: 1px solid rgba(10, 132, 255, 0.28);
+}
+
+.hm-net-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(48, 209, 88, 0.16);
+  color: #30d158;
+  border: 1px solid rgba(48, 209, 88, 0.35);
+}
+
+.hm-net-badge.cellular {
+  background: rgba(255, 159, 10, 0.16);
+  color: #ff9f0a;
+  border-color: rgba(255, 159, 10, 0.35);
+}
+
+.hm-net-badge.offline {
+  background: rgba(255, 69, 58, 0.16);
+  color: #ff453a;
+  border-color: rgba(255, 69, 58, 0.35);
+}
+
+/* ============================================================================
+ * OPTIMIZACIÓN GPU / MEMORIA WEBVIEW ANDROID (60 FPS EN LISTAS Y GALERÍAS)
+ * ============================================================================ */
+html[data-viewport="mobile"] .cu-glass,
+html[data-viewport="mobile"] #hadronMobileBottomNav,
+html[data-viewport="mobile"] #hadronMobileSheetBackdrop {
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+}
+
+html[data-viewport="mobile"] .cu-card,
+html[data-viewport="mobile"] .cu-elevated {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Virtualización nativa CSS en listas largas de cartera, clientes y consultas */
+html[data-viewport="mobile"] #propertyList > button,
+html[data-viewport="mobile"] #clientsCardList > button,
+html[data-viewport="mobile"] #inquiriesCardList > button {
+  content-visibility: auto;
+  contain-intrinsic-size: 84px;
+}
+
+/* Galería de fotos móvil: 2 columnas cómodas y carga progresiva */
+html[data-viewport="mobile"] #photoGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+
+html[data-viewport="mobile"] #photoGrid img {
+  content-visibility: auto;
+}
+
+/* ============================================================================
+ * SPRINT 5 (v1.5.0-nightly.5) — CALENDARIO MÓVIL, NOTAS (100dvh + TECLADO) Y TAREAS DRAWER
+ * Aplica únicamente en html[data-viewport="mobile"] (< 1024px)
+ * ============================================================================ */
+
+/* Controles exclusivos ocultos en escritorio */
+#mobileNoteBackBar,
+#hmNoteVirtualToolbar,
+.hm-fab-badge {
+  display: none;
+}
+
+/* ============================================================================
+ * 1. NOTAS MÓVIL: MASTER -> DETAIL (100dvh) + TOOLBAR FIJA SOBRE TECLADO VIRTUAL
+ * ============================================================================ */
+html[data-viewport="mobile"] #sectionNotas > div {
+  min-height: auto !important;
+}
+
+html[data-viewport="mobile"] #notesSidebarAside {
+  width: 100% !important;
+  border-right: none !important;
+  border-bottom: none !important;
+}
+
+html[data-viewport="mobile"] #notesListSidebar {
+  max-height: none !important;
+}
+
+/* Ocultar editor hasta tocar una nota o crear una nueva */
+html[data-viewport="mobile"] #sectionNotas > div > div.flex-1 {
+  display: none !important;
+}
+
+html[data-viewport="mobile"] body.mobile-note-detail-open #hadronMobileBottomNav,
+html[data-viewport="mobile"] body.mobile-note-detail-open #mobileTasksFabBtn {
+  transform: translateY(115%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+html[data-viewport="mobile"] body.mobile-note-detail-open #noteTabsBarWrap {
+  display: none !important;
+}
+
+html[data-viewport="mobile"] body.mobile-note-detail-open #sectionNotas > div > div.flex-1 {
+  display: flex !important;
+  flex-direction: column !important;
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  z-index: 46 !important;
+  background: var(--bg-base, #111113) !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
+  animation: hmSlideInRight 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-overflow-scrolling: touch;
+}
+
+html[data-viewport="mobile"] body.mobile-note-detail-open #mobileNoteBackBar {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px 12px;
+  background: color-mix(in srgb, var(--bg-surface, #1c1c1e) 94%, transparent);
+  border-bottom: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.1));
+  flex-shrink: 0;
+}
+
+html[data-viewport="mobile"][data-platform="android"] body.mobile-note-detail-open #mobileNoteBackBar {
+  padding-top: max(env(safe-area-inset-top, 0px), 30px) !important;
+}
+
+/* Barra táctil de formato Markdown pegada sobre el teclado virtual */
+html[data-viewport="mobile"] body.mobile-note-detail-open #hmNoteVirtualToolbar {
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--hm-kb-offset, 0px);
+  z-index: 60;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px)) 10px;
+  background: var(--bg-surface, #1c1c1e);
+  border-top: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.12));
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.hm-md-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.12));
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.06));
+  color: var(--text-primary, #f5f5f7);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.hm-md-btn:active {
+  transform: scale(0.94);
+  background: rgba(10, 132, 255, 0.24);
+}
+
+.hm-md-btn-link {
+  color: #30d158;
+  border-color: rgba(48, 209, 88, 0.35);
+  background: rgba(48, 209, 88, 0.12);
+}
+
+/* ============================================================================
+ * 2. CALENDARIO MÓVIL PULIDO (ÁREAS TÁCTILES >= 44px)
+ * ============================================================================ */
+html[data-viewport="mobile"] #sectionCalendario button {
+  min-height: 38px;
+}
+
+html[data-viewport="mobile"] .hadron-cal-day-cell {
+  min-height: 46px !important;
+  transition: transform 0.1s ease, background 0.15s ease;
+}
+
+html[data-viewport="mobile"] .hadron-cal-day-cell:active {
+  transform: scale(0.95);
+}
+
+/* ============================================================================
+ * 3. DRAWER TÁCTIL DE TAREAS (ANIMACIÓN SUAVE + BADGE CONTADOR EN FAB)
+ * ============================================================================ */
+@keyframes hmSlideUpSheet {
+  from {
+    opacity: 0.78;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+html[data-viewport="mobile"] body.mobile-tasks-sheet-open #rightRailColumn {
+  animation: hmSlideUpSheet 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+html[data-viewport="mobile"] .hm-fab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ff453a;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+html[data-viewport="mobile"] .hm-fab-badge:empty {
+  display: none;
+}

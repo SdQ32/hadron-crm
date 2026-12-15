@@ -1,6 +1,10 @@
 [package]
 name = "hadron"
+<<<<<<< Updated upstream
 version = "1.4.3"
+=======
+version = "1.5.0"
+>>>>>>> Stashed changes
 description = "HADRON — CRM Inmobiliario Local-First Multiplataforma (Windows, macOS y Android)"
 authors = ["HADRON CRM Contributors"]
 license = "GPL-3.0-only"

@@ -702,7 +702,10 @@ pub fn restore_selective_backup_bytes(
         }
         restored_counts.insert("notes".to_string(), json!(notes_restored));
     }
-    if target_keys.contains(&"properties") && !pending_media.is_empty() {
+    let skip_photos = modules
+        .iter()
+        .any(|m| m.trim().eq_ignore_ascii_case("no_photos"));
+    if target_keys.contains(&"properties") && !skip_photos && !pending_media.is_empty() {
         let props_root = st.root.join("propiedades");
         for (rel, bytes) in &pending_media {
             let target = props_root.join(rel);
@@ -729,6 +732,25 @@ pub fn restore_selective_backup_bytes(
                 live_obj.insert((*key).to_string(), Value::Array(incoming));
                 restored_counts.insert((*key).to_string(), json!(cnt));
             } else {
+                let smart_merge = mode.trim().eq_ignore_ascii_case("smart_merge");
+                let extract_ts = |v: &Value| -> String {
+                    v.get("updated_at")
+                        .or_else(|| v.get("updatedAt"))
+                        .or_else(|| v.get("modifiedAt"))
+                        .or_else(|| v.get("date"))
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .to_string()
+                };
+                let extract_key = |v: &Value| -> Option<String> {
+                    v.get("id")
+                        .or_else(|| v.get("code"))
+                        .and_then(|x| x.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                };
                 let mut current = live_obj
                     .get(*key)
                     .and_then(|v| v.as_array())
@@ -736,21 +758,27 @@ pub fn restore_selective_backup_bytes(
                     .unwrap_or_default();
                 let mut merged_added_or_updated = 0usize;
                 for item in incoming {
-                    let inc_id = item
-                        .get("id")
-                        .and_then(|v| v.as_str())
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty());
-                    if let Some(id_str) = inc_id {
+                    if let Some(id_str) = extract_key(&item) {
                         if let Some(pos) = current
                             .iter()
-                            .position(|x| x.get("id").and_then(|v| v.as_str()) == Some(id_str))
+                            .position(|x| extract_key(x).as_deref() == Some(id_str.as_str()))
                         {
-                            current[pos] = item;
+                            if smart_merge {
+                                let local_ts = extract_ts(&current[pos]);
+                                let inc_ts = extract_ts(&item);
+                                // Proteger registros locales más nuevos: solo reemplazar si el entrante es más reciente
+                                if !inc_ts.is_empty() && (local_ts.is_empty() || inc_ts > local_ts) {
+                                    current[pos] = item;
+                                    merged_added_or_updated += 1;
+                                }
+                            } else {
+                                current[pos] = item;
+                                merged_added_or_updated += 1;
+                            }
                         } else {
                             current.push(item);
+                            merged_added_or_updated += 1;
                         }
-                        merged_added_or_updated += 1;
                     } else if !current.contains(&item) {
                         current.push(item);
                         merged_added_or_updated += 1;
@@ -788,6 +816,192 @@ pub fn restore_selective_backup_zip(
         .unwrap_or("backup.zip");
     restore_selective_backup_bytes(&bytes, name, modules, mode, st)
 }
+
+/// Analiza un paquete .ZIP entrante y calcula un Diff Preview de 3 vías contra el estado local
+/// SIN modificar ningún archivo ni tabla en disco (v1.5.0 Sincronización Híbrida On-Demand).
+pub fn preview_sync_diff_bytes(
+    zip_bytes: &[u8],
+    source_name: &str,
+    st: &WorkspaceStorage,
+) -> Result<Value, String> {
+    let cursor = Cursor::new(zip_bytes);
+    let mut archive =
+        ZipArchive::new(cursor).map_err(|e| format!("El archivo no es un .ZIP válido: {e}"))?;
+
+    let mut manifest_val: Option<Value> = None;
+    let mut raw_db_bytes: Vec<u8> = Vec::new();
+    let mut raw_db_val: Option<Value> = None;
+    let mut incoming_notes_count = 0usize;
+    let mut incoming_photos_count = 0usize;
+    let mut incoming_photos_bytes = 0u64;
+
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        if entry.is_dir() {
+            continue;
+        }
+        let name = entry.name().replace('\\', "/");
+        if name.ends_with("datos_sistema/manifest.json") || name == "manifest.json" {
+            let mut s = String::new();
+            if entry.read_to_string(&mut s).is_ok() {
+                manifest_val = serde_json::from_str(&s).ok();
+            }
+        } else if name.ends_with("datos_sistema/database.json")
+            || name.ends_with("/database.json")
+            || name == "database.json"
+        {
+            let mut buf = Vec::new();
+            entry
+                .read_to_end(&mut buf)
+                .map_err(|e| format!("Error leyendo database.json: {e}"))?;
+            let s = String::from_utf8(buf.clone())
+                .map_err(|e| format!("Codificación UTF-8 inválida en database.json: {e}"))?;
+            raw_db_bytes = buf;
+            raw_db_val = Some(
+                serde_json::from_str(&s).map_err(|e| format!("JSON inválido en paquete: {e}"))?,
+            );
+        } else if extract_notas_rel_path(&name).is_some() {
+            incoming_notes_count += 1;
+        } else if extract_propiedades_rel_path(&name).is_some() {
+            incoming_photos_count += 1;
+            incoming_photos_bytes = incoming_photos_bytes.saturating_add(entry.size());
+        }
+    }
+
+    let backup_db = raw_db_val
+        .ok_or_else(|| "No se encontró database.json dentro del paquete .ZIP.".to_string())?;
+
+    let actual_db_sha = sha256_hex(&raw_db_bytes);
+    let mut sha256_valid = true;
+    if let Some(expected_sha) = manifest_val
+        .as_ref()
+        .and_then(|m| m.get("database_sha256"))
+        .and_then(|v| v.as_str())
+    {
+        if !expected_sha.trim().is_empty() && !expected_sha.eq_ignore_ascii_case(&actual_db_sha) {
+            sha256_valid = false;
+        }
+    }
+
+    let live_db = st.load_database()?;
+
+    let extract_ts = |v: &Value| -> String {
+        v.get("updated_at")
+            .or_else(|| v.get("updatedAt"))
+            .or_else(|| v.get("modifiedAt"))
+            .or_else(|| v.get("date"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+    let extract_key = |v: &Value| -> Option<String> {
+        v.get("id")
+            .or_else(|| v.get("code"))
+            .and_then(|x| x.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+    };
+
+    let tracked = [
+        ("properties", "Propiedades"),
+        ("clients", "Clientes"),
+        ("inquiries", "Consultas"),
+        ("weekly_activity", "Agenda Semanal"),
+        ("tasks", "Calendario y Tareas"),
+        ("sold_records", "Ventas y Cierres"),
+    ];
+
+    let mut modules_diff = Vec::new();
+    for (key, label) in tracked {
+        let local_arr = live_db
+            .get(key)
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let inc_arr = backup_db
+            .get(key)
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+
+        let mut new_items = 0usize;
+        let mut newer_incoming = 0usize;
+        let mut protected_local = 0usize;
+
+        for item in &inc_arr {
+            if let Some(id_str) = extract_key(item) {
+                if let Some(existing) = local_arr
+                    .iter()
+                    .find(|x| extract_key(x).as_deref() == Some(id_str.as_str()))
+                {
+                    let local_ts = extract_ts(existing);
+                    let inc_ts = extract_ts(item);
+                    if !inc_ts.is_empty() && (local_ts.is_empty() || inc_ts > local_ts) {
+                        newer_incoming += 1;
+                    } else if !local_ts.is_empty() && !inc_ts.is_empty() && local_ts > inc_ts {
+                        protected_local += 1;
+                    }
+                } else {
+                    new_items += 1;
+                }
+            } else if !local_arr.contains(item) {
+                new_items += 1;
+            }
+        }
+
+        modules_diff.push(json!({
+            "key": key,
+            "label": label,
+            "local_count": local_arr.len(),
+            "incoming_count": inc_arr.len(),
+            "new_items": new_items,
+            "newer_incoming": newer_incoming,
+            "protected_local": protected_local
+        }));
+    }
+
+    let local_notes_count = fs::read_dir(st.notes_dir())
+        .map(|rd| rd.flatten().filter(|e| e.path().is_file()).count())
+        .unwrap_or(0);
+
+    modules_diff.push(json!({
+        "key": "notes",
+        "label": "Notas Markdown (.md)",
+        "local_count": local_notes_count,
+        "incoming_count": incoming_notes_count,
+        "new_items": incoming_notes_count.saturating_sub(local_notes_count),
+        "newer_incoming": incoming_notes_count.min(local_notes_count),
+        "protected_local": 0
+    }));
+
+    let photo_mb = ((incoming_photos_bytes as f64) / (1024.0 * 1024.0) * 100.0).round() / 100.0;
+    let source_version = manifest_val
+        .as_ref()
+        .and_then(|m| m.get("app_version"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("desconocida")
+        .to_string();
+    let exported_at = manifest_val
+        .as_ref()
+        .and_then(|m| m.get("exported_at").or_else(|| m.get("created_at")))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    Ok(json!({
+        "status": "ok",
+        "source": source_name,
+        "sha256_valid": sha256_valid,
+        "source_version": source_version,
+        "exported_at": exported_at,
+        "photo_count": incoming_photos_count,
+        "photo_mb": photo_mb,
+        "modules": modules_diff
+    }))
+}
+
 
 pub fn encode_base64(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

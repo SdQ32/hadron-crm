@@ -1,45 +1,36 @@
-# Arquitectura de HADRON CRM
+# Arquitectura de HADRON CRM (`v1.5.0`)
 
-HADRON es un CRM inmobiliario **local-first**, multiplataforma y de código abierto (**GNU GPL v3.0**), construido con **Tauri 2.0 + Rust + SQLite (WAL) + HTML/CSS/JavaScript Vanilla**. No depende de servidores externos para almacenar datos sensibles del usuario: toda la cartera, fotografías, CRM, respaldos y logs viven en la carpeta local elegida por el usuario.
+HADRON es un CRM inmobiliario **local-first**, multiplataforma y de código abierto (**GNU GPL v3.0**), construido con **Tauri 2.0 + Rust + SQLite (WAL) + HTML/CSS/JavaScript Vanilla**. No requiere servidores externos: toda la cartera, fotografías, notas, CRM, respaldos y logs viven en la carpeta local elegida por el usuario (`GestionInmobiliaria_Datos` en estable, `GestionInmobiliaria_Datos_nightly` en `nightly`).
 
-## 1. Estructura del Núcleo Rust (`src-tauri/src/`)
+## 1. Núcleo Rust (`src-tauri/src/` — 10 módulos, 43 comandos IPC)
 
 | Módulo | Responsabilidad principal |
 | :--- | :--- |
-| `constants.rs` | Fuente única de verdad para `APP_VERSION`, `SCHEMA_VERSION`, `BACKUP_FORMAT_VERSION`, umbrales de imágenes, límites de logs y subcarpetas estándar (cero números mágicos). |
-| `storage.rs` | Conexión SQLite WAL (`cartera.db`), migraciones de esquema, `HadronConfig` (`hadron_config.json`), escritura atómica (`atomic_write_bytes`), hashing `SHA-256`, `PRAGMA quick_check`, snapshots `VACUUM INTO` y `Pre-Upgrade Snapshot` automático. |
-| `backups.rs` | Exportación/restauración del paquete integral `hadron_full_state_v4` (`.ZIP` con `database.json`, `cartera_snapshot.db`, `hadron_config.json`, fotos y 6 Excel) + suite `#[cfg(test)]` de recuperación tras borrado total y rechazo de SHA-256 alterado. |
-| `text_cleaners.rs` | Motor de limpieza de textos inmobiliarios (`normalize_m2_breaks`, `clean_services_text`, `clean_specs_text`, `sanitize_property_description`), caché global de regex (`cached_regex`) y filtro anti-fantasma (`is_auxiliary_asset_path`, `is_non_property_content`) + 5 pruebas unitarias. |
-| `parser_media.rs` | Ingesta rápida de HTML, PDF, TXT y archivos comprimidos (`.zip`, `.7z`, `.rar`), extracción multi-portal (ZonaProp, Argenprop, Mercado Libre, Propia, Adinco y fichas clásicas), análisis/deduplicación perceptual (aHash) y passthrough directo de JPEG. |
-| `exports.rs` | Generación de planillas Excel ejecutivas (`CARTERA_EJECUTIVA`, `EXPOSICION`, `CLIENTES`, `CONSULTAS`, `AGENDA_SEMANAL`, `VENDIDO_GRAFICAS`, `CALENDARIO`) con `rust_xlsxwriter`. |
-| `commands.rs` | Comandos Tauri IPC (`#[tauri::command]`) expuestos al frontend, incluyendo optimizador de espacio reversible (`archivo_frio/`) y limpieza retroactiva de textos. |
-| `lib.rs` | Registro de plugins Tauri (`dialog`, `opener`, `notification`) y tabla de comandos IPC. |
+| `constants.rs` | Fuente única de verdad para `APP_VERSION`, `SCHEMA_VERSION`, `BACKUP_FORMAT_VERSION`, umbrales de imágenes, límites de logs y subcarpetas estándar. |
+| `storage.rs` | Conexión SQLite WAL (`cartera.db`, `busy_timeout = 5000`, `temp_store = MEMORY`), `HadronConfig` (`hadron_config.json`), escritura atómica (`atomic_write_bytes`), `SHA-256`, `PRAGMA quick_check`, snapshots `VACUUM INTO` y `Pre-Upgrade Snapshot` automático. |
+| `backups.rs` | Exportación, restauración integral (`hadron_full_state_v4`) y recuperación selectiva `.ZIP` + `SHA-256` (SQLite, JSON, configuración, notas `.md`, diccionario ortográfico, fotos categorizadas y 6 Excel), con tests automatizados de borrado total y rechazo de hash alterado. |
+| `notes.rs` | Persistencia CRUD de Notas Markdown, categorías con íconos y exportación. |
+| `text_cleaners.rs` | Limpieza y normalización de descripciones, características y servicios inmobiliarios, caché de regex y filtro anti-fantasma. |
+| `parser_media.rs` | Ingesta multi-portal (HTML, PDF, TXT, `.zip`, `.7z`, `.rar`), extracción completa sin truncamientos (`__NEXT_DATA__`/JSON-LD), detección exacta de *Apto Crédito* / *Cochera* / *Apto Permuta* y deduplicación perceptual (aHash). |
+| `exports.rs` | Generación nativa de planillas Excel ejecutivas (`.xlsx`) con `rust_xlsxwriter`. |
+| `commands.rs` | Los 43 comandos Tauri IPC (`#[tauri::command]`), incluyendo motor físico de fotos (`cmd_move_property_photo`, `cmd_sync_property_photos`, `cmd_delete_property_folders`), apertura segura de carpetas en Windows (`cmd_open_path` con `CommandExt::raw_arg`) y optimizador reversible (`archivo_frio/`). |
+| `lib.rs` | Registro de plugins Tauri (`dialog`, `opener`, `notification`) y tabla de 43 comandos IPC. |
+| `main.rs` | Punto de entrada nativo del binario Desktop. |
 
-## 2. Estructura del Frontend (`src-web/`)
+## 2. Frontend Modular (`src-web/` — sin bundler obligatorio)
 
-- **`js/hadron_constants.js`** (cargado primero): define `window.HADRON_CONSTANTS` (capas `Z_INDEX`, geometría `PDF_A4`, `SIG_MAP`, `LOGS`, `RATIO_THRESHOLDS`) y contratos JSDoc (`@typedef Property`, `PropertyPhoto`, `SoldRecord`).
-- **`js/hadron_api_bridge.js`**: intercepta `window.fetch('/api/...')` y lo traduce a `window.__TAURI__.core.invoke('cmd_*', args)`, manteniendo compatibilidad entre Desktop y Android.
-- **`js/hadron_core_app.js`**: estado global (`state`), listado de propiedades, inspector de ficha, guardado automático y CRUD base del CRM.
-- **Módulos funcionales:**
-  - `hadron_v5_modules.js`: analíticas, gráficos (`Chart.js`) y ratio cierre/publicado.
-  - `hadron_v6_calendar.js`: calendario semanal, botones de optimización/reversión/limpieza y respaldos.
-  - `hadron_v7_tasks_events.js`: tareas, recordatorios y agenda operativa.
-  - `hadron_v8_search.js` y `hadron_v8_shared_pdf.js`: buscador instantáneo y generador de Ficha Compartida A4 (con mapa estático y descripción depurada con Gemini).
-  - `hadron_v116_crm_ux.js`: modales flotantes CRM, Agenda Semanal 50/50 y plantillas de Speech/Emails.
-  - `hadron_v120_sig_map.js`: Mapa SIG interactivo (Leaflet + OpenStreetMap) con precarga automática desde coordenadas o dirección.
-  - `hadron_loading_fx.js`, `hadron_options_tabs.js`, `hadron_themes.js`, `hadron_alerts_audio.js`, `hadron_android_ux.js`, `hadron_ui_helpers.js`: UX, carga en segundo plano, temas claro/oscuro, audio offline y adaptación móvil.
+### Hojas de estilo (`src-web/css/`)
+- `hadron.css`, `hadron_themes.css`, `hadron_v116_crm.css`: sistema visual Cupertino, temas claro/oscuro/personalizados y módulos CRM de escritorio.
+- `hadron_android.css` y `hadron_mobile.css`: capa adaptativa móvil activada exclusivamente en `html[data-viewport="mobile"]` (`< 1024px`) con cero impacto en escritorio (`>= 1024px`).
 
-## 3. Modelo de Ramas y Releases (CI/CD)
+### Módulos JavaScript (`src-web/js/`)
+- **Núcleo y puente:** `hadron_constants.js`, `hadron_api_bridge.js`, `hadron_core_app.js`, `hadron_ui_helpers.js`, `hadron_options_tabs.js`, `hadron_themes.js`, `hadron_loading_fx.js`, `hadron_alerts_audio.js`.
+- **Motor Mobile y Dual Viewport (`v1.5.0`):** `hadron_android_ux.js` , `hadron_v150_mobile_shell.js` , `hadron_v150_master_detail.js` , `hadron_v150_android_native.js` , `hadron_v150_mobile_workspace.js` y `hadron_v150_sync_hub.js` (Sincronización Híbrida On-Demand con Diff Preview 3 vías y política Solo Wi-Fi para fotos) (Notas 100dvh + toolbar sobre teclado virtual, Calendario táctil y Drawer de Tareas) (cámara nativa, detector de red, accesos táctiles a backup y lazy-loading 60 FPS) (flujo Master → Detail pantalla completa, botón Atrás Android y acciones 1-toque WhatsApp/Llamar) (detección `data-platform` / `data-viewport`, Compact Top App Bar con píldora contextual, Bottom Tab Bar fija `>= 48px` y Bottom Sheets táctiles con *swipe-down*).
+- **Módulos de negocio y CRM:** `hadron_v5_modules.js`, `hadron_v6_calendar.js`, `hadron_v65_core.js`, `hadron_v66_geo_ux.js`, `hadron_v7_tasks_events.js`, `hadron_v8_search.js`, `hadron_v8_shared_pdf.js`, `hadron_v116_crm_ux.js` (Agenda Semanal flotante + multiplicador + gráficos SVG), `hadron_v120_sig_map.js`, `hadron_v140_clients_workspace.js`, `hadron_v140_inquiries_workspace.js`, `hadron_v140_shortcuts_ux.js`.
+- **Productividad e inteligencia local:** `hadron_context_search.js` (BM25 + sinónimos), `hadron_geo_search.js` (Haversine km + caché local), `hadron_notes_md.js` (Live Preview + pestañas + `[[...]]`), `hadron_spellcheck.js` (corrector ES/EN), `hadron_linkify.js`, `hadron_command_palette.js` (`Ctrl+K`).
 
-- **`nightly`:** rama de integración y pruebas. Cada tag `v*-nightly.*` compila **solo Windows** y publica un **Pre-release** en GitHub Releases.
-- **`main`:** rama estable de producción. Cada tag estable `vX.Y.Z` compila **4 plataformas** (Windows `.exe`, macOS `.dmg`, Linux `.AppImage` + `.deb`, Android `.apk`) y publica como **Latest**.
-- **`check-rust.yml`:** corre automáticamente en cada push a `main` o `nightly` ejecutando `cargo check`, `cargo test --lib` (7 pruebas de integridad/limpieza) y `node --check` sobre todos los scripts JS.
+## 3. Modelo de Ramas y CI/CD
 
-
-## Inventario Modular v1.3.0 (Estable)
-- **Backend Rust (`src-tauri/src/`, 10 módulos, 36 comandos IPC, 18 tests unitarios):**
-  - `storage.rs` (SQLite WAL + `busy_timeout = 5000` + `temp_store = MEMORY`), `commands.rs`, `parser_media.rs`, `text_cleaners.rs`, `backups.rs` (ZIP + SHA-256 + recuperación selectiva), `notes.rs` (CRUD Markdown + categorías), `exports.rs`, `constants.rs`, `lib.rs`, `main.rs`.
-- **Frontend Vanilla (`src-web/js/`, 23 módulos):**
-  - Núcleo y puente: `hadron_core_app.js`, `hadron_api_bridge.js`, `hadron_constants.js`, `hadron_ui_helpers.js`, `hadron_options_tabs.js`, `hadron_themes.js`, `hadron_loading_fx.js`, `hadron_alerts_audio.js`, `hadron_android_ux.js`.
-  - Módulos de negocio: `hadron_v5_modules.js`, `hadron_v6_calendar.js`, `hadron_v65_core.js`, `hadron_v66_geo_ux.js`, `hadron_v7_tasks_events.js`, `hadron_v8_search.js`, `hadron_v8_shared_pdf.js`, `hadron_v116_crm_ux.js`, `hadron_v120_sig_map.js`.
-  - Inteligencia local y productividad (v1.3.0): `hadron_context_search.js` (BM25 + sinónimos), `hadron_geo_search.js` (radio en km Haversine + índice local Rosario/Santa Fe + caché Photon), `hadron_notes_md.js` (Live Preview línea por línea + pestañas múltiples + `[[...]]`), `hadron_spellcheck.js` (corrector offline ES/EN), `hadron_command_palette.js` (`Ctrl+K`).
+- **`nightly` (`v*-nightly.*`):** compila automáticamente **Windows (`.exe`) y Android (`.apk` firmado)** en `.github/workflows/release-multiplatform.yml` y publica un *Pre-release* en GitHub Releases.
+- **`main` (`vX.Y.Z`):** compila las 4 plataformas (**Windows `.exe`**, **Android `.apk`**, **macOS `.dmg`** y **Linux `.AppImage`/`.deb`**) y publica como *Latest*.
+- **Auditoría continua:** `python3 scripts/audit_hadron.py` (5 anillos) + `node --check` + `cargo check` + `cargo test --lib`.
