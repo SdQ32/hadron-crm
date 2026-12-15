@@ -1,3 +1,12 @@
+## [v1.5.0-nightly.1] - Sprint 1 (Motor de Viewport y Navegación Mobile Android/Desktop)
+
+### Cambios principales
+- **Motor de Viewport y Plataforma (`hadron_v150_mobile_shell.js` + `hadron_mobile.css`):** detección automática `html[data-platform="android|ios|desktop"]` y `html[data-viewport="mobile|desktop"]` (`< 1024px`) con cero impacto sobre el escritorio (`>= 1024px`).
+- **Bottom Tab Bar fija en zona del pulgar (Material 3 / Instagram / WhatsApp Business):** barra inferior nativa con 5 destinos principales (**Propiedades**, **CRM**, **Calendario**, **Notas** y **Archivos**), áreas táctiles `>= 48px`, indicador píldora activo y respeto automático de `env(safe-area-inset-bottom)`.
+- **Compact Mobile Top App Bar (Airbnb / WhatsApp Business):** oculta la barra superior desktop de hover-dropdowns en móvil y la reemplaza por una píldora interactiva central (*Sección · Sub-vista*) junto a botones táctiles de **Buscar** y **Opciones**.
+- **Bottom Sheet táctil con gesto *swipe-down* (Uber / Airbnb):** hoja deslizable para alternar con un pulgar entre **Fichas / Base de Datos / + Nueva Propiedad** en Propiedades y entre **Clientes (Fichas / Base)**, **Consultas (Fichas / Base)**, **Agenda Semanal**, **Ventas** y **Speech** dentro del CRM.
+- **Compilación dual Windows (.exe) + Android (.apk):** lista para pruebas simultáneas en ambos dispositivos desde el tag `v1.5.0-nightly.1`.
+
 ## [v1.4.3] - Release Estable Multiplataforma
 
 ### Cambios consolidados

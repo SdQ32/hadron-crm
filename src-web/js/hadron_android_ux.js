@@ -14,7 +14,7 @@
   function isAndroidOrCompact() {
     const ua = navigator.userAgent || '';
     const isMobileUA = /Android|Mobile|iPhone|iPad/i.test(ua);
-    const isNarrow = window.innerWidth <= 900;
+    const isNarrow = window.innerWidth <= 1023;
     return isMobileUA || isNarrow;
   }
 
