@@ -1,3 +1,8 @@
+## [v1.5.0-b] - Fix de compilación Rust en `preview_sync_diff_bytes`
+
+### Correcciones
+- **Fix `cargo check` (`src-tauri/src/backups.rs`):** desempaquetado correcto de `entry.name().map_err(|e| e.to_string())?.replace('\\', "/")` en `preview_sync_diff_bytes` para compatibilidad con el `Result<Cow<'_, str>, ZipError>` del crate `zip`.
+
 ## [v1.5.0-a] - Corrección de Auditoría CI y Empaquetado Limpio
 
 ### Correcciones

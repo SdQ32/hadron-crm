@@ -840,7 +840,7 @@ pub fn preview_sync_diff_bytes(
         if entry.is_dir() {
             continue;
         }
-        let name = entry.name().replace('\\', "/");
+        let name = entry.name().map_err(|e| e.to_string())?.replace('\\', "/");
         if name.ends_with("datos_sistema/manifest.json") || name == "manifest.json" {
             let mut s = String::new();
             if entry.read_to_string(&mut s).is_ok() {
