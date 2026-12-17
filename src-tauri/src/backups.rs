@@ -882,8 +882,7 @@ pub fn restore_selective_backup_zip(
     mode: &str,
     st: &WorkspaceStorage,
     app: Option<&tauri::AppHandle>,
-            None,
-        ) -> Result<Value, String> {
+) -> Result<Value, String> {
     let bytes = fs::read(zip_path).map_err(|e| format!("No se pudo leer el .ZIP: {e}"))?;
     let name = zip_path
         .file_name()

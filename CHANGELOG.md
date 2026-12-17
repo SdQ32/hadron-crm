@@ -1,3 +1,7 @@
+## [v1.5.1-nightly.8] — Hotfix de Compilación Rust (CI Pre-Estable)
+
+- **Fix `backups.rs` (`E0061`):** Se eliminó el parámetro residual `None,` en la firma de `restore_selective_backup_zip` que impedía compilar en `cargo check` (CI). Todas las funciones nuevas de los Sprints 1–7 (`lan_sync.rs`, compresión automática en frío, espejo público `Documentos/HADRON/`, `Ctrl+K` unificado, visitas por origen y mejoras Android) compilan limpias y listas para pruebas previas a `v1.5.1` estable.
+
 ## [v1.5.1-nightly.7] — Sprint 7: Agenda Google Calendar en Android, Gráficos Responsivos y Espejo Público `Documentos/HADRON/`
 
 - **Espejo público `Documentos/HADRON/` en Android:** Sincronización automática desde `app_data_dir` hacia `Documentos/HADRON/` (`exportaciones/`, `backups_manuales/`, `pdfs/` y `datos_espejo/hadron_data_espejo.json`) cada vez que guardás datos o exportás archivos, manteniendo la carpeta pública siempre actualizada con SQLite.
