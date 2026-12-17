@@ -1283,6 +1283,7 @@ mod tests {
             &["clients".to_string(), "sold_records".to_string()],
             "merge",
             &st,
+            None,
         )
         .expect("selective merge ok");
         assert_eq!(res["status"], "ok");

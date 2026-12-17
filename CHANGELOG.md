@@ -1,3 +1,7 @@
+## [v1.5.1-nightly.9] — Fix en Pruebas Unitarias de Backups (`cargo test`)
+
+- **Fix `backups.rs` test (`E0061`):** Se agregó el 5.º parámetro `None` en la llamada de prueba unitaria a `restore_selective_backup_zip` (`backups.rs:1281`) para pasar `cargo test --lib` en CI tras superar `cargo check` limpio.
+
 ## [v1.5.1-nightly.8] — Hotfix de Compilación Rust (CI Pre-Estable)
 
 - **Fix `backups.rs` (`E0061`):** Se eliminó el parámetro residual `None,` en la firma de `restore_selective_backup_zip` que impedía compilar en `cargo check` (CI). Todas las funciones nuevas de los Sprints 1–7 (`lan_sync.rs`, compresión automática en frío, espejo público `Documentos/HADRON/`, `Ctrl+K` unificado, visitas por origen y mejoras Android) compilan limpias y listas para pruebas previas a `v1.5.1` estable.
