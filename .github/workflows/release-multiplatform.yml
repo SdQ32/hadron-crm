@@ -212,6 +212,62 @@ jobs:
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           cargo tauri android init --ci
+          python3 - << 'PYEOF'
+          import pathlib, re
+
+          manifest = pathlib.Path("gen/android/app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              xml = manifest.read_text(encoding="utf-8")
+              perms = [
+                  "android.permission.ACCESS_NETWORK_STATE",
+                  "android.permission.ACCESS_WIFI_STATE",
+                  "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+              ]
+              for perm in perms:
+                  if perm not in xml:
+                      xml = xml.replace(
+                          "<application",
+                          f'    <uses-permission android:name="{perm}" />\n    <application',
+                          1,
+                      )
+              if "usesCleartextTraffic" not in xml:
+                  xml = xml.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+              manifest.write_text(xml, encoding="utf-8")
+              print("[OK] AndroidManifest.xml parcheado con permisos Wi-Fi/Multicast y cleartext LAN")
+
+          for kt in pathlib.Path("gen/android/app/src/main/java").rglob("MainActivity.kt"):
+              src = kt.read_text(encoding="utf-8")
+              if "MulticastLock" not in src:
+                  pkg_match = re.match(r"(package\s+[^\n]+\n)", src)
+                  pkg_line = pkg_match.group(1) if pkg_match else ""
+                  patched = (
+                      f"{pkg_line}"
+                      "import android.content.Context\n"
+                      "import android.net.wifi.WifiManager\n"
+                      "import android.os.Bundle\n\n"
+                      "class MainActivity : TauriActivity() {\n"
+                      "  private var multicastLock: WifiManager.MulticastLock? = null\n\n"
+                      "  override fun onCreate(savedInstanceState: Bundle?) {\n"
+                      "    super.onCreate(savedInstanceState)\n"
+                      "    try {\n"
+                      "      val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager\n"
+                      "      multicastLock = wm?.createMulticastLock(\"hadron_lan_lock\")?.apply {\n"
+                      "        setReferenceCounted(true)\n"
+                      "        acquire()\n"
+                      "      }\n"
+                      "    } catch (_: Throwable) {}\n"
+                      "  }\n\n"
+                      "  override fun onDestroy() {\n"
+                      "    try {\n"
+                      "      multicastLock?.let { if (it.isHeld) it.release() }\n"
+                      "    } catch (_: Throwable) {}\n"
+                      "    super.onDestroy()\n"
+                      "  }\n"
+                      "}\n"
+                  )
+                  kt.write_text(patched, encoding="utf-8")
+                  print(f"[OK] {kt} parcheado con WifiManager.MulticastLock")
+          PYEOF
           cargo tauri icon icons/icon.png
           cargo tauri android build --apk
           UNSIGNED_APK=$(find gen/android/app/build/outputs/apk -name "*universal*unsigned.apk" | head -n 1)

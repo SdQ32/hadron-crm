@@ -1,10 +1,21 @@
-; HADRON v1.5.1 — Hook de desinstalación limpia para Windows (NSIS)
-; 1. Lee punteros de workspace (Stable y Nightly) ANTES de limpiar AppData.
-; 2. Limpia cachés WebView2, AppData y claves de registro de usuario.
-; 3. Pregunta al usuario si desea eliminar también la carpeta de datos en Documentos.
+; HADRON v1.5.1 — Hooks de instalación y desinstalación para Windows (NSIS)
+; Instalación: registra reglas entrantes de Firewall para sincronización LAN Wi-Fi sin pasos manuales.
+; Desinstalación: limpia reglas Firewall, lee punteros de workspace ANTES de limpiar AppData y pregunta Sí/No por la carpeta de datos.
 ; Nota: Windows\Prefetch es administrado automáticamente por Windows (SysMain).
 
+!macro NSIS_HOOK_POSTINSTALL
+  ; Registrar reglas de Firewall de Windows para sincronización local Wi-Fi (TCP 45892-45899 y UDP 45891)
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="HADRON CRM LAN (TCP)"'
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="HADRON CRM LAN (UDP)"'
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="HADRON CRM LAN (TCP)" dir=in action=allow program="$INSTDIR\hadron.exe" protocol=TCP localport=45892-45899 profile=private,public enable=yes'
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="HADRON CRM LAN (UDP)" dir=in action=allow program="$INSTDIR\hadron.exe" protocol=UDP localport=45891 profile=private,public enable=yes'
+!macroend
+
 !macro NSIS_HOOK_POSTUNINSTALL
+  ; Limpiar reglas de Firewall LAN creadas por el instalador
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="HADRON CRM LAN (TCP)"'
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="HADRON CRM LAN (UDP)"'
+
   ; Leer posibles rutas personalizadas antes de borrar AppData
   StrCpy $R0 ""
   StrCpy $R1 ""

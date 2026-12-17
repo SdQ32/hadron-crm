@@ -256,10 +256,106 @@
   opacity: 1 !important;
 }
 
-/* Sprint AF: Calendario más alto (mínimo 3 eventos/tareas) + destello en cronología */
-@media (min-width: 1024px) {
-  .hadron-cal-grid-flat .hadron-cal-day-cell {
-    min-height: 132px !important;
+/* v1.5.1-nightly.12: Viewport global limpio + Calendario full-screen estático (Desktop y Móvil) */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+body.hadron-view-calendario {
+  height: var(--hadron-vh, 100dvh) !important;
+  max-height: var(--hadron-vh, 100dvh) !important;
+  overflow: hidden !important;
+}
+
+body.hadron-view-calendario #hadronAppShell {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  height: var(--hadron-usable-h, calc(100dvh - 58px)) !important;
+  max-height: var(--hadron-usable-h, calc(100dvh - 58px)) !important;
+  width: 100% !important;
+  max-width: none !important;
+  padding: 8px !important;
+  align-items: stretch !important;
+  overflow: hidden !important;
+}
+
+body.hadron-view-calendario main {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+body.hadron-view-calendario #sectionCalendario:not(.hidden) {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  margin: 0 !important;
+}
+
+body.hadron-view-calendario #workspaceCalendar {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  overflow: hidden !important;
+}
+
+body.hadron-view-calendario #calendarMainPane {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  padding: 10px 12px !important;
+  gap: 6px !important;
+}
+
+body.hadron-view-calendario #calendarMainPane > * {
+  margin-top: 0 !important;
+}
+
+body.hadron-view-calendario #calendarGridBody.hadron-cal-grid-flat {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  display: grid !important;
+  grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+  grid-auto-rows: minmax(0, 1fr) !important;
+  gap: 5px !important;
+  overflow: hidden !important;
+}
+
+body.hadron-view-calendario .hadron-cal-grid-flat .hadron-cal-day-cell {
+  min-height: 0 !important;
+  height: 100% !important;
+  overflow: hidden !important;
+  display: flex;
+  flex-direction: column;
+}
+
+body.hadron-view-calendario #calendarChronoAside {
+  height: 100% !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+  padding: 12px !important;
+}
+
+body.hadron-view-calendario #calendarChronoList {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+}
+
+@media (min-width: 1280px) {
+  body.hadron-view-calendario #rightRailColumn {
+    max-height: 100% !important;
+    overflow-y: auto !important;
   }
 }
 .hadron-cal-lane-slot {

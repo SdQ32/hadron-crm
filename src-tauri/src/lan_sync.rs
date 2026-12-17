@@ -116,6 +116,9 @@ fn detect_local_ipv4s() -> Vec<String> {
         "192.168.1.1:80",
         "192.168.0.1:80",
         "192.168.100.1:80",
+        "192.168.10.1:80",
+        "192.168.43.1:80",
+        "172.16.0.1:80",
         "10.0.0.1:80",
         "1.1.1.1:80",
         "8.8.8.8:80",
@@ -166,6 +169,128 @@ fn subnet_broadcast_addrs(ips: &[String]) -> Vec<SocketAddr> {
         }
     }
     out
+}
+
+fn send_udp_per_interface(payload: &[u8], ips: &[String]) {
+    let mcast = SocketAddr::new(IpAddr::V4(LAN_MULTICAST_ADDR), LAN_DISCOVERY_PORT);
+    let bcast = SocketAddr::new(IpAddr::V4(Ipv4Addr::BROADCAST), LAN_DISCOVERY_PORT);
+    for ip_str in ips {
+        if let Ok(v4) = ip_str.parse::<Ipv4Addr>() {
+            if v4.is_private() && !v4.is_loopback() {
+                if let Ok(iface_sock) = UdpSocket::bind((v4, 0)) {
+                    let _ = iface_sock.set_broadcast(true);
+                    let o = v4.octets();
+                    let sub_bcast = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(o[0], o[1], o[2], 255)), LAN_DISCOVERY_PORT);
+                    let _ = iface_sock.send_to(payload, sub_bcast);
+                    let _ = iface_sock.send_to(payload, bcast);
+                    let _ = iface_sock.send_to(payload, mcast);
+                }
+            }
+        }
+    }
+}
+
+fn probe_tcp_peer_ping(ip: Ipv4Addr, port: u16, own_sid: &str) -> Option<LanPeer> {
+    let addr = SocketAddr::new(IpAddr::V4(ip), port);
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(180)).ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+    let ip_str = ip.to_string();
+    let req = format!(
+        "GET /hadron-lan/ping HTTP/1.1\r\nHost: {ip_str}:{port}\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(req.as_bytes()).ok()?;
+    let (code, body) = read_http_response(&mut stream).ok()?;
+    if code != 200 || body.get("protocol").and_then(|v| v.as_str()) != Some("hadron-lan-v1") {
+        return None;
+    }
+    let peer_sid = body.get("session_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if peer_sid.is_empty() || peer_sid == own_sid {
+        return None;
+    }
+    Some(LanPeer {
+        ip: ip_str,
+        port,
+        device_name: body
+            .get("device_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("HADRON LAN")
+            .to_string(),
+        session_id: peer_sid,
+        app_version: body
+            .get("app_version")
+            .and_then(|v| v.as_str())
+            .unwrap_or("?")
+            .to_string(),
+        seen_at: Some(Instant::now()),
+    })
+}
+
+fn scan_subnet_tcp_peers(local_ips: &[String], own_sid: &str) -> Vec<LanPeer> {
+    let mut own_v4s: Vec<Ipv4Addr> = Vec::new();
+    let mut prefixes: Vec<[u8; 3]> = Vec::new();
+    for ip_str in local_ips {
+        if let Ok(v4) = ip_str.parse::<Ipv4Addr>() {
+            if v4.is_private() && !v4.is_loopback() {
+                own_v4s.push(v4);
+                let o = v4.octets();
+                let pref = [o[0], o[1], o[2]];
+                if !prefixes.contains(&pref) && prefixes.len() < 2 {
+                    prefixes.push(pref);
+                }
+            }
+        }
+    }
+    if prefixes.is_empty() {
+        return Vec::new();
+    }
+
+    let mut targets: Vec<Ipv4Addr> = Vec::new();
+    for pref in prefixes {
+        for host in 1u8..=254u8 {
+            let cand = Ipv4Addr::new(pref[0], pref[1], pref[2], host);
+            if !own_v4s.contains(&cand) {
+                targets.push(cand);
+            }
+        }
+    }
+
+    let queue = Arc::new(Mutex::new(targets));
+    let found = Arc::new(Mutex::new(Vec::<LanPeer>::new()));
+    let worker_count = 48usize;
+    let mut handles = Vec::with_capacity(worker_count);
+
+    for _ in 0..worker_count {
+        let q_arc = Arc::clone(&queue);
+        let f_arc = Arc::clone(&found);
+        let sid_owned = own_sid.to_string();
+        handles.push(thread::spawn(move || loop {
+            let next_ip = {
+                match q_arc.lock() {
+                    Ok(mut g) => g.pop(),
+                    Err(_) => None,
+                }
+            };
+            let ip = match next_ip {
+                Some(v) => v,
+                None => break,
+            };
+            if let Some(peer) = probe_tcp_peer_ping(ip, LAN_TCP_PORT_BASE, &sid_owned) {
+                if let Ok(mut out) = f_arc.lock() {
+                    out.push(peer);
+                }
+            }
+        }));
+    }
+
+    for h in handles {
+        let _ = h.join();
+    }
+
+    match found.lock() {
+        Ok(g) => g.clone(),
+        Err(_) => Vec::new(),
+    }
 }
 
 fn sha256_hex(data: &[u8]) -> String {
@@ -498,8 +623,16 @@ fn spawn_udp_discovery_loop(stop_flag: Arc<AtomicBool>, state_arc: Arc<Mutex<Lan
             if last_beacon.elapsed() >= Duration::from_secs(3) {
                 let mcast = SocketAddr::new(IpAddr::V4(LAN_MULTICAST_ADDR), LAN_DISCOVERY_PORT);
                 let bcast = SocketAddr::new(IpAddr::V4(Ipv4Addr::BROADCAST), LAN_DISCOVERY_PORT);
+                let local_ips_now = state_arc
+                    .lock()
+                    .map(|st| st.all_ips.clone())
+                    .unwrap_or_default();
                 let _ = sock.send_to(beacon_str.as_bytes(), mcast);
                 let _ = sock.send_to(beacon_str.as_bytes(), bcast);
+                for sb in subnet_broadcast_addrs(&local_ips_now) {
+                    let _ = sock.send_to(beacon_str.as_bytes(), sb);
+                }
+                send_udp_per_interface(beacon_str.as_bytes(), &local_ips_now);
                 last_beacon = Instant::now();
             }
 
@@ -715,20 +848,21 @@ pub fn discover_lan_peers() -> Result<Value, String> {
         for sb in &subnet_bcasts {
             let _ = s.send_to(probe, sb);
         }
+        send_udp_per_interface(probe, &local_ips);
     };
     send_burst(&sock);
 
     let started = Instant::now();
-    let deadline = started + Duration::from_millis(1800);
+    let deadline = started + Duration::from_millis(1100);
     let mut bursts_sent: u8 = 1;
     let mut buf = [0u8; 2048];
     let mut found: HashMap<String, LanPeer> = HashMap::new();
 
     while Instant::now() < deadline {
-        if bursts_sent == 1 && started.elapsed() >= Duration::from_millis(450) {
+        if bursts_sent == 1 && started.elapsed() >= Duration::from_millis(320) {
             send_burst(&sock);
             bursts_sent = 2;
-        } else if bursts_sent == 2 && started.elapsed() >= Duration::from_millis(950) {
+        } else if bursts_sent == 2 && started.elapsed() >= Duration::from_millis(680) {
             send_burst(&sock);
             bursts_sent = 3;
         }
@@ -764,6 +898,13 @@ pub fn discover_lan_peers() -> Result<Value, String> {
                     }
                 }
             }
+        }
+    }
+
+    // Fallback activo TCP /24 en puerto fijo 45892: funciona incluso si el router o Android bloquean UDP broadcast/multicast
+    if found.is_empty() {
+        for tcp_peer in scan_subnet_tcp_peers(&local_ips, &own_sid) {
+            found.entry(tcp_peer.session_id.clone()).or_insert(tcp_peer);
         }
     }
 

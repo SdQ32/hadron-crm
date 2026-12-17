@@ -62,7 +62,7 @@ html[data-viewport="mobile"] header.cu-glass {
 
 /* En Android nativo, respetar siempre el recorte superior si safe-area-inset-top no lo reporta */
 html[data-viewport="mobile"][data-platform="android"] header.cu-glass {
-  padding-top: max(env(safe-area-inset-top, 0px), 28px) !important;
+  padding-top: var(--hadron-safe-top, max(env(safe-area-inset-top, 0px), 28px)) !important;
 }
 
 html[data-viewport="mobile"] header.cu-glass > div {
@@ -1204,4 +1204,204 @@ html[data-viewport="mobile"] .hm-gcal-item {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-left: 4px solid #64d2ff;
   background: rgba(255, 255, 255, 0.04);
+}
+
+/* ============================================================================
+ * v1.5.1-nightly.12 — VIEWPORT ANDROID DEFINITIVO (FICHAS, NOTAS Y CALENDARIO)
+ * Encapsulado bajo html[data-viewport="mobile"] (cero impacto en Desktop >= 1024px)
+ * ============================================================================ */
+
+html[data-viewport="mobile"],
+html[data-viewport="mobile"] body {
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow-x: clip !important;
+}
+
+html[data-viewport="mobile"] header.cu-glass {
+  width: 100% !important;
+  max-width: 100% !important;
+  left: 0;
+  right: 0;
+}
+
+html[data-viewport="mobile"] #hadronAppShell {
+  width: 100% !important;
+  max-width: 100% !important;
+  padding-left: 6px !important;
+  padding-right: 6px !important;
+  overflow-x: clip !important;
+}
+
+/* 1. FICHAS: eliminar doble scrollbar y bloque negro de mitad de pantalla */
+html[data-viewport="mobile"] body.mobile-prop-detail-open,
+html[data-viewport="mobile"] body.mobile-client-detail-open,
+html[data-viewport="mobile"] body.mobile-inquiry-detail-open,
+html[data-viewport="mobile"] body.mobile-note-detail-open,
+html[data-viewport="mobile"] body.mobile-tasks-sheet-open {
+  overflow: hidden !important;
+  height: var(--hadron-vh, 100dvh) !important;
+  max-height: var(--hadron-vh, 100dvh) !important;
+  padding-bottom: 0 !important;
+}
+
+/* Evitar que animaciones o transforms en ancestros rompan position:fixed de las fichas */
+html[data-viewport="mobile"] #workspaceSplit,
+html[data-viewport="mobile"] #clientsWorkspaceSplit,
+html[data-viewport="mobile"] #inquiriesWorkspaceSplit,
+html[data-viewport="mobile"] #sectionPropiedades,
+html[data-viewport="mobile"] #sectionCrm,
+html[data-viewport="mobile"] #sectionNotas,
+html[data-viewport="mobile"] #sectionNotas > div {
+  transform: none !important;
+  animation: none !important;
+  will-change: auto !important;
+  max-width: 100% !important;
+}
+
+/* Una sola barra de scroll en listas Master (sin max-h interno compitiendo con body) */
+html[data-viewport="mobile"] #propertyList,
+html[data-viewport="mobile"] #clientsCardList,
+html[data-viewport="mobile"] #inquiriesCardList {
+  max-height: none !important;
+  overflow-y: visible !important;
+}
+
+/* Inspector a pantalla completa real usando --hadron-vh sin desborde horizontal */
+html[data-viewport="mobile"] body.mobile-prop-detail-open .hadron-prop-inspector,
+html[data-viewport="mobile"] body.mobile-client-detail-open #clientsWorkspaceSplit > section,
+html[data-viewport="mobile"] body.mobile-inquiry-detail-open #inquiriesWorkspaceSplit > section {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: var(--hadron-vh, 100dvh) !important;
+  max-height: var(--hadron-vh, 100dvh) !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  z-index: 50 !important;
+}
+
+/* 2. NOTAS: contención estricta al ancho real del teléfono (cero pinch-zoom ni píldora corta) */
+html[data-viewport="mobile"] #sectionNotas,
+html[data-viewport="mobile"] #sectionNotas > div,
+html[data-viewport="mobile"] #notesSidebarAside,
+html[data-viewport="mobile"] #notesEditorWrap,
+html[data-viewport="mobile"] #noteLiveLines,
+html[data-viewport="mobile"] #noteRenderedCanvas,
+html[data-viewport="mobile"] #noteEditPane,
+html[data-viewport="mobile"] #noteBodyInput,
+html[data-viewport="mobile"] #noteTitleInput {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+}
+
+html[data-viewport="mobile"] body.mobile-note-detail-open #sectionNotas > div > div.flex-1 {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: var(--hadron-vh, 100dvh) !important;
+  max-height: var(--hadron-vh, 100dvh) !important;
+  z-index: 50 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+
+html[data-viewport="mobile"] #notesEditorWrap > div {
+  padding-left: 14px !important;
+  padding-right: 14px !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+html[data-viewport="mobile"] #noteLiveLines pre,
+html[data-viewport="mobile"] #noteLiveLines table,
+html[data-viewport="mobile"] #noteRenderedCanvas pre,
+html[data-viewport="mobile"] #noteRenderedCanvas table {
+  display: block;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+}
+
+html[data-viewport="mobile"] #noteLiveLines img,
+html[data-viewport="mobile"] #noteRenderedCanvas img {
+  max-width: 100% !important;
+  height: auto !important;
+}
+
+/* 3. CALENDARIO MÓVIL: pantalla completa estática con marco oscuro fino (cero scroll de página) */
+html[data-viewport="mobile"] body.hadron-view-calendario {
+  padding-bottom: calc(64px + var(--hadron-safe-bottom, env(safe-area-inset-bottom, 0px))) !important;
+}
+
+html[data-viewport="mobile"] body.hadron-view-calendario #hadronAppShell {
+  padding: 6px !important;
+  height: var(--hadron-usable-h, calc(100dvh - 126px)) !important;
+  max-height: var(--hadron-usable-h, calc(100dvh - 126px)) !important;
+  overflow: hidden !important;
+}
+
+html[data-viewport="mobile"] body.hadron-view-calendario #sectionCalendario:not(.hidden) {
+  height: 100% !important;
+  max-height: 100% !important;
+  overflow: hidden !important;
+}
+
+html[data-viewport="mobile"] body.hadron-view-calendario #workspaceCalendar {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  overflow: hidden !important;
+}
+
+html[data-viewport="mobile"] body.hadron-view-calendario #calendarMainPane {
+  flex: 1 1 58% !important;
+  min-height: 0 !important;
+  max-height: 62% !important;
+  padding: 6px !important;
+  gap: 4px !important;
+  overflow: hidden !important;
+}
+
+html[data-viewport="mobile"] body.hadron-view-calendario #calendarGridBody.hadron-cal-grid-flat {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  gap: 3px !important;
+  grid-auto-rows: minmax(0, 1fr) !important;
+}
+
+html[data-viewport="mobile"] body.hadron-view-calendario .hadron-cal-day-cell {
+  min-height: 0 !important;
+  height: 100% !important;
+  padding: 2px !important;
+  border-radius: 7px !important;
+}
+
+html[data-viewport="mobile"] body.hadron-view-calendario #calendarChronoAside {
+  flex: 1 1 42% !important;
+  min-height: 0 !important;
+  max-height: 42% !important;
+  padding: 8px !important;
+  overflow: hidden !important;
+}
+
+/* Ajuste fino para pantallas compactas (<= 360px) */
+html[data-viewport="mobile"][data-screen-class="compact"] #hadronMobileTopPill {
+  font-size: 12px;
+  padding: 0 10px;
+  height: 36px;
+}
+html[data-viewport="mobile"][data-screen-class="compact"] .hm-tab-label {
+  font-size: 9.5px;
 }

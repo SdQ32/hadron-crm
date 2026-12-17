@@ -2,7 +2,7 @@
 <html lang="es" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>HADRON</title>
   <link rel="icon" type="image/x-icon" href="/favicon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -41,7 +41,7 @@
 
   <!-- Minimalist Cupertino Glass Header -->
   <header class="cu-glass sticky top-0 z-30">
-    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+    <div class="w-full max-w-none mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
       <!-- Minimalist Brand Mark: Proyecto: hadron (RAÍZ) -->
       <div id="brandStatusTooltip" class="flex items-center gap-2.5 min-w-0 cursor-default" title="Todo guardado">
         <div class="w-8 h-8 rounded-[10px] bg-gradient-to-br from-[#0a84ff] to-[#5e5ce6] flex items-center justify-center shrink-0 shadow-md shadow-blue-500/20">
@@ -195,7 +195,7 @@
     </div>
   </header>
 
-  <div class="max-w-[1680px] w-full mx-auto px-3 sm:px-4 pt-2 pb-4 flex-1 flex flex-col xl:flex-row gap-3.5 items-start">
+  <div id="hadronAppShell" class="w-full max-w-none mx-auto px-2.5 sm:px-3.5 pt-2 pb-3 flex-1 flex flex-col xl:flex-row gap-3 items-start">
   <main class="flex-1 min-w-0 w-full space-y-2.5">
 
     <!-- ===================================================================== -->
@@ -2334,7 +2334,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.5.1-nightly.11</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.5.1-nightly.12</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>

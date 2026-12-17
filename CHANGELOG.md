@@ -1,3 +1,12 @@
+## [1.5.1-nightly.12] - 2026-12-17
+### Corregido y Mejorado
+- **Sincronización LAN Wi-Fi Zero-Config:**
+  - `lan_sync.rs`: envío de descubrimiento UDP por cada placa de red privada local + escaneo paralelo TCP `/24` en el puerto fijo `45892` como respaldo automático cuando el router o Android bloquean UDP broadcast/multicast.
+  - `hooks.nsh`: creación automática de reglas entrantes de Windows Firewall (TCP `45892-45899` y UDP `45891`) al instalar y limpieza al desinstalar.
+  - `release-multiplatform.yml`: inyección automática de permisos Wi-Fi/Multicast (`ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `usesCleartextTraffic`) y `WifiManager.MulticastLock` en el APK de Android.
+- **Motor dinámico de Viewport y fixes Android:** Detección en vivo de pantalla (`visualViewport`, orientación, clase de pantalla y `safe-area` calibrado sin doble padding), eliminación de doble scrollbar y bloque negro en Fichas, y contención estricta de Notas sin desborde horizontal ni encogimiento de la píldora superior.
+- **Calendario full-screen estático (Desktop y Móvil) + Viewport fluido:** La vista de Calendario se ajusta al 100% de la pantalla disponible con marco oscuro fino y sin scroll de página (grilla adaptable `1fr` para 5 o 6 semanas), manteniendo scroll interno únicamente en la cronología.
+
 ## [1.5.1-nightly.11] - 2026-12-17
 ### Corregido y Mejorado (Sprints A y B)
 - **Desinstalador Windows (`hooks.nsh`):** Lee los punteros de ambos canales (`workspace_path.txt` y `workspace_path_nightly.txt`) antes de limpiar AppData y muestra un diálogo Sí/No para que el usuario elija si desea eliminar también la carpeta de datos en Documentos.

@@ -40,6 +40,60 @@
     return 'desktop';
   }
 
+  function probeSafeAreaInsets() {
+    let probe = document.getElementById('hadronSafeAreaProbe');
+    if (!probe && document.body) {
+      probe = document.createElement('div');
+      probe.id = 'hadronSafeAreaProbe';
+      probe.setAttribute('aria-hidden', 'true');
+      probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);';
+      document.body.appendChild(probe);
+    }
+    if (!probe) return { top: 0, bottom: 0 };
+    const cs = window.getComputedStyle(probe);
+    return {
+      top: parseFloat(cs.paddingTop) || 0,
+      bottom: parseFloat(cs.paddingBottom) || 0
+    };
+  }
+
+  function updateViewportMetrics(platform, viewport) {
+    const root = document.documentElement;
+    const vv = window.visualViewport;
+    const vw = Math.round((vv && vv.width) ? vv.width : window.innerWidth);
+    const vh = Math.round((vv && vv.height) ? vv.height : window.innerHeight);
+    const orientation = vw > vh ? 'landscape' : 'portrait';
+    let screenClass = 'desktop';
+    if (viewport === 'mobile') {
+      if (vw <= 360) screenClass = 'compact';
+      else if (vw <= 430) screenClass = 'normal';
+      else if (vw <= 767) screenClass = 'large';
+      else screenClass = 'tablet';
+    }
+
+    const safe = probeSafeAreaInsets();
+    const safeTop = (platform === 'android' && viewport === 'mobile' && safe.top < 4) ? 28 : Math.round(safe.top);
+    const safeBottom = Math.round(safe.bottom);
+
+    const headerEl = document.querySelector('header.cu-glass');
+    const bottomNavEl = document.getElementById('hadronMobileBottomNav');
+    const headerH = headerEl ? Math.round(headerEl.getBoundingClientRect().height) : 56;
+    const bottomNavH = (viewport === 'mobile' && bottomNavEl && window.getComputedStyle(bottomNavEl).display !== 'none')
+      ? Math.round(bottomNavEl.getBoundingClientRect().height)
+      : 0;
+    const usableH = Math.max(240, vh - headerH - bottomNavH);
+
+    root.setAttribute('data-screen-class', screenClass);
+    root.setAttribute('data-orientation', orientation);
+    root.style.setProperty('--hadron-vw', `${vw}px`);
+    root.style.setProperty('--hadron-vh', `${vh}px`);
+    root.style.setProperty('--hadron-safe-top', `${safeTop}px`);
+    root.style.setProperty('--hadron-safe-bottom', `${safeBottom}px`);
+    root.style.setProperty('--hadron-header-h', `${headerH}px`);
+    root.style.setProperty('--hadron-bottom-nav-h', `${bottomNavH}px`);
+    root.style.setProperty('--hadron-usable-h', `${usableH}px`);
+  }
+
   function syncViewportAttributes() {
     const root = document.documentElement;
     const platform = detectPlatform();
@@ -52,9 +106,11 @@
     if (viewport === 'mobile') {
       document.body.classList.add('hadron-mobile');
     } else {
-      document.body.classList.remove('hadron-mobile', 'mobile-prop-detail-open', 'mobile-tasks-sheet-open');
+      document.body.classList.remove('hadron-mobile', 'mobile-prop-detail-open', 'mobile-client-detail-open', 'mobile-inquiry-detail-open', 'mobile-note-detail-open', 'mobile-tasks-sheet-open');
       closeBottomSheet();
     }
+
+    updateViewportMetrics(platform, viewport);
 
     if (prevViewport !== viewport) {
       document.dispatchEvent(new CustomEvent('hadron:viewport-change', {
@@ -532,6 +588,13 @@
   // =========================================================================
   function syncMobileChromeState() {
     const activeMain = getActiveMainTab();
+    if (document.body) {
+      document.body.classList.toggle('hadron-view-calendario', activeMain === 'calendario');
+    }
+    updateViewportMetrics(
+      document.documentElement.getAttribute('data-platform') || detectPlatform(),
+      document.documentElement.getAttribute('data-viewport') || 'desktop'
+    );
 
     // Sincronizar Bottom Tab Bar
     const bottomNav = document.getElementById('hadronMobileBottomNav');
@@ -621,6 +684,20 @@
     }
     window.addEventListener('resize', syncViewportAttributes, { passive: true });
     window.addEventListener('orientationchange', () => setTimeout(syncViewportAttributes, 120), { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', syncViewportAttributes, { passive: true });
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      const hdr = document.querySelector('header.cu-glass');
+      if (hdr) {
+        new ResizeObserver(() => {
+          updateViewportMetrics(
+            document.documentElement.getAttribute('data-platform') || detectPlatform(),
+            document.documentElement.getAttribute('data-viewport') || 'desktop'
+          );
+        }).observe(hdr);
+      }
+    }
   }
 
   function initMobileShell() {
