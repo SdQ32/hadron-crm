@@ -988,3 +988,220 @@ html[data-viewport="mobile"] .hm-fab-badge {
 html[data-viewport="mobile"] .hm-fab-badge:empty {
   display: none;
 }
+
+/* ============================================================================
+ * SPRINT 1 (v1.5.1-nightly.1) — AISLAMIENTO @media print (PDF EXPOSICIÓN / COMPARTIDO)
+ * Garantiza que la barra inferior móvil, pill superior, FAB y drawers NUNCA
+ * aparezcan al exportar o imprimir PDFs en Android ni en viewports < 1024px.
+ * ============================================================================ */
+@media print {
+  html[data-viewport="mobile"] #hadronMobileBottomNav,
+  html[data-viewport="mobile"] #hadronMobileTopPill,
+  html[data-viewport="mobile"] #mobileTasksFabBtn,
+  html[data-viewport="mobile"] #hadronMobileBottomSheet,
+  html[data-viewport="mobile"] #hadronMobileSheetBackdrop,
+  html[data-viewport="mobile"] #hadronAndroidStorageCard,
+  html[data-viewport="mobile"] #hmNoteVirtualToolbar,
+  html[data-viewport="mobile"] #mobileNoteBackBar,
+  html[data-viewport="mobile"] #mobileDetailBackBar,
+  html[data-viewport="mobile"] #hadronStatusHud,
+  html[data-viewport="mobile"] #loadingOverlay,
+  #hadronMobileBottomNav,
+  #hadronMobileTopPill,
+  #mobileTasksFabBtn,
+  #hadronMobileBottomSheet,
+  #hadronMobileSheetBackdrop,
+  #hmNoteVirtualToolbar {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    height: 0 !important;
+    overflow: hidden !important;
+  }
+
+  html[data-viewport="mobile"],
+  html[data-viewport="mobile"] body {
+    padding: 0 !important;
+    margin: 0 !important;
+    padding-bottom: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  html[data-viewport="mobile"] #printReportSheet {
+    display: block !important;
+    visibility: visible !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}
+
+/* ============================================================================
+ * SPRINT 2 (v1.5.1-nightly.2) — CORRECCIONES QUIRÚRGICAS SOLO ANDROID (< 1024px)
+ * Escritorio (>= 1024px) permanece 100% intacto.
+ * ============================================================================ */
+
+/* 1. Propiedades móvil: ocultar topbar heredada (Fichas/Base y contador suelto) */
+html[data-viewport="mobile"] #sectionPropiedades > .hadron-prop-topbar,
+html[data-viewport="mobile"] #sectionPropiedades .hadron-prop-actions {
+  display: none !important;
+}
+
+html[data-viewport="mobile"] #workspaceSplit.hidden,
+html[data-viewport="mobile"] #workspaceTable.hidden,
+html[data-viewport="mobile"] #clientsWorkspaceSplit.hidden,
+html[data-viewport="mobile"] #clientsTableWrap.hidden,
+html[data-viewport="mobile"] #inquiriesWorkspaceSplit.hidden,
+html[data-viewport="mobile"] #inquiriesTableWrap.hidden {
+  display: none !important;
+}
+
+/* 2. Crear nuevo cliente: botones de rol alineados y con salto de línea limpio */
+html[data-viewport="mobile"] #clAddRolesWrap,
+html[data-viewport="mobile"] #clfRolesWrap {
+  grid-column: 1 / -1 !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+
+html[data-viewport="mobile"] #clAddRolesWrap > label,
+html[data-viewport="mobile"] #clfRolesWrap > label {
+  flex: 0 1 auto !important;
+  white-space: nowrap !important;
+  max-width: 100% !important;
+}
+
+/* 3. Evitar bloque negro debajo de fichas de Clientes / Consultas en móvil */
+html[data-viewport="mobile"] body.mobile-client-detail-open #clientsTableWrap,
+html[data-viewport="mobile"] body.mobile-inquiry-detail-open #inquiriesTableWrap {
+  display: none !important;
+}
+
+/* 4. Calendario móvil a ancho completo sin padding lateral desperdiciado */
+html[data-viewport="mobile"] main {
+  padding-left: 8px !important;
+  padding-right: 8px !important;
+}
+
+html[data-viewport="mobile"] #sectionCalendario:not(.hidden) {
+  width: 100% !important;
+  max-width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+html[data-viewport="mobile"] #workspaceCalendar,
+html[data-viewport="mobile"] #calendarMainPane,
+html[data-viewport="mobile"] .hadron-cal-split,
+html[data-viewport="mobile"] .hadron-cal-month-box {
+  width: 100% !important;
+  max-width: 100% !important;
+  border-radius: 14px !important;
+}
+
+html[data-viewport="mobile"] #calendarMainPane {
+  padding: 8px 6px !important;
+}
+
+/* 5. Barras de progreso de Proyecto de Negocios sin scroll interno */
+html[data-viewport="mobile"] #railGoalsBody {
+  overflow: visible !important;
+  max-height: none !important;
+}
+
+/* ============================================================================
+ * SPRINT 7 (v1.5.1-nightly.7) — AGENDA SEMANAL ESTILO GOOGLE CALENDAR EN ANDROID
+ * + GRÁFICOS RESPONSIVOS SIN DESFASE (Escritorio >= 1024px intacto)
+ * ============================================================================ */
+#mobileGcalAgenda {
+  display: none;
+}
+
+html[data-viewport="mobile"] #mobileGcalAgenda {
+  display: block !important;
+}
+
+html[data-viewport="mobile"] #sectionAgenda #wkBoardColsGrid {
+  display: none !important;
+}
+
+html[data-viewport="mobile"] #sectionAgenda #wkChartsView,
+html[data-viewport="mobile"] #sectionAgenda #wkChartsView svg {
+  max-width: 100% !important;
+  overflow-x: hidden !important;
+}
+
+html[data-viewport="mobile"] .hm-gcal-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+html[data-viewport="mobile"] .hm-gcal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 2px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e5e5ea;
+  min-height: 58px;
+}
+
+html[data-viewport="mobile"] .hm-gcal-day.is-today {
+  border-color: rgba(48, 209, 88, 0.45);
+  background: rgba(48, 209, 88, 0.12);
+}
+
+html[data-viewport="mobile"] .hm-gcal-day.is-selected {
+  border-color: rgba(10, 132, 255, 0.75);
+  background: rgba(10, 132, 255, 0.24);
+  color: #ffffff;
+}
+
+html[data-viewport="mobile"] .hm-gcal-dn {
+  font-size: 10px;
+  text-transform: uppercase;
+  color: #98989d;
+}
+
+html[data-viewport="mobile"] .hm-gcal-day.is-selected .hm-gcal-dn {
+  color: #64d2ff;
+  font-weight: 700;
+}
+
+html[data-viewport="mobile"] .hm-gcal-num {
+  font-size: 14px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html[data-viewport="mobile"] .hm-gcal-dot {
+  min-height: 14px;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #30d158;
+}
+
+html[data-viewport="mobile"] .hm-gcal-item {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-left: 4px solid #64d2ff;
+  background: rgba(255, 255, 255, 0.04);
+}

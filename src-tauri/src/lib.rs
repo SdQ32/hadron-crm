@@ -13,6 +13,7 @@ pub mod backups;
 pub mod commands;
 pub mod constants;
 pub mod exports;
+pub mod lan_sync;
 pub mod notes;
 mod parser_media;
 pub mod storage;
@@ -67,7 +68,16 @@ pub fn run() {
             commands::cmd_open_url,
             commands::cmd_pick_folder,
             commands::cmd_dollar_official,
-            commands::cmd_export_excel
+            commands::cmd_export_excel,
+            commands::cmd_list_exports,
+            commands::cmd_lan_start,
+            commands::cmd_lan_stop,
+            commands::cmd_lan_status,
+            commands::cmd_lan_discover,
+            commands::cmd_lan_push,
+            commands::cmd_lan_accept_transfer,
+            commands::cmd_lan_reject_transfer,
+            commands::cmd_save_mobile_document
         ])
         .run(tauri::generate_context!())
         .expect("error while running HADRON Tauri application");

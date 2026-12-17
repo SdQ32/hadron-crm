@@ -330,7 +330,13 @@
     }).join('');
 
     listEl.querySelectorAll('[data-inq-card]').forEach(btn => {
-      btn.addEventListener('click', () => openInquiryTab(btn.dataset.inqCard, false));
+      btn.addEventListener('click', () => {
+        if (window.HadronInquiriesWorkspace && typeof window.HadronInquiriesWorkspace.openInquiryTab === 'function') {
+          window.HadronInquiriesWorkspace.openInquiryTab(btn.dataset.inqCard, false);
+        } else {
+          openInquiryTab(btn.dataset.inqCard, false);
+        }
+      });
     });
   }
 

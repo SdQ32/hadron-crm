@@ -953,31 +953,91 @@
       setTxt('wkCountS', actions.filter(a => a.category === 'Seguimientos').length);
       setTxt('wkCountM', actions.filter(a => a.category === 'Comercialización').length + wkInqs.length);
 
-      // Renderizar franja interactiva de los 7 días de la semana (clic abre modal flotante)
-      const dayStrip = document.getElementById('wkDayButtonsStrip');
-      if (dayStrip && info.weekStart) {
+
+      // Vista móvil estilo Google Calendar (franja Lun-Dom + feed vertical cronológico del día)
+      const agendaSec = document.getElementById('sectionAgenda');
+      if (agendaSec && info.weekStart) {
+        let gcal = document.getElementById('mobileGcalAgenda');
+        if (!gcal) {
+          gcal = document.createElement('div');
+          gcal.id = 'mobileGcalAgenda';
+          gcal.className = 'space-y-3';
+          const boardGrid = document.getElementById('wkBoardColsGrid');
+          if (boardGrid) agendaSec.insertBefore(gcal, boardGrid);
+          else agendaSec.appendChild(gcal);
+        }
         const dayNames = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
         const [sy, sm, sd] = info.weekStart.split('-').map(Number);
         const startDt = new Date(sy, (sm || 1) - 1, sd || 1);
         const todayStr = localIsoDate(new Date());
-        const daysHtml = dayNames.map((dn, idx) => {
+        const weekDays = dayNames.map((dn, idx) => {
           const dt = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate() + idx);
           const iso = localIsoDate(dt);
-          const count = actions.filter(a => String(a.date || '').slice(0, 10) === iso).length;
-          const isToday = iso === todayStr;
+          const cnt = actions.filter(a => String(a.date || '').slice(0, 10) === iso).length;
+          return { dn, num: dt.getDate(), month: dt.getMonth() + 1, iso, cnt, isToday: iso === todayStr };
+        });
+        let activeDay = (window.HadronV65 && window.HadronV65.agendaSelectedDay) || todayStr;
+        if (!weekDays.some(d => d.iso === activeDay)) activeDay = weekDays[0].iso;
+        const activeMeta = weekDays.find(d => d.iso === activeDay) || weekDays[0];
+        const dayActs = actions.filter(a => String(a.date || '').slice(0, 10) === activeDay);
+
+        const stripHtml = weekDays.map(d => {
+          const sel = d.iso === activeDay;
           return `
-            <button type="button" data-wk-day-iso="${iso}" data-wk-day-lbl="${dn} ${dt.getDate()}/${dt.getMonth() + 1}" class="px-2 py-2 rounded-xl border text-center transition-all hover:border-[#0a84ff] hover:bg-[#0a84ff]/15 ${isToday ? 'border-[#0a84ff]/70 bg-[#0a84ff]/15' : 'border-white/10 bg-black/25'}">
-              <div class="text-[10px] uppercase tracking-wider ${isToday ? 'text-[#64d2ff] font-bold' : 'text-[#98989d]'}">${dn}</div>
-              <div class="text-sm font-mono-code font-bold text-white leading-tight mt-0.5">${dt.getDate()}</div>
-              <div class="text-[9.5px] font-mono-code mt-0.5 ${count > 0 ? 'text-[#30d158] font-semibold' : 'text-[#636366]'}">${count > 0 ? `${count} act.` : '+ Cargar'}</div>
+            <button type="button" data-gcal-day="${d.iso}" class="hm-gcal-day ${sel ? 'is-selected' : ''} ${d.isToday ? 'is-today' : ''}">
+              <span class="hm-gcal-dn">${d.dn}</span>
+              <span class="hm-gcal-num">${d.num}</span>
+              <span class="hm-gcal-dot ${d.cnt > 0 ? 'has-items' : ''}">${d.cnt > 0 ? d.cnt : ''}</span>
             </button>`;
         }).join('');
-        dayStrip.innerHTML = daysHtml;
-        dayStrip.querySelectorAll('[data-wk-day-iso]').forEach(btn => {
+
+        const catColor = (c) => c === 'Contactación' ? '#64d2ff' : (c === 'Seguimientos' ? '#bf5af2' : '#30d158');
+        const feedHtml = dayActs.length
+          ? dayActs.map(a => `
+              <div class="hm-gcal-item" style="border-left-color:${catColor(a.category)};" data-gcal-edit="${esc(a.id)}">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[10.5px] font-bold uppercase tracking-wider" style="color:${catColor(a.category)};">${esc(a.category || 'Acción')}</span>
+                  <button type="button" data-gcal-del="${esc(a.id)}" class="text-[#ff453a] text-xs px-1.5 py-0.5 font-bold">✕</button>
+                </div>
+                <div class="text-xs font-semibold text-white mt-0.5">${esc(a.action || 'Actividad')}</div>
+                ${a.tag ? `<div class="text-[11px] text-[#64d2ff] mt-0.5">🔗 ${esc(a.tag)}</div>` : ''}
+                ${a.notes ? `<div class="text-[11px] text-[#aeaeb2] mt-0.5">${esc(a.notes)}</div>` : ''}
+              </div>`).join('')
+          : `<div class="text-center py-6 text-xs text-[#98989d]">Sin acciones registradas para ${activeMeta.dn} ${activeMeta.num}/${activeMeta.month}.</div>`;
+
+        gcal.innerHTML = `
+          <div class="hm-gcal-strip">${stripHtml}</div>
+          <div class="flex items-center justify-between gap-2 px-1">
+            <div class="text-xs font-bold text-white">${activeMeta.dn} ${activeMeta.num}/${activeMeta.month} · <span class="text-[#64d2ff]">${dayActs.length} acción(es)</span></div>
+            <button type="button" id="btnGcalAddForDay" class="cu-btn-primary px-3 py-1.5 text-xs font-semibold">+ Acción este día</button>
+          </div>
+          <div class="space-y-2">${feedHtml}</div>
+        `;
+
+        gcal.querySelectorAll('[data-gcal-day]').forEach(btn => {
           btn.addEventListener('click', () => {
-            if (typeof window.HadronOpenWeekActionModal === 'function') {
-              window.HadronOpenWeekActionModal(btn.dataset.wkDayIso, btn.dataset.wkDayLbl);
-            }
+            if (window.HadronV65) window.HadronV65.agendaSelectedDay = btn.dataset.gcalDay;
+            this.renderWeeklyAgenda();
+          });
+        });
+        gcal.querySelector('#btnGcalAddForDay')?.addEventListener('click', () => {
+          if (typeof window.HadronOpenWeekActionModal === 'function') {
+            window.HadronOpenWeekActionModal(activeMeta.iso, `${activeMeta.dn} ${activeMeta.num}/${activeMeta.month}`);
+          }
+        });
+        gcal.querySelectorAll('[data-gcal-del]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const id = btn.dataset.gcalDel;
+            wk.actions = (wk.actions || []).filter(x => x.id !== id);
+            this.app.markDirty();
+            this.renderWeeklyAgenda();
+          });
+        });
+        gcal.querySelectorAll('[data-gcal-edit]').forEach(card => {
+          card.addEventListener('click', () => {
+            const act = (wk.actions || []).find(x => x.id === card.dataset.gcalEdit);
+            if (act) this.openEditWeekActionModal(wk, act);
           });
         });
       }
@@ -1100,7 +1160,7 @@
             </div>
             ${recent.length ? `
               <div class="w-full overflow-x-auto">
-                <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full h-56 min-w-[420px]">
+                <svg viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet" class="w-full h-auto max-h-60">
                   ${gridLines}
                   ${barsSvg}
                 </svg>

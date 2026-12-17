@@ -516,11 +516,15 @@ pub fn restore_manual_backup_bytes(
     let updated_at = st.save_database(&migrated_db)?;
     let reloaded = st.load_database()?;
 
-    let props_count = reloaded
-        .get("properties")
-        .and_then(|v| v.as_array())
-        .map(|a| a.len())
-        .unwrap_or(0);
+    let arr_len = |k: &str| -> usize {
+        reloaded
+            .get(k)
+            .and_then(|v| v.as_array())
+            .map(|a| a.len())
+            .unwrap_or(0)
+    };
+    let props_count = arr_len("properties");
+    let dict_count = arr_len("spell_custom_dict");
 
     let mut resp = json!({
         "status": "ok",
@@ -529,6 +533,20 @@ pub fn restore_manual_backup_bytes(
         "restored_notes": restored_notes,
         "config_restored": config_restored,
         "config": restored_cfg_json,
+        "summary": {
+            "properties": props_count,
+            "photos": photos_restored,
+            "clients": arr_len("clients"),
+            "inquiries": arr_len("inquiries"),
+            "weekly_activity": arr_len("weekly_activity"),
+            "sold_records": arr_len("sold_records"),
+            "tasks": arr_len("tasks"),
+            "business_goals": arr_len("business_goals"),
+            "speech_templates": arr_len("speech_templates"),
+            "notes": restored_notes,
+            "spell_custom_dict": dict_count,
+            "config_restored": config_restored,
+        },
         "integrity_verified": integrity_verified,
         "sqlite_healthy": st.check_sqlite_integrity().unwrap_or(false),
         "database_sha256": actual_db_sha,
@@ -577,6 +595,7 @@ pub fn restore_selective_backup_bytes(
     modules: &[String],
     mode: &str,
     st: &WorkspaceStorage,
+    app: Option<&tauri::AppHandle>,
 ) -> Result<Value, String> {
     let mut target_keys: Vec<&'static str> = Vec::new();
     for m in modules {
@@ -589,6 +608,7 @@ pub fn restore_selective_backup_bytes(
             "weekly_activity" | "agenda_semanal" | "agenda" => Some("weekly_activity"),
             "notes" | "notas" => Some("notes"),
             "spell_custom_dict" | "diccionario" | "dictionary" => Some("spell_custom_dict"),
+            "config" | "configuracion" | "inmobiliaria" => Some("config"),
             _ => None,
         };
         if let Some(k) = key {
@@ -608,6 +628,7 @@ pub fn restore_selective_backup_bytes(
     let mut manifest_val: Option<Value> = None;
     let mut raw_db_bytes: Vec<u8> = Vec::new();
     let mut raw_db_val: Option<Value> = None;
+    let mut raw_cfg_val: Option<HadronConfig> = None;
     let mut pending_notes: Vec<(String, Vec<u8>)> = Vec::new();
     let mut pending_media: Vec<(String, Vec<u8>)> = Vec::new();
 
@@ -636,6 +657,14 @@ pub fn restore_selective_backup_bytes(
             raw_db_val = Some(
                 serde_json::from_str(&s).map_err(|e| format!("JSON inválido en backup: {e}"))?,
             );
+        } else if name.ends_with("datos_sistema/hadron_config.json")
+            || name.ends_with("/hadron_config.json")
+            || name == "hadron_config.json"
+        {
+            let mut s = String::new();
+            if entry.read_to_string(&mut s).is_ok() {
+                raw_cfg_val = serde_json::from_str::<HadronConfig>(&s).ok();
+            }
         } else if let Some(note_rel) = extract_notas_rel_path(&name) {
             let mut buf = Vec::new();
             if entry.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
@@ -718,7 +747,7 @@ pub fn restore_selective_backup_bytes(
 
     if let Some(live_obj) = live_db.as_object_mut() {
         for key in &target_keys {
-            if *key == "notes" {
+            if *key == "notes" || *key == "config" {
                 continue;
             }
             let incoming = backup_db
@@ -790,7 +819,48 @@ pub fn restore_selective_backup_bytes(
         }
     }
 
+    // Restaurar datos de inmobiliaria/configuración si fue solicitado o si faltan localmente
+    let mut config_restored = false;
+    let mut restored_cfg_json: Option<Value> = None;
+    if let (Some(restored_cfg), Some(app_handle)) = (raw_cfg_val, app) {
+        let current_cfg = WorkspaceStorage::load_config(app_handle);
+        let explicitly_requested = target_keys.contains(&"config");
+        let missing_local_agency = current_cfg
+            .broker_agency
+            .as_deref()
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(true);
+        if explicitly_requested || missing_local_agency {
+            let pick_non_empty = |a: Option<String>, b: Option<String>| -> Option<String> {
+                match a {
+                    Some(ref s) if !s.trim().is_empty() => a,
+                    _ => b,
+                }
+            };
+            let merged_cfg = HadronConfig {
+                workspace_dir: pick_non_empty(current_cfg.workspace_dir, restored_cfg.workspace_dir),
+                autosave_seconds: restored_cfg.autosave_seconds.or(current_cfg.autosave_seconds),
+                first_run_configured: Some(true),
+                base_url: pick_non_empty(restored_cfg.base_url, current_cfg.base_url),
+                gemini_api_key: pick_non_empty(restored_cfg.gemini_api_key, current_cfg.gemini_api_key),
+                gemini_model: pick_non_empty(restored_cfg.gemini_model, current_cfg.gemini_model),
+                dollar_cache: restored_cfg.dollar_cache.or(current_cfg.dollar_cache),
+                broker_agency: pick_non_empty(restored_cfg.broker_agency, current_cfg.broker_agency),
+                broker_credential: pick_non_empty(restored_cfg.broker_credential, current_cfg.broker_credential),
+                profile_configured: restored_cfg.profile_configured.or(current_cfg.profile_configured),
+                agency_code_prefix: pick_non_empty(restored_cfg.agency_code_prefix, current_cfg.agency_code_prefix),
+                pdf_include_broker: restored_cfg.pdf_include_broker.or(current_cfg.pdf_include_broker),
+            };
+            if WorkspaceStorage::save_config(app_handle, &merged_cfg).is_ok() {
+                config_restored = true;
+                restored_cfg_json = serde_json::to_value(&merged_cfg).ok();
+                restored_counts.insert("config".to_string(), json!(1));
+            }
+        }
+    }
+
     st.save_database(&live_db)?;
+    let reloaded = st.load_database()?;
 
     Ok(json!({
         "status": "ok",
@@ -798,6 +868,9 @@ pub fn restore_selective_backup_bytes(
         "mode": if replace_mode { "replace" } else { "merge" },
         "modules": target_keys,
         "restored_counts": Value::Object(restored_counts),
+        "config_restored": config_restored,
+        "config": restored_cfg_json,
+        "spell_custom_dict": reloaded.get("spell_custom_dict").cloned().unwrap_or_else(|| json!([])),
         "integrity_verified": integrity_verified,
         "safety_backup_path": safety_path,
     }))
@@ -808,13 +881,15 @@ pub fn restore_selective_backup_zip(
     modules: &[String],
     mode: &str,
     st: &WorkspaceStorage,
-) -> Result<Value, String> {
+    app: Option<&tauri::AppHandle>,
+            None,
+        ) -> Result<Value, String> {
     let bytes = fs::read(zip_path).map_err(|e| format!("No se pudo leer el .ZIP: {e}"))?;
     let name = zip_path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("backup.zip");
-    restore_selective_backup_bytes(&bytes, name, modules, mode, st)
+    restore_selective_backup_bytes(&bytes, name, modules, mode, st, app)
 }
 
 /// Analiza un paquete .ZIP entrante y calcula un Diff Preview de 3 vías contra el estado local
@@ -840,7 +915,7 @@ pub fn preview_sync_diff_bytes(
         if entry.is_dir() {
             continue;
         }
-        let name = entry.name().replace('\\', "/");
+        let name = entry.name().map_err(|e| e.to_string())?.replace('\\', "/");
         if name.ends_with("datos_sistema/manifest.json") || name == "manifest.json" {
             let mut s = String::new();
             if entry.read_to_string(&mut s).is_ok() {

@@ -96,46 +96,37 @@
     mainPane.className = 'space-y-2.5';
     existingChildren.forEach((child) => mainPane.appendChild(child));
 
-    // Barra de subpestañas (Archivos y Exportaciones | Sincronización)
-    const subBar = document.createElement('div');
-    subBar.id = 'archivosSubtabBar';
-    subBar.className = 'cu-card p-2 flex items-center justify-between gap-2 flex-wrap';
-    subBar.innerHTML = `
-      <div class="cu-segmented inline-flex items-center gap-1 p-1">
-        <button type="button" data-arch-subtab="files" class="arch-subtab-btn cu-seg-btn active px-3.5 py-1.5 text-xs font-semibold">
-          📂 Importación, Excel y Logs
-        </button>
-        <button type="button" data-arch-subtab="sync" class="arch-subtab-btn cu-seg-btn px-3.5 py-1.5 text-xs font-semibold">
-          🔄 Sincronización
-        </button>
-      </div>
-      <div class="flex items-center gap-2 text-[11px] text-[#98989d] px-1">
-        <span id="syncLastStamp"></span>
-      </div>
-    `;
-
-    // Panel de Sincronización Híbrida
+    // Panel de Sincronización y Backups (el selector vive en el desplegable superior de Archivos y Exportaciones)
     const syncPane = document.createElement('div');
     syncPane.id = 'archivosSyncPane';
     syncPane.className = 'hidden space-y-3';
-    syncPane.innerHTML = buildSyncPaneHtml();
+    syncPane.innerHTML = `<div class="flex items-center justify-end px-1 text-[11px] text-[#98989d]"><span id="syncLastStamp"></span></div>` + buildSyncPaneHtml();
 
-    secArchivos.appendChild(subBar);
     secArchivos.appendChild(mainPane);
     secArchivos.appendChild(syncPane);
 
     // Switch de subpestañas
-    subBar.querySelectorAll('.arch-subtab-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const target = btn.getAttribute('data-arch-subtab');
-        subBar.querySelectorAll('.arch-subtab-btn').forEach((b) => {
-          b.classList.toggle('active', b.getAttribute('data-arch-subtab') === target);
-        });
-        mainPane.classList.toggle('hidden', target !== 'files');
-        syncPane.classList.toggle('hidden', target !== 'sync');
-        if (target === 'sync') refreshSyncUiState();
+        const switchArchSubtab = (target) => {
+      const mode = target === 'sync' ? 'sync' : 'files';
+      mainPane.classList.toggle('hidden', mode !== 'files');
+      syncPane.classList.toggle('hidden', mode !== 'sync');
+      document.querySelectorAll('[data-nav-arch-view]').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-nav-arch-view') === mode);
+      });
+      if (mode === 'sync') { refreshSyncUiState(); if (typeof window._hadronRefreshLanStatus === 'function') window._hadronRefreshLanStatus(); }
+      if (window.HadronMobileShell?.syncChrome) setTimeout(() => window.HadronMobileShell.syncChrome(), 20);
+    };
+    window._hadronSwitchArchivosSubtab = switchArchSubtab;
+    document.querySelectorAll('[data-nav-arch-view]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const mode = btn.getAttribute('data-nav-arch-view');
+        if (typeof window.switchMainTab === 'function') window.switchMainTab('archivos');
+        else document.querySelector('[data-main-tab="archivos"]')?.click();
+        switchArchSubtab(mode);
       });
     });
+
 
     wireSyncPaneEvents(syncPane);
     refreshSyncUiState();
@@ -143,7 +134,125 @@
 
   function buildSyncPaneHtml() {
     return `
-      <!-- Encabezado y Modo Híbrido -->
+      <!-- BLOQUE 1: Paquete de Migración Completo y Backups (.ZIP) -->
+      <div class="cu-card p-5 space-y-4">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h2 class="text-base font-semibold text-white">Paquete de Migración Completo y Backups (.ZIP)</h2>
+              <span class="text-[10px] font-mono-code px-2 py-0.5 rounded-full bg-[#30d158]/15 text-[#30d158] border border-[#30d158]/30">Estado 100% Completo</span>
+            </div>
+            <p class="text-xs text-[#98989d] leading-relaxed">
+              Respaldá o migrá el estado completo del programa a otro equipo: base de datos SQLite (propiedades, clientes, consultas, agenda, tareas, calendario y metas), datos de la inmobiliaria y matrícula, diccionario personal, notas <code>.md</code> y fotografías.
+            </p>
+          </div>
+          <span class="text-[10.5px] font-medium px-2.5 py-1 rounded-full bg-[#30d158]/12 text-[#30d158] border border-[#30d158]/30 shrink-0">
+            🗜️ Compresión en frío automática activa
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <button id="btnMigDownloadZip" type="button" class="cu-btn-primary py-3 px-4 text-xs font-semibold flex items-center justify-center gap-2 min-h-[46px]">
+            <span>⬇️</span><span>Bajar paquete de migración (.ZIP)</span>
+          </button>
+          <button id="btnMigUploadZip" type="button" class="cu-btn-secondary py-3 px-4 text-xs font-semibold flex items-center justify-center gap-2 min-h-[46px]">
+            <span>⬆️</span><span>Subir paquete de migración (.ZIP)</span>
+          </button>
+          <button id="btnMigSelectiveRestore" type="button" class="cu-btn-secondary py-3 px-4 text-xs font-semibold flex items-center justify-center gap-2 min-h-[46px] text-[#64d2ff]">
+            <span>🧩</span><span>Recuperación selectiva por módulo</span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+          <div class="rounded-xl border border-[#ff9f0a]/30 bg-[#ff9f0a]/10 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#ffd699]">
+            <strong>Recomendación:</strong> guardá tus paquetes de migración fuera de la carpeta de datos (Escritorio, Documentos o nube) para mantener un respaldo independiente ante reinstalaciones.
+          </div>
+          <div class="rounded-xl border border-[#30d158]/25 bg-[#30d158]/8 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#b9f6ca]">
+            <strong>Ahorro automático de espacio:</strong> al descartar fotos o marcar una propiedad como <em>Vendida</em>, los originales pesados se archivan en un <code>.zip</code> ultra comprimido dentro de <code>archivo_frio/</code> dejando miniaturas livianas visibles en la galería. Si volvés a activarlas, el original HD se restaura solo.
+          </div>
+        </div>
+      </div>
+
+      <!-- BLOQUE 2: Servidor Local LAN — Envío Directo por Wi-Fi (PC ↔ Android) -->
+      <div id="hadronLanSyncCard" class="cu-card p-5 space-y-4 border border-[#64d2ff]/25">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h2 class="text-base font-semibold text-white">Servidor Local LAN — Envío Directo por Wi-Fi</h2>
+              <span class="text-[10px] font-mono-code px-2 py-0.5 rounded-full bg-[#64d2ff]/15 text-[#64d2ff] border border-[#64d2ff]/30">Estilo LocalSend / Blip</span>
+            </div>
+            <p class="text-xs text-[#98989d] leading-relaxed">
+              Enviá tu cartera directamente entre PC y Android en la misma red Wi-Fi sin pasar por internet. Protegido con <strong>PIN efímero por sesión</strong>, <strong>filtro exclusivo de red privada</strong>, <strong>SHA-256</strong> y <strong>confirmación manual con Diff Preview</strong>.
+            </p>
+          </div>
+          <span id="lanServerStatusPill" class="text-[10.5px] font-semibold px-2.5 py-1 rounded-full bg-white/10 text-[#aeaeb2] border border-white/15 shrink-0">
+            Receptor apagado
+          </span>
+        </div>
+
+        <!-- Transferencias entrantes pendientes de confirmación manual -->
+        <div id="lanPendingWrap" class="hidden space-y-2"></div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <!-- Columna Izquierda: Recibir en este dispositivo -->
+          <div class="cu-elevated p-4 space-y-3 border border-white/10">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">1. Recibir en este dispositivo</div>
+              <span class="text-[10px] text-[#30d158]">Apagado automático 15 min</span>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              <button id="btnLanStart" type="button" class="cu-btn-primary flex-1 py-2.5 px-3 text-xs font-semibold min-h-[42px]">
+                📡 Activar Receptor LAN
+              </button>
+              <button id="btnLanStop" type="button" class="hidden cu-btn-secondary flex-1 py-2.5 px-3 text-xs font-semibold min-h-[42px] text-[#ff453a]">
+                ⏹️ Detener Receptor
+              </button>
+            </div>
+
+            <div id="lanReceiverInfoBox" class="hidden rounded-xl bg-black/35 border border-[#30d158]/35 p-3 space-y-2">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="text-[#98989d]">Dirección local:</span>
+                <span id="lanReceiverAddr" class="font-mono-code font-bold text-[#64d2ff]">—</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs text-[#98989d]">PIN de sesión (6 dígitos):</span>
+                <span id="lanReceiverPin" class="font-mono-code text-lg font-extrabold tracking-[0.2em] text-[#30d158] bg-[#30d158]/10 px-3 py-0.5 rounded-lg border border-[#30d158]/30">------</span>
+              </div>
+              <div class="text-[10.5px] text-[#aeaeb2] leading-snug">
+                🔒 Solo acepta conexiones de tu Wi-Fi local (RFC1918), bloquea tras 5 intentos fallidos y nunca modifica tu base sin que confirmes el Diff Preview.
+              </div>
+            </div>
+          </div>
+
+          <!-- Columna Derecha: Descubrir y Enviar a otro dispositivo -->
+          <div class="cu-elevated p-4 space-y-3 border border-white/10">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">2. Enviar a otro dispositivo HADRON</div>
+              <button id="btnLanDiscover" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-semibold">
+                🔍 Buscar en Wi-Fi
+              </button>
+            </div>
+
+            <div id="lanPeersList" class="space-y-1.5 text-xs text-[#98989d]">
+              <div class="text-[11px] text-[#8e8e93]">Tocá <strong>Buscar en Wi-Fi</strong> para detectar dispositivos con Receptor LAN activo, o ingresá la IP y puerto manualmente.</div>
+            </div>
+
+            <div class="grid grid-cols-12 gap-2">
+              <input id="lanTargetIp" type="text" placeholder="IP local (ej. 192.168.1.25)" class="cu-input col-span-6 px-2.5 py-2 text-xs font-mono-code" />
+              <input id="lanTargetPort" type="number" placeholder="Puerto" class="cu-input col-span-3 px-2.5 py-2 text-xs font-mono-code" />
+              <input id="lanTargetPin" type="text" maxlength="6" inputmode="numeric" placeholder="PIN 6 díg." class="cu-input col-span-3 px-2.5 py-2 text-xs font-mono-code text-center" />
+            </div>
+
+            <button id="btnLanPushNow" type="button" class="cu-btn-green w-full py-2.5 px-4 text-xs font-semibold min-h-[42px]">
+              ⚡ Enviar cartera ahora por Wi-Fi (Push LAN)
+            </button>
+            <div id="lanStatusMsg" class="hidden text-[11px] px-3 py-2 rounded-lg bg-black/35 border border-white/10 text-[#64d2ff]"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BLOQUE 3: Sincronización Híbrida On-Demand (PC ↔ Android) -->
       <div class="cu-card p-5 space-y-4">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="space-y-1">
@@ -373,11 +482,36 @@
       });
     });
 
+    // PAQUETE DE MIGRACIÓN Y BACKUPS (.ZIP)
+    syncPane.querySelector('#btnMigDownloadZip')?.addEventListener('click', () => {
+      if (typeof window.HadronExportBackupZip === 'function') {
+        window.HadronExportBackupZip();
+      } else {
+        fetch('/api/backup/export', { method: 'POST' })
+          .then((r) => r.json())
+          .then((d) => showToastMsg(d.filename ? `Paquete de migración creado: ${d.filename}` : 'Paquete de migración generado ✓'))
+          .catch((e) => showToastMsg(`Error al generar paquete: ${e}`, true));
+      }
+    });
+
+    syncPane.querySelector('#btnMigUploadZip')?.addEventListener('click', () => {
+      if (typeof window.HadronOpenFullRestoreWarn === 'function') {
+        window.HadronOpenFullRestoreWarn();
+      } else if (typeof window.HadronOpenSelectiveRestore === 'function') {
+        window.HadronOpenSelectiveRestore();
+      }
+    });
+
+    syncPane.querySelector('#btnMigSelectiveRestore')?.addEventListener('click', () => {
+      if (typeof window.HadronOpenSelectiveRestore === 'function') {
+        window.HadronOpenSelectiveRestore();
+      }
+    });
+
     // PUSH: reutiliza el motor atómico SHA-256 de exportación de backup
     syncPane.querySelector('#btnSyncPush').addEventListener('click', () => {
-      const optBtn = document.getElementById('btnOptBackupExport');
-      if (optBtn) {
-        optBtn.click();
+      if (typeof window.HadronExportBackupZip === 'function') {
+        window.HadronExportBackupZip();
       } else {
         fetch('/api/backup/export', { method: 'POST' })
           .then((r) => r.json())
@@ -487,6 +621,235 @@
         }
       }
     });
+
+    // =========================================================================
+    // SERVIDOR LOCAL LAN (v1.5.1 Sprint 5)
+    // =========================================================================
+    let lanPollTimer = null;
+
+    const setLanMsg = (msg, isErr) => {
+      const box = document.getElementById('lanStatusMsg');
+      if (!box) return;
+      if (!msg) {
+        box.classList.add('hidden');
+        return;
+      }
+      box.classList.remove('hidden');
+      box.style.color = isErr ? '#ff6961' : '#64d2ff';
+      box.textContent = msg;
+    };
+
+    const renderLanPeers = (peers) => {
+      const listEl = document.getElementById('lanPeersList');
+      if (!listEl) return;
+      if (!Array.isArray(peers) || !peers.length) {
+        listEl.innerHTML = '<div class="text-[11px] text-[#8e8e93]">No se detectaron otros receptores HADRON en esta Wi-Fi todavía. Activá el receptor en el otro equipo y tocá <strong>Buscar en Wi-Fi</strong>.</div>';
+        return;
+      }
+      listEl.innerHTML = peers.map((p) => `
+        <button type="button" class="lan-peer-pick w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-[#0a84ff]/15 border border-white/10 text-left transition" data-ip="${escHtml(p.ip)}" data-port="${escHtml(p.port)}">
+          <div>
+            <div class="text-xs font-semibold text-white">📱 ${escHtml(p.device_name || 'HADRON LAN')}</div>
+            <div class="text-[10.5px] font-mono-code text-[#64d2ff]">${escHtml(p.ip)}:${escHtml(p.port)} · v${escHtml(p.app_version || '?')}</div>
+          </div>
+          <span class="text-[10.5px] font-semibold text-[#30d158]">Seleccionar →</span>
+        </button>
+      `).join('');
+
+      listEl.querySelectorAll('.lan-peer-pick').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const ipIn = document.getElementById('lanTargetIp');
+          const portIn = document.getElementById('lanTargetPort');
+          const pinIn = document.getElementById('lanTargetPin');
+          if (ipIn) ipIn.value = btn.getAttribute('data-ip') || '';
+          if (portIn) portIn.value = btn.getAttribute('data-port') || '';
+          if (pinIn) pinIn.focus();
+          setLanMsg(`Dispositivo seleccionado (${btn.getAttribute('data-ip')}:${btn.getAttribute('data-port')}). Ingresá el PIN de 6 dígitos y enviá.`);
+        });
+      });
+    };
+
+    const renderPendingLanTransfers = (list) => {
+      const wrap = document.getElementById('lanPendingWrap');
+      if (!wrap) return;
+      if (!Array.isArray(list) || !list.length) {
+        wrap.classList.add('hidden');
+        wrap.innerHTML = '';
+        return;
+      }
+      wrap.classList.remove('hidden');
+      wrap.innerHTML = list.map((tr) => {
+        const mb = ((tr.size_bytes || 0) / (1024 * 1024)).toFixed(2);
+        return `
+          <div class="rounded-xl border border-[#30d158]/45 bg-[#30d158]/10 p-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-0.5">
+              <div class="text-xs font-bold text-white">📥 Paquete entrante por Wi-Fi de ${escHtml(tr.sender_name)} (${escHtml(tr.sender_ip)})</div>
+              <div class="text-[11px] font-mono-code text-[#b9f6ca]">${escHtml(tr.filename)} · ${mb} MB · SHA-256 verificado ✓ · ${escHtml(tr.received_at || '')}</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" class="lan-accept-btn cu-btn-primary px-3 py-1.5 text-xs font-semibold" data-tid="${escHtml(tr.id)}">✅ Aceptar y ver Diff Preview</button>
+              <button type="button" class="lan-reject-btn cu-btn-secondary px-3 py-1.5 text-xs font-semibold text-[#ff453a]" data-tid="${escHtml(tr.id)}">✕ Rechazar</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      wrap.querySelectorAll('.lan-accept-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const tid = btn.getAttribute('data-tid');
+          btn.disabled = true;
+          btn.textContent = 'Analizando...';
+          try {
+            const res = await fetch('/api/lan/accept', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ transferId: tid })
+            });
+            const data = await res.json();
+            if (data.detail || data.status !== 'ok') {
+              showToastMsg(data.detail || 'No se pudo analizar la transferencia LAN', true);
+            } else {
+              renderDiffPreview(data);
+              showToastMsg('Transferencia LAN aceptada. Revisá el Diff Preview para aplicar los cambios.');
+            }
+            refreshLanStatus();
+          } catch (err) {
+            showToastMsg(`Error aceptando paquete LAN: ${err}`, true);
+          }
+        });
+      });
+
+      wrap.querySelectorAll('.lan-reject-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const tid = btn.getAttribute('data-tid');
+          try {
+            await fetch('/api/lan/reject', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ transferId: tid })
+            });
+            showToastMsg('Transferencia LAN rechazada y eliminada.');
+            refreshLanStatus();
+          } catch (_) {}
+        });
+      });
+    };
+
+    const refreshLanStatus = async () => {
+      try {
+        const res = await fetch('/api/lan/status');
+        const data = await res.json();
+        const running = Boolean(data && data.running);
+        const pill = document.getElementById('lanServerStatusPill');
+        const infoBox = document.getElementById('lanReceiverInfoBox');
+        const btnStart = document.getElementById('btnLanStart');
+        const btnStop = document.getElementById('btnLanStop');
+        if (pill) {
+          pill.textContent = running ? `🟢 Escuchando en ${data.ip}:${data.port}` : 'Receptor apagado';
+          pill.className = running
+            ? 'text-[10.5px] font-semibold px-2.5 py-1 rounded-full bg-[#30d158]/15 text-[#30d158] border border-[#30d158]/35 shrink-0'
+            : 'text-[10.5px] font-semibold px-2.5 py-1 rounded-full bg-white/10 text-[#aeaeb2] border border-white/15 shrink-0';
+        }
+        if (infoBox) infoBox.classList.toggle('hidden', !running);
+        if (btnStart) btnStart.classList.toggle('hidden', running);
+        if (btnStop) btnStop.classList.toggle('hidden', !running);
+        if (running) {
+          const addrEl = document.getElementById('lanReceiverAddr');
+          const pinEl = document.getElementById('lanReceiverPin');
+          if (addrEl) addrEl.textContent = `${data.ip}:${data.port}`;
+          if (pinEl) pinEl.textContent = data.pin || '------';
+        }
+        if (Array.isArray(data.peers) && data.peers.length) {
+          renderLanPeers(data.peers);
+        }
+        renderPendingLanTransfers(data.pending_transfers || []);
+
+        if (running && !lanPollTimer) {
+          lanPollTimer = setInterval(refreshLanStatus, 2500);
+        } else if (!running && lanPollTimer) {
+          clearInterval(lanPollTimer);
+          lanPollTimer = null;
+        }
+      } catch (_) {}
+    };
+
+    syncPane.querySelector('#btnLanStart')?.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/lan/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (data.detail) {
+          showToastMsg(data.detail, true);
+          return;
+        }
+        showToastMsg(`Receptor LAN activo en ${data.ip}:${data.port} (PIN: ${data.pin})`);
+        refreshLanStatus();
+      } catch (err) {
+        showToastMsg(`Error iniciando receptor LAN: ${err}`, true);
+      }
+    });
+
+    syncPane.querySelector('#btnLanStop')?.addEventListener('click', async () => {
+      try {
+        await fetch('/api/lan/stop', { method: 'POST' });
+        showToastMsg('Receptor LAN detenido.');
+        refreshLanStatus();
+      } catch (_) {}
+    });
+
+    syncPane.querySelector('#btnLanDiscover')?.addEventListener('click', async () => {
+      const btn = document.getElementById('btnLanDiscover');
+      if (btn) { btn.disabled = true; btn.textContent = 'Buscando...'; }
+      setLanMsg('Escaneando red Wi-Fi local en busca de receptores HADRON...');
+      try {
+        const res = await fetch('/api/lan/discover', { method: 'POST' });
+        const data = await res.json();
+        const peers = Array.isArray(data.peers) ? data.peers : [];
+        renderLanPeers(peers);
+        setLanMsg(peers.length ? `Se encontraron ${peers.length} dispositivo(s) HADRON en tu Wi-Fi.` : 'Sin dispositivos detectados. Verificá que el Receptor LAN esté activo en el otro equipo.');
+      } catch (err) {
+        setLanMsg(`Error en búsqueda LAN: ${err}`, true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔍 Buscar en Wi-Fi'; }
+      }
+    });
+
+    syncPane.querySelector('#btnLanPushNow')?.addEventListener('click', async () => {
+      const targetIp = (document.getElementById('lanTargetIp')?.value || '').trim();
+      const targetPort = Number(document.getElementById('lanTargetPort')?.value || 0);
+      const pin = (document.getElementById('lanTargetPin')?.value || '').trim();
+      if (!targetIp || !targetPort || pin.length !== 6) {
+        setLanMsg('Completá IP local, Puerto y PIN de 6 dígitos del dispositivo receptor.', true);
+        return;
+      }
+      const btn = document.getElementById('btnLanPushNow');
+      if (btn) { btn.disabled = true; btn.textContent = 'Empaquetando y enviando por Wi-Fi...'; }
+      setLanMsg(`Conectando con ${targetIp}:${targetPort} y enviando paquete verificado con SHA-256...`);
+      try {
+        const res = await fetch('/api/lan/push', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ targetIp, targetPort, pin })
+        });
+        const data = await res.json();
+        if (data.detail || data.status !== 'ok') {
+          setLanMsg(data.detail || 'No se pudo completar el envío por LAN.', true);
+          showToastMsg(data.detail || 'Error en envío LAN', true);
+          return;
+        }
+        setLanMsg(data.message || 'Paquete enviado con éxito ✓');
+        showToastMsg(data.message || 'Paquete enviado por Wi-Fi ✓');
+      } catch (err) {
+        setLanMsg(`Error enviando por Wi-Fi: ${err}`, true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '⚡ Enviar cartera ahora por Wi-Fi (Push LAN)'; }
+      }
+    });
+
+    window._hadronRefreshLanStatus = refreshLanStatus;
   }
 
   function initSyncHub() {

@@ -42,6 +42,50 @@ impl WorkspaceStorage {
         cfg!(any(target_os = "android", target_os = "ios"))
     }
 
+    /// Carpeta pública espejo `Documentos/HADRON/` en Android para que PDFs, Excel,
+    /// paquetes de migración y un snapshot de datos sean accesibles desde el gestor de archivos.
+    pub fn public_mirror_dir() -> Option<PathBuf> {
+        if cfg!(target_os = "android") {
+            let primary = PathBuf::from("/storage/emulated/0/Documents/HADRON");
+            if fs::create_dir_all(&primary).is_ok() {
+                return Some(primary);
+            }
+            if let Some(doc_dir) = dirs::document_dir() {
+                let fb = doc_dir.join("HADRON");
+                if fs::create_dir_all(&fb).is_ok() {
+                    return Some(fb);
+                }
+            }
+            None
+        } else {
+            None
+        }
+    }
+
+    /// Copia de forma segura (best-effort) un archivo al espejo público `Documentos/HADRON/<subdir>/<filename>`.
+    pub fn mirror_file_to_public(subdir: &str, filename: &str, bytes: &[u8]) -> Option<PathBuf> {
+        let base = Self::public_mirror_dir()?;
+        let clean_sub: String = subdir
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .collect();
+        let clean_name: String = Path::new(filename)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("archivo")
+            .chars()
+            .filter(|c| !c.is_control() && *c != '/' && *c != '\\')
+            .collect();
+        if clean_name.is_empty() {
+            return None;
+        }
+        let target_dir = if clean_sub.is_empty() { base } else { base.join(clean_sub) };
+        fs::create_dir_all(&target_dir).ok()?;
+        let target = target_dir.join(clean_name);
+        fs::write(&target, bytes).ok()?;
+        Some(target)
+    }
+
     pub fn platform_name() -> &'static str {
         if cfg!(target_os = "android") {
             "android"
@@ -331,6 +375,11 @@ impl WorkspaceStorage {
 
         tx.commit().map_err(|e| e.to_string())?;
         let _ = conn.execute_batch("PRAGMA shrink_memory;");
+        if Self::is_mobile() {
+            if let Ok(snap_bytes) = serde_json::to_vec_pretty(payload) {
+                let _ = Self::mirror_file_to_public("datos_espejo", "hadron_data_espejo.json", &snap_bytes);
+            }
+        }
         Ok(now_iso)
     }
 

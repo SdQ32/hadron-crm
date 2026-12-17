@@ -1,9 +1,9 @@
 use crate::storage::WorkspaceStorage;
-use chrono::Local;
+use chrono::{DateTime, Local};
 use rust_xlsxwriter::{
     Chart, ChartType, Color, Format, FormatAlign, FormatBorder, Workbook, Worksheet,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
@@ -202,7 +202,8 @@ pub fn export_excel_by_kind(
         "inquiries" => (format!("CONSULTAS_{stamp}.xlsx"), build_inquiries_wb(&db)?),
         "agenda" => (format!("AGENDA_SEMANAL_{stamp}.xlsx"), build_agenda_wb(&db)?),
         "sold" => (format!("VENDIDO_GRAFICAS_{stamp}.xlsx"), build_sold_wb(&db)?),
-        _ => (format!("CARTERA_EJECUTIVA_{stamp}.xlsx"), build_executive_wb(&db)?),
+        "global" => (format!("EXCEL_GLOBAL_{stamp}.xlsx"), build_global_wb(&db)?),
+        _ => (format!("CARTELERA_PROPIEDADES_{stamp}.xlsx"), build_executive_wb(&db)?),
     };
 
     let out_path = out_dir.join(filename);
@@ -220,6 +221,7 @@ pub fn export_excel_bytes_by_kind(db: &Value, kind: &str) -> Result<Vec<u8>, Str
         "inquiries" => build_inquiries_wb(db)?,
         "agenda" => build_agenda_wb(db)?,
         "sold" => build_sold_wb(db)?,
+        "global" => build_global_wb(db)?,
         _ => build_executive_wb(db)?,
     };
     wb.save_to_buffer()
@@ -915,4 +917,254 @@ fn build_sold_wb(db: &Value) -> Result<Workbook, String> {
         }
     }
     Ok(wb)
+}
+
+
+fn build_global_wb(db: &Value) -> Result<Workbook, String> {
+    let mut wb = Workbook::new();
+    let props = db.get("properties").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let clients = db.get("clients").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let inqs = db.get("inquiries").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let agenda = db.get("weekly_activity").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let sold = db.get("sold_records").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let tasks = db.get("tasks").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let now_txt = Local::now().format("%d/%m/%Y %H:%M").to_string();
+
+    // 1. Resumen Global
+    {
+        let ws = wb.add_worksheet();
+        let _ = ws.set_name("Resumen_Global");
+        write_banner(
+            ws,
+            "  EXCEL GLOBAL — TODAS LAS BASES DE DATOS HADRON CRM",
+            &format!("  Exportado el {now_txt} · Libro unificado de 6 módulos"),
+            3,
+        );
+        set_widths(ws, &[28.0, 16.0, 26.0, 34.0]);
+        let _ = ws.set_row_height(3, 24);
+        for (c, h) in ["Módulo", "Registros", "Hoja", "Descripción"].iter().enumerate() {
+            let _ = ws.write_string_with_format(3, c as u16, *h, &fmt_header());
+        }
+        let rows: [(&str, usize, &str, &str); 6] = [
+            ("Cartelera de Propiedades", props.len(), "Propiedades", "Cartera completa con precios USD/ARS, estado y propietario"),
+            ("Clientes (A/B/C)", clients.len(), "Clientes", "Directorio CRM con roles, teléfonos y vinculaciones"),
+            ("Consultas y Búsquedas", inqs.len(), "Consultas", "Demandas activas, presupuestos y zonas"),
+            ("Agenda Semanal", agenda.len(), "Agenda_Semanal", "Acciones semanales de captación y seguimiento"),
+            ("Operaciones Vendidas", sold.len(), "Vendido", "Cierres concretados y montos en USD/ARS"),
+            ("Calendario y Tareas", tasks.len(), "Calendario_Tareas", "Eventos, vencimientos y recordatorios"),
+        ];
+        for (idx, (m, cnt, sheet, desc)) in rows.iter().enumerate() {
+            let r = (4 + idx) as u32;
+            let z = idx % 2 == 1;
+            let _ = ws.write_string_with_format(r, 0, *m, &fmt_bold_cell(z));
+            let _ = ws.write_number_with_format(r, 1, *cnt as f64, &fmt_num_cell(z, "#,##0"));
+            let _ = ws.write_string_with_format(r, 2, *sheet, &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 3, *desc, &fmt_cell(z));
+        }
+    }
+
+    // 2. Propiedades
+    {
+        let ws = wb.add_worksheet();
+        let _ = ws.set_name("Propiedades");
+        let headers = ["Código", "Dirección", "Localidad", "Tipología", "Operación", "USD", "ARS", "Estado", "Publicación", "Propietario"];
+        write_banner(ws, "  CARTELERA DE PROPIEDADES", &format!("  {} propiedades · {now_txt}", props.len()), (headers.len() - 1) as u16);
+        set_widths(ws, &[14.0, 28.0, 18.0, 15.0, 14.0, 15.0, 15.0, 14.0, 16.0, 22.0]);
+        for (c, h) in headers.iter().enumerate() { let _ = ws.write_string_with_format(3, c as u16, *h, &fmt_header()); }
+        let _ = ws.set_freeze_panes(4, 2);
+        for (i, p) in props.iter().enumerate() {
+            let r = (4 + i) as u32;
+            let z = i % 2 == 1;
+            let _ = ws.write_string_with_format(r, 0, str_field(p, "code"), &fmt_bold_cell(z));
+            let _ = ws.write_string_with_format(r, 1, str_field(p, "address"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 2, str_field(p, "location"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 3, str_field(p, "propertyType"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 4, str_field(p, "operation"), &fmt_cell(z));
+            let _ = ws.write_number_with_format(r, 5, num_field(p, "priceUsd"), &fmt_num_cell(z, "#,##0"));
+            let _ = ws.write_number_with_format(r, 6, num_field(p, "priceArs"), &fmt_num_cell(z, "#,##0"));
+            let _ = ws.write_string_with_format(r, 7, nested_str(p, "tracking", "marketStatus"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 8, str_field(p, "mpStatus"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 9, nested_str(p, "tracking", "ownerName"), &fmt_cell(z));
+        }
+        let _ = ws.autofilter(3, 0, (3 + props.len()).max(4) as u32, (headers.len() - 1) as u16);
+    }
+
+    // 3. Clientes
+    {
+        let ws = wb.add_worksheet();
+        let _ = ws.set_name("Clientes");
+        let headers = ["Calificación", "Nombre", "Rol / Tipo", "Teléfono", "E-mail", "Localidad", "Profesión", "Observaciones"];
+        write_banner(ws, "  BASE DE DATOS DE CLIENTES", &format!("  {} clientes · {now_txt}", clients.len()), (headers.len() - 1) as u16);
+        set_widths(ws, &[12.0, 26.0, 18.0, 18.0, 24.0, 18.0, 18.0, 32.0]);
+        for (c, h) in headers.iter().enumerate() { let _ = ws.write_string_with_format(3, c as u16, *h, &fmt_header()); }
+        let _ = ws.set_freeze_panes(4, 2);
+        for (i, cl) in clients.iter().enumerate() {
+            let r = (4 + i) as u32;
+            let z = i % 2 == 1;
+            let _ = ws.write_string_with_format(r, 0, str_field(cl, "rating"), &fmt_bold_cell(z));
+            let _ = ws.write_string_with_format(r, 1, str_field(cl, "name"), &fmt_bold_cell(z));
+            let _ = ws.write_string_with_format(r, 2, str_field(cl, "type"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 3, str_field(cl, "phone"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 4, str_field(cl, "email"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 5, str_field(cl, "location"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 6, str_field(cl, "profession"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 7, str_field(cl, "notes"), &fmt_cell(z));
+        }
+        let _ = ws.autofilter(3, 0, (3 + clients.len()).max(4) as u32, (headers.len() - 1) as u16);
+    }
+
+    // 4. Consultas
+    {
+        let ws = wb.add_worksheet();
+        let _ = ws.set_name("Consultas");
+        let headers = ["Fecha", "Nombre", "Teléfono", "Canal", "Propiedad", "Operación", "Zona", "Moneda", "Presupuesto", "Notas"];
+        write_banner(ws, "  CONSULTAS Y BÚSQUEDAS", &format!("  {} consultas · {now_txt}", inqs.len()), (headers.len() - 1) as u16);
+        set_widths(ws, &[14.0, 24.0, 18.0, 16.0, 16.0, 14.0, 18.0, 10.0, 15.0, 32.0]);
+        for (c, h) in headers.iter().enumerate() { let _ = ws.write_string_with_format(3, c as u16, *h, &fmt_header()); }
+        let _ = ws.set_freeze_panes(4, 2);
+        for (i, q) in inqs.iter().enumerate() {
+            let r = (4 + i) as u32;
+            let z = i % 2 == 1;
+            let _ = ws.write_string_with_format(r, 0, str_field(q, "date"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 1, str_field(q, "name"), &fmt_bold_cell(z));
+            let _ = ws.write_string_with_format(r, 2, str_field(q, "phone"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 3, str_field(q, "channel"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 4, str_field(q, "propertyCode"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 5, str_field(q, "operation"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 6, str_field(q, "zone"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 7, str_field(q, "currency"), &fmt_cell(z));
+            let _ = ws.write_number_with_format(r, 8, num_field(q, "budget"), &fmt_num_cell(z, "#,##0"));
+            let _ = ws.write_string_with_format(r, 9, str_field(q, "notes"), &fmt_cell(z));
+        }
+        let _ = ws.autofilter(3, 0, (3 + inqs.len()).max(4) as u32, (headers.len() - 1) as u16);
+    }
+
+    // 5. Agenda Semanal
+    {
+        let ws = wb.add_worksheet();
+        let _ = ws.set_name("Agenda_Semanal");
+        let headers = ["Fecha", "Día", "Tipo de Acción", "Detalle / Notas"];
+        write_banner(ws, "  AGENDA SEMANAL DE GESTIÓN", &format!("  {} registros · {now_txt}", agenda.len()), 3);
+        set_widths(ws, &[14.0, 14.0, 26.0, 44.0]);
+        for (c, h) in headers.iter().enumerate() { let _ = ws.write_string_with_format(3, c as u16, *h, &fmt_header()); }
+        for (i, a) in agenda.iter().enumerate() {
+            let r = (4 + i) as u32;
+            let z = i % 2 == 1;
+            let _ = ws.write_string_with_format(r, 0, str_field(a, "date"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 1, str_field(a, "day"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 2, str_field(a, "type"), &fmt_bold_cell(z));
+            let _ = ws.write_string_with_format(r, 3, str_field(a, "notes"), &fmt_cell(z));
+        }
+    }
+
+    // 6. Vendido
+    {
+        let ws = wb.add_worksheet();
+        let _ = ws.set_name("Vendido");
+        let headers = ["Fecha", "Código", "Dirección", "Operación", "Monto USD", "Monto ARS", "Notas"];
+        write_banner(ws, "  OPERACIONES VENDIDAS Y CERRADAS", &format!("  {} cierres · {now_txt}", sold.len()), (headers.len() - 1) as u16);
+        set_widths(ws, &[14.0, 14.0, 28.0, 14.0, 16.0, 16.0, 32.0]);
+        for (c, h) in headers.iter().enumerate() { let _ = ws.write_string_with_format(3, c as u16, *h, &fmt_header()); }
+        for (i, s) in sold.iter().enumerate() {
+            let r = (4 + i) as u32;
+            let z = i % 2 == 1;
+            let _ = ws.write_string_with_format(r, 0, str_field(s, "date"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 1, str_field(s, "code"), &fmt_bold_cell(z));
+            let _ = ws.write_string_with_format(r, 2, str_field(s, "address"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 3, str_field(s, "operation"), &fmt_cell(z));
+            let _ = ws.write_number_with_format(r, 4, num_field(s, "amountUsd"), &fmt_num_cell(z, "#,##0"));
+            let _ = ws.write_number_with_format(r, 5, num_field(s, "amountArs"), &fmt_num_cell(z, "#,##0"));
+            let _ = ws.write_string_with_format(r, 6, str_field(s, "notes"), &fmt_cell(z));
+        }
+    }
+
+    // 7. Calendario y Tareas
+    {
+        let ws = wb.add_worksheet();
+        let _ = ws.set_name("Calendario_Tareas");
+        let headers = ["Fecha / Inicio", "Tipo", "Título", "Prioridad", "Estado", "Notas"];
+        write_banner(ws, "  CALENDARIO Y TAREAS", &format!("  {} ítems · {now_txt}", tasks.len()), (headers.len() - 1) as u16);
+        set_widths(ws, &[18.0, 14.0, 30.0, 12.0, 14.0, 34.0]);
+        for (c, h) in headers.iter().enumerate() { let _ = ws.write_string_with_format(3, c as u16, *h, &fmt_header()); }
+        for (i, t) in tasks.iter().enumerate() {
+            let r = (4 + i) as u32;
+            let z = i % 2 == 1;
+            let done = t.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
+            let _ = ws.write_string_with_format(r, 0, str_field(t, "dueDate"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 1, str_field(t, "kind"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 2, str_field(t, "title"), &fmt_bold_cell(z));
+            let _ = ws.write_string_with_format(r, 3, str_field(t, "priority"), &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 4, if done { "Completada" } else { "Pendiente" }, &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 5, str_field(t, "notes"), &fmt_cell(z));
+        }
+    }
+
+    Ok(wb)
+}
+
+pub fn list_exports_history(st: &WorkspaceStorage) -> Result<Value, String> {
+    let out_dir = st.root.join("exportaciones");
+    let _ = fs::create_dir_all(&out_dir);
+    let mut rows: Vec<(i64, Value)> = Vec::new();
+    if let Ok(rd) = fs::read_dir(&out_dir) {
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if !p.is_file() {
+                continue;
+            }
+            let Some(fname) = p.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let low = fname.to_lowercase();
+            if !low.ends_with(".xlsx") {
+                continue;
+            }
+            let meta = entry.metadata().ok();
+            let size_bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+            let modified_dt: DateTime<Local> = meta
+                .and_then(|m| m.modified().ok())
+                .map(DateTime::<Local>::from)
+                .unwrap_or_else(Local::now);
+            let epoch = modified_dt.timestamp();
+            let up = fname.to_uppercase();
+            let (kind, label) = if up.starts_with("EXCEL_GLOBAL_") {
+                ("global", "Excel Global")
+            } else if up.starts_with("CARTELERA_PROPIEDADES_") || up.starts_with("CARTERA_EJECUTIVA_") {
+                ("executive", "Cartelera de Propiedades")
+            } else if up.starts_with("CLIENTES_") {
+                ("clients", "Clientes")
+            } else if up.starts_with("CONSULTAS_") {
+                ("inquiries", "Consultas")
+            } else if up.starts_with("AGENDA_SEMANAL_") {
+                ("agenda", "Agenda Semanal")
+            } else if up.starts_with("VENDIDO_") {
+                ("sold", "Vendido + Gráficas")
+            } else if up.starts_with("CALENDARIO_") {
+                ("calendar", "Calendario")
+            } else if up.starts_with("EXPOSICION_") {
+                ("client", "Exposición Propiedad")
+            } else {
+                ("other", "Excel Exportado")
+            };
+            rows.push((
+                epoch,
+                json!({
+                    "filename": fname,
+                    "path": p.to_string_lossy(),
+                    "kind": kind,
+                    "label": label,
+                    "size_bytes": size_bytes,
+                    "modified_epoch": epoch,
+                    "modified_display": modified_dt.format("%d/%m/%Y %H:%M").to_string(),
+                }),
+            ));
+        }
+    }
+    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    let items: Vec<Value> = rows.into_iter().map(|(_, v)| v).collect();
+    Ok(json!({
+        "status": "ok",
+        "folder": out_dir.to_string_lossy(),
+        "items": items
+    }))
 }

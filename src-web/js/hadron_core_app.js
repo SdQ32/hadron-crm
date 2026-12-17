@@ -56,14 +56,49 @@
         return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
       }
 
-      function setLoading(show, title, sub) {
+      function setLoading(show, title, sub, progressPct, stepText) {
         if (!show && window.HadronLoadingFX && typeof window.HadronLoadingFX.finish === 'function') window.HadronLoadingFX.finish();
         const el = document.getElementById('loadingOverlay');
+        if (!el) return;
         el.classList.toggle('hidden', !show);
         el.classList.toggle('flex', show);
-        if (title) document.getElementById('loadingTitle').textContent = title;
-        if (sub) document.getElementById('loadingSub').textContent = sub;
+        if (title) {
+          const tEl = document.getElementById('loadingTitle');
+          if (tEl) tEl.textContent = title;
+        }
+        if (sub !== undefined && sub !== null) {
+          const sEl = document.getElementById('loadingSub');
+          if (sEl) sEl.textContent = sub;
+        }
+        const bar = document.getElementById('loadingProgressBar');
+        const pctEl = document.getElementById('loadingProgressPct');
+        const stepEl = document.getElementById('loadingProgressStep');
+        if (bar) {
+          if (typeof progressPct === 'number' && Number.isFinite(progressPct)) {
+            const clamped = Math.max(0, Math.min(100, Math.round(progressPct)));
+            bar.classList.remove('animate-indeterminate');
+            bar.style.width = `${clamped}%`;
+            if (pctEl) {
+              pctEl.textContent = `${clamped}%`;
+              pctEl.classList.remove('hidden');
+            }
+          } else {
+            bar.classList.add('animate-indeterminate');
+            bar.style.width = '';
+            if (pctEl) pctEl.classList.add('hidden');
+          }
+        }
+        if (stepEl) {
+          if (stepText) {
+            stepEl.textContent = stepText;
+            stepEl.classList.remove('hidden');
+          } else {
+            stepEl.textContent = '';
+            stepEl.classList.add('hidden');
+          }
+        }
       }
+      window.HadronSetLoading = setLoading;
 
       function toast(msg, type = 'info') {
         const colors = { info: 'bg-[#2c2c2e] border-white/15 text-white', success: 'bg-[#1c3323] border-[#30d158]/40 text-[#30d158]', warn: 'bg-[#332914] border-[#ff9f0a]/40 text-[#ff9f0a]', error: 'bg-[#3a1917] border-[#ff453a]/40 text-[#ff6961]' };
@@ -137,8 +172,28 @@
           const days = daysBetween(vp.from, vp.to);
           const count = Number(vp.count) || 0;
           const prev = i > 0 ? (Number(arr[i - 1].count) || 0) : null;
-          return { from: vp.from, to: vp.to, days, count, delta: prev !== null ? count - prev : null };
+          const source = String(vp.source || 'General').trim() || 'General';
+          return { from: vp.from, to: vp.to, source, days, count, delta: prev !== null ? count - prev : null };
         });
+        const vpBySource = {};
+        const vpMonthMap = {};
+        vps.forEach((vp) => {
+          vpBySource[vp.source] = (vpBySource[vp.source] || 0) + vp.count;
+          const ym = String(vp.from || vp.to || '').slice(0, 7);
+          if (/^\d{4}-\d{2}$/.test(ym)) {
+            if (!vpMonthMap[ym]) vpMonthMap[ym] = { ym, total: 0, bySource: {} };
+            vpMonthMap[ym].total += vp.count;
+            vpMonthMap[ym].bySource[vp.source] = (vpMonthMap[ym].bySource[vp.source] || 0) + vp.count;
+          }
+        });
+        const vpMonthlyCompare = Object.values(vpMonthMap)
+          .sort((a, b) => a.ym.localeCompare(b.ym))
+          .map((row, idx, arr) => {
+            const prevTotal = idx > 0 ? arr[idx - 1].total : null;
+            const delta = prevTotal !== null ? row.total - prevTotal : null;
+            const pct = (prevTotal !== null && prevTotal > 0) ? ((delta / prevTotal) * 100) : null;
+            return { ...row, prevTotal, delta, pct };
+          });
         let totalDays = vps.reduce((a, b) => a + b.days, 0);
         if (!totalDays && t.startDate) totalDays = Math.max(1, daysBetween(t.startDate, new Date().toISOString().slice(0, 10)));
         const lastVisits = vps.length ? vps[vps.length - 1].count : 0;
@@ -160,7 +215,7 @@
         const appP = Number(t.appraisedPrice) || 0;
         const pubP = Number(t.publishedPrice) || 0;
         const excedido = (appP > 0 && pubP > 0) ? ((pubP - appP) / appP) * 100 : 0;
-        return { vps, totalDays, lastVisits, prevVisits, totalVisits, clicksDay: totalDays > 0 ? totalVisits / totalDays : 0, chRows, totLm, totPa, totalInq, monthly, totalShowings, excedido };
+        return { vps, vpBySource, vpMonthlyCompare, totalDays, lastVisits, prevVisits, totalVisits, clicksDay: totalDays > 0 ? totalVisits / totalDays : 0, chRows, totLm, totPa, totalInq, monthly, totalShowings, excedido };
       }
 
       let hudFadeTimer = null;
@@ -197,6 +252,9 @@
               speech_templates: state.speech_templates,
               tasks: state.tasks,
               business_goals: state.business_goals,
+              spell_custom_dict: (window.HadronSpellcheck && typeof window.HadronSpellcheck.getCustomDict === 'function')
+                ? window.HadronSpellcheck.getCustomDict()
+                : (Array.isArray(state.spell_custom_dict) ? state.spell_custom_dict : []),
               create_backup: Boolean(createBackup)
             })
           });
@@ -228,7 +286,20 @@
           state.speech_templates = d.speech_templates || [];
           state.tasks = d.tasks || [];
           state.business_goals = d.business_goals || [];
-          if (Array.isArray(d.spell_custom_dict) && d.spell_custom_dict.length && window.HadronSpellcheck?.importCustomDict) { window.HadronSpellcheck.importCustomDict(d.spell_custom_dict, false); }
+          if (window.HadronSpellcheck?.importCustomDict) {
+            const backendDict = Array.isArray(d.spell_custom_dict) ? d.spell_custom_dict : [];
+            const localDict = typeof window.HadronSpellcheck.getCustomDict === 'function' ? window.HadronSpellcheck.getCustomDict() : [];
+            if (backendDict.length) {
+              window.HadronSpellcheck.importCustomDict(backendDict, false);
+            }
+            const mergedDict = typeof window.HadronSpellcheck.getCustomDict === 'function' ? window.HadronSpellcheck.getCustomDict() : backendDict;
+            state.spell_custom_dict = mergedDict;
+            if (localDict.length > backendDict.length) {
+              state.isDirty = true;
+            }
+          } else {
+            state.spell_custom_dict = Array.isArray(d.spell_custom_dict) ? d.spell_custom_dict : [];
+          }
           if (d.rigid_property_types) state.rigidPropertyTypes = d.rigid_property_types;
           if (d.rigid_operation_types) state.rigidOperationTypes = d.rigid_operation_types;
           if (d.next_raiz_code) state.nextRaizCode = d.next_raiz_code;
@@ -592,12 +663,49 @@
         document.getElementById('trkSign').value = t.signPlaced || 'SI';
         document.getElementById('trkStatus').value = t.marketStatus || 'Activa';
 
-        // Visit periods table
+        // Visit periods table (with origin) + monthly comparison
         const vpBody = document.getElementById('vpList');
         vpBody.innerHTML = m.vps.length
-          ? m.vps.map((vp, i) => `<tr><td class="py-1.5 px-2 font-mono-code text-white">${esc(vp.from)}</td><td class="py-1.5 px-2 font-mono-code text-white">${esc(vp.to)}</td><td class="py-1.5 px-2 text-right font-mono-code">${vp.days}</td><td class="py-1.5 px-2 text-right font-mono-code font-semibold text-[#64d2ff]">${vp.count}</td><td class="py-1.5 px-2 text-right font-mono-code ${vp.delta < 0 ? 'text-[#ff453a]' : 'text-[#30d158]'}">${vp.delta !== null ? (vp.delta > 0 ? '+' + vp.delta : vp.delta) : '—'}</td><td class="py-1.5 px-2 text-center"><button type="button" data-del-vp="${i}" class="text-[#ff453a] font-bold">×</button></td></tr>`).join('')
-          : '<tr><td colspan="6" class="py-3 text-center text-[#98989d]">Sin períodos cargados</td></tr>';
+          ? m.vps.map((vp, i) => `<tr><td class="py-1.5 px-2 font-mono-code text-white">${esc(vp.from)}</td><td class="py-1.5 px-2 font-mono-code text-white">${esc(vp.to)}</td><td class="py-1.5 px-2"><span class="px-1.5 py-0.5 rounded-md bg-white/[0.06] border border-white/10 text-[10.5px] text-[#e5e5ea]">${esc(vp.source || 'General')}</span></td><td class="py-1.5 px-2 text-right font-mono-code">${vp.days}</td><td class="py-1.5 px-2 text-right font-mono-code font-semibold text-[#64d2ff]">${vp.count}</td><td class="py-1.5 px-2 text-right font-mono-code ${vp.delta < 0 ? 'text-[#ff453a]' : 'text-[#30d158]'}">${vp.delta !== null ? (vp.delta > 0 ? '+' + vp.delta : vp.delta) : '—'}</td><td class="py-1.5 px-2 text-center"><button type="button" data-del-vp="${i}" class="text-[#ff453a] font-bold">×</button></td></tr>`).join('')
+          : '<tr><td colspan="7" class="py-3 text-center text-[#98989d]">Sin períodos cargados</td></tr>';
         vpBody.querySelectorAll('[data-del-vp]').forEach(btn => btn.addEventListener('click', () => { t.visitPeriods.splice(Number(btn.dataset.delVp), 1); markDirty(); renderAll(); }));
+
+        const vpSummaryEl = document.getElementById('vpMonthlySummary');
+        if (vpSummaryEl) {
+          if (!m.vps.length) {
+            vpSummaryEl.classList.add('hidden');
+            vpSummaryEl.innerHTML = '';
+          } else {
+            vpSummaryEl.classList.remove('hidden');
+            const srcEntries = Object.entries(m.vpBySource || {}).sort((a, b) => b[1] - a[1]);
+            const srcChips = srcEntries.map(([src, cnt]) => {
+              const share = m.totalVisits > 0 ? Math.round((cnt / m.totalVisits) * 100) : 0;
+              return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/10 text-[11px]"><span class="text-[#d1d1d6]">${esc(src)}</span><strong class="font-mono-code text-[#64d2ff]">${cnt}</strong><span class="text-[10px] text-[#8e8e93]">(${share}%)</span></span>`;
+            }).join('');
+            const monthNames = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+            const monthRows = (m.vpMonthlyCompare || []).map((row) => {
+              const [yy, mm] = row.ym.split('-');
+              const mLbl = `${monthNames[Math.max(0, (parseInt(mm, 10) || 1) - 1)]} ${yy}`;
+              const breakdown = Object.entries(row.bySource || {}).map(([s, c]) => `${esc(s)}: ${c}`).join(' · ');
+              let cmpHtml = '<span class="text-[#8e8e93]">Mes base</span>';
+              if (row.delta !== null) {
+                const sign = row.delta > 0 ? '+' : '';
+                const pctTxt = row.pct !== null ? ` (${sign}${row.pct.toFixed(0)}%)` : '';
+                const cls = row.delta > 0 ? 'text-[#30d158]' : (row.delta < 0 ? 'text-[#ff453a]' : 'text-[#98989d]');
+                cmpHtml = `<span class="font-mono-code font-semibold ${cls}">${sign}${row.delta}${pctTxt} vs mes ant.</span>`;
+              }
+              return `<div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/25 border border-white/5 text-[11px]"><div class="flex items-center gap-2"><span class="font-mono-code font-bold text-white">${mLbl}</span><span class="text-[#98989d]">${breakdown}</span></div><div class="flex items-center gap-3"><span class="font-mono-code font-bold text-[#64d2ff]">Total: ${row.total}</span>${cmpHtml}</div></div>`;
+            }).join('');
+            vpSummaryEl.innerHTML = `
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Totales por origen</div>
+                <div class="text-xs font-mono-code font-bold text-white">Total acumulado: <span class="text-[#64d2ff]">${m.totalVisits.toLocaleString('es-AR')}</span> visitas</div>
+              </div>
+              <div class="flex flex-wrap gap-1.5">${srcChips}</div>
+              ${monthRows ? `<div class="space-y-1 pt-1"><div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Comparativa mensual (suma de todos los orígenes)</div>${monthRows}</div>` : ''}
+            `;
+          }
+        }
 
         // Helper local: actualiza KPIs, totales de tabla y gráficos Chart.js sin destruir los <input> enfocados
         const syncTrackingVisualsInPlace = () => {
@@ -1400,7 +1508,7 @@
         } catch (_) {}
       }
       document.getElementById('btnOpenNewProp').addEventListener('click', openNewPropWithCode);
-      document.getElementById('btnGoManualFromUpload').addEventListener('click', () => { switchMainTab('propiedades'); openNewPropWithCode(); });
+      document.getElementById('btnGoManualFromUpload')?.addEventListener('click', () => { switchMainTab('propiedades'); openNewPropWithCode(); });
       document.getElementById('btnCloseNewProp').addEventListener('click', () => toggleNewPropModal(false));
       document.getElementById('btnCancelNewProp').addEventListener('click', () => toggleNewPropModal(false));
 
@@ -1514,7 +1622,7 @@
         finally { setLoading(false); }
       }
       document.getElementById('btnSystemFolder').addEventListener('click', () => triggerJob('/api/jobs/start-folder', 'Seleccionar carpeta de archivos...'));
-      document.getElementById('btnSystemZip').addEventListener('click', () => triggerJob('/api/jobs/start-zip', 'Seleccionar archivo comprimido (.ZIP / .7z / .RAR)...'));
+      document.getElementById('btnSystemZip')?.addEventListener('click', () => triggerJob('/api/jobs/start-zip', 'Seleccionar archivo comprimido (.ZIP / .7z / .RAR)...'));
       document.getElementById('btnSystemFiles').addEventListener('click', () => triggerJob('/api/ingest-system-files', 'Seleccionar PDF / HTML...'));
 
       async function collectEntryFiles(entry, prefix = '') {
@@ -1617,9 +1725,54 @@
       document.getElementById('btnExcelOpenFile').addEventListener('click', () => openLocalPath(false));
       document.getElementById('btnExcelOpenFolder').addEventListener('click', () => openLocalPath(true));
 
+      async function syncLocalMetaBeforeBackup() {
+        try {
+          if (window.HadronSpellcheck && typeof window.HadronSpellcheck.getCustomDict === 'function') {
+            state.spell_custom_dict = window.HadronSpellcheck.getCustomDict();
+          }
+          await saveStateToDisk(false);
+        } catch (_) {}
+        try {
+          const uiAg = document.getElementById('cfgBrokerAgency')?.value?.trim() || '';
+          const uiCr = document.getElementById('cfgBrokerCredential')?.value?.trim() || '';
+          const uiPref = document.getElementById('cfgAgencyPrefix')?.value?.trim() || '';
+          const lsAg = (localStorage.getItem('hadron_pdf_broker_agency') || '').trim();
+          const lsCr = (localStorage.getItem('hadron_pdf_broker_credential') || '').trim();
+          const lsInc = localStorage.getItem('hadron_pdf_include_broker');
+          const effAg = uiAg || (state.config && state.config.broker_agency) || lsAg || '';
+          const effCr = uiCr || (state.config && state.config.broker_credential) || lsCr || '';
+          const effPref = uiPref || (state.config && state.config.agency_code_prefix) || '';
+          const effInc = lsInc !== null ? (lsInc === 'true') : (state.config && typeof state.config.pdf_include_broker === 'boolean' ? state.config.pdf_include_broker : true);
+          if (effAg || effCr || effPref) {
+            const cfgRes = await fetch('/api/config', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                broker_agency: effAg,
+                broker_credential: effCr,
+                agency_code_prefix: effPref,
+                pdf_include_broker: effInc
+              })
+            });
+            if (cfgRes.ok) {
+              const cfgOut = await cfgRes.json();
+              if (cfgOut && cfgOut.config) {
+                state.config = Object.assign(state.config || {}, cfgOut.config);
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
       async function runPostExport(url, label, openBtnText) {
-        if (state.isDirty) { try { await saveStateToDisk(false); } catch (_) {} }
-        setLoading(true, `Generando ${label}...`, 'Procesando exportación');
+        if (url === '/api/backup/export') {
+          setLoading(true, 'Preparando respaldo completo...', 'Guardando diccionario, configuración y base SQLite', 25, 'Paso 1 de 2 · Consolidando datos locales');
+          await syncLocalMetaBeforeBackup();
+          setLoading(true, `Generando ${label}...`, 'Empaquetando base SQLite, fotos, notas, inmobiliaria y diccionario', 68, 'Paso 2 de 2 · Generando paquete .ZIP firmado (SHA-256)');
+        } else {
+          if (state.isDirty) { try { await saveStateToDisk(false); } catch (_) {} }
+          setLoading(true, `Generando ${label}...`, 'Procesando exportación');
+        }
         try {
           const r = await fetch(url, { method: 'POST' });
           const d = await r.json();
@@ -1629,11 +1782,82 @@
             toast('Backup guardado, pero quedó dentro de la carpeta de datos. Movelo a otro lugar: el desinstalador puede borrar esa carpeta.', 'warn');
           }
           showDoneModal(d, label, openBtnText);
+          if (url.startsWith('/api/export/excel')) setTimeout(() => { if (window.HadronRefreshExportsHistory) window.HadronRefreshExportsHistory(); }, 250);
         } catch (err) { toast(err.message, 'error'); }
         finally { setLoading(false); }
       }
 
-      document.getElementById('btnExportExcel').addEventListener('click', () => runPostExport('/api/export/excel', 'Excel Ejecutivo', 'Abrir Excel'));
+      document.getElementById('btnExportExcel')?.addEventListener('click', () => runPostExport('/api/export/excel', 'Excel de Cartelera de Propiedades', 'Abrir Excel'));
+      document.getElementById('btnExportExcelGlobal')?.addEventListener('click', () => runPostExport('/api/export/excel-global', 'Excel Global (Todas las Bases)', 'Abrir Excel Global'));
+
+      async function refreshExportsHistory() {
+        const listEl = document.getElementById('exportsHistoryList');
+        const cntEl = document.getElementById('exportsHistoryCount');
+        if (!listEl) return;
+        try {
+          const r = await fetch('/api/exports/history');
+          if (!r.ok) return;
+          const d = await r.json();
+          const items = Array.isArray(d.items) ? d.items : [];
+          if (cntEl) cntEl.textContent = `${items.length} ${items.length === 1 ? 'archivo' : 'archivos'}`;
+          if (!items.length) {
+            listEl.innerHTML = '<div class="text-xs text-[#8e8e93] py-2">Sin exportaciones registradas en <span class="font-mono-code">exportaciones/</span> todavía.</div>';
+            return;
+          }
+          const badgeColors = {
+            global: 'bg-[#0a84ff]/20 text-[#64d2ff] border-[#0a84ff]/35',
+            executive: 'bg-[#30d158]/20 text-[#30d158] border-[#30d158]/35',
+            clients: 'bg-[#30d158]/15 text-[#86efac] border-[#30d158]/25',
+            inquiries: 'bg-[#ff9f0a]/20 text-[#ff9f0a] border-[#ff9f0a]/35',
+            agenda: 'bg-[#bf5af2]/20 text-[#d8b4fe] border-[#bf5af2]/35',
+            sold: 'bg-[#30d158]/20 text-[#30d158] border-[#30d158]/35',
+            calendar: 'bg-[#64d2ff]/20 text-[#64d2ff] border-[#64d2ff]/35',
+            client: 'bg-white/10 text-[#d1d1d6] border-white/15'
+          };
+          listEl.innerHTML = items.map((it) => {
+            const kb = Math.max(1, Math.round((Number(it.size_bytes) || 0) / 1024));
+            const bc = badgeColors[it.kind] || 'bg-white/10 text-[#d1d1d6] border-white/15';
+            return `<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/10 transition">
+              <div class="min-w-0 flex-1 flex items-center gap-2 flex-wrap">
+                <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${bc}">${esc(it.label || 'Excel')}</span>
+                <span class="text-xs font-mono-code text-white truncate">${esc(it.filename)}</span>
+                <span class="text-[10.5px] text-[#8e8e93] shrink-0">${esc(it.modified_display || '')} · ${kb} KB</span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" data-exp-open="${esc(it.path)}" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-semibold">Abrir</button>
+                <button type="button" data-exp-reveal="${esc(it.path)}" class="cu-btn-secondary px-2 py-1 text-[11px]" title="Mostrar en carpeta">📁</button>
+              </div>
+            </div>`;
+          }).join('');
+          listEl.querySelectorAll('[data-exp-open]').forEach((b) => {
+            b.addEventListener('click', () => {
+              fetch('/api/open-path', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: b.dataset.expOpen, reveal: false }) }).catch(() => {});
+            });
+          });
+          listEl.querySelectorAll('[data-exp-reveal]').forEach((b) => {
+            b.addEventListener('click', () => {
+              fetch('/api/open-path', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: b.dataset.expReveal, reveal: true }) }).catch(() => {});
+            });
+          });
+        } catch (_) {}
+      }
+      window.HadronRefreshExportsHistory = refreshExportsHistory;
+      document.getElementById('btnRefreshExportsHistory')?.addEventListener('click', () => refreshExportsHistory());
+      setTimeout(() => refreshExportsHistory(), 800);
+
+      // Centro de Logs minimizable (contraído por defecto)
+      const toggleLogsPanel = () => {
+        const body = document.getElementById('logsCollapsibleBody');
+        const btn = document.getElementById('btnToggleLogsPanel');
+        const lbl = document.getElementById('logsToggleLabel');
+        if (!body) return;
+        const willOpen = body.classList.contains('hidden');
+        body.classList.toggle('hidden', !willOpen);
+        if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        if (lbl) lbl.textContent = willOpen ? 'Minimizar logs' : 'Expandir logs';
+        if (willOpen) refreshLogs(false);
+      };
+      document.getElementById('logsCollapsibleHeader')?.addEventListener('click', toggleLogsPanel);
       document.getElementById('btnExpCal')?.addEventListener('click', () => runPostExport('/api/export/excel-calendar', 'Excel Calendario', 'Abrir Excel'));
       document.getElementById('btnExpClients')?.addEventListener('click', () => runPostExport('/api/export/excel-clients', 'Excel Clientes', 'Abrir Excel'));
       document.getElementById('btnExpInq')?.addEventListener('click', () => runPostExport('/api/export/excel-inquiries', 'Excel Consultas', 'Abrir Excel'));
@@ -1652,36 +1876,70 @@
       });
       document.getElementById('btnExportLogs').addEventListener('click', () => runPostExport('/api/logs/export', 'Reporte de Logs Diagnósticos', 'Abrir reporte .txt'));
 
+      async function refreshAllAfterBackupRestore(d) {
+        setLoading(true, 'Actualizando interfaz de HADRON...', 'Aplicando configuración, diccionario, fotos y cartera restaurada', 86, 'Paso 4 de 4 · Recargando módulos en memoria');
+        if (d && d.config && typeof d.config === 'object') {
+          state.config = Object.assign(state.config || {}, d.config);
+          try {
+            if (d.config.broker_agency) localStorage.setItem('hadron_pdf_broker_agency', String(d.config.broker_agency).trim());
+            if (d.config.broker_credential) localStorage.setItem('hadron_pdf_broker_credential', String(d.config.broker_credential).trim());
+            if (typeof d.config.pdf_include_broker === 'boolean') {
+              localStorage.setItem('hadron_pdf_include_broker', d.config.pdf_include_broker ? 'true' : 'false');
+            }
+          } catch (_) {}
+          if (window.HadronApplyConfigToUi) window.HadronApplyConfigToUi(state.config);
+        }
+        if (d && Array.isArray(d.spell_custom_dict) && window.HadronSpellcheck?.importCustomDict) {
+          window.HadronSpellcheck.importCustomDict(d.spell_custom_dict, true);
+        }
+        window._hadronMediaEpoch = Date.now();
+        try {
+          if (window.HadronNotes) window.HadronNotes._loaded = false;
+          if (window.HadronPropertiesWorkspace?.closeAllTabs) window.HadronPropertiesWorkspace.closeAllTabs();
+          if (window.HadronClientsWorkspace?.closeAllTabs) window.HadronClientsWorkspace.closeAllTabs();
+          if (window.HadronInquiriesWorkspace?.closeAllTabs) window.HadronInquiriesWorkspace.closeAllTabs();
+        } catch (_) {}
+
+        const stRes = await fetch('/api/state');
+        if (stRes.ok) {
+          const fresh = await stRes.json();
+          state.config = fresh.config || state.config || {};
+          state.properties = fresh.properties || [];
+          state.clients = fresh.clients || [];
+          state.inquiries = fresh.inquiries || [];
+          state.weekly_activity = fresh.weekly_activity || [];
+          state.sold_records = fresh.sold_records || [];
+          state.speech_templates = fresh.speech_templates || [];
+          state.tasks = fresh.tasks || [];
+          state.business_goals = fresh.business_goals || [];
+          state.spell_custom_dict = Array.isArray(fresh.spell_custom_dict) ? fresh.spell_custom_dict : [];
+          if (fresh.next_raiz_code) state.nextRaizCode = fresh.next_raiz_code;
+          if (window.HadronApplyConfigToUi) window.HadronApplyConfigToUi(state.config);
+          if (window.HadronSpellcheck?.importCustomDict && state.spell_custom_dict.length) {
+            window.HadronSpellcheck.importCustomDict(state.spell_custom_dict, true);
+          }
+        }
+        state.selectedId = state.properties[0]?.id || null;
+        if (window.HadronNotes && typeof window.HadronNotes.loadNotes === 'function') {
+          try { await window.HadronNotes.loadNotes(); } catch (_) {}
+        }
+        renderAll();
+        if (window.HadronApp && window.HadronApp.syncEverything) window.HadronApp.syncEverything();
+        if (window.HadronMobileWorkspace?.updateTasksFabBadge) window.HadronMobileWorkspace.updateTasksFabBadge();
+        setLoading(true, '¡Backup cargado y detectado!', 'Todos los archivos y datos ya están activos', 100, 'Completado ✓');
+        await new Promise((resolve) => setTimeout(resolve, 260));
+      }
+
       async function runManualBackupRestore() {
-        setLoading(true, 'Esperando selección de Backup (.ZIP)...', 'Restaurará propiedades, CRM y fotos con migración automática');
+        setLoading(true, 'Esperando selección de Backup (.ZIP)...', 'Restaurará propiedades, CRM, fotos, notas, inmobiliaria y diccionario', 12, 'Paso 1 de 4 · Seleccioná el paquete .ZIP');
         try {
           const r = await fetch('/api/backup/restore', { method: 'POST' });
           const d = await r.json();
           if (!r.ok) throw new Error(d.detail || 'Error al restaurar backup');
           if (d.status === 'cancelled') return;
-          state.properties = d.properties || [];
-          state.clients = d.clients || [];
-          state.inquiries = d.inquiries || [];
-          state.weekly_activity = d.weekly_activity || [];
-          state.sold_records = d.sold_records || [];
-          state.speech_templates = d.speech_templates || [];
-          state.tasks = d.tasks || [];
-          state.business_goals = d.business_goals || [];
-          if (d.config && typeof d.config === 'object') {
-            state.config = Object.assign(state.config || {}, d.config);
-            if (window.HadronApplyConfigToUi) window.HadronApplyConfigToUi(state.config);
-          }
-          if (Array.isArray(d.spell_custom_dict) && window.HadronSpellcheck?.importCustomDict) {
-            window.HadronSpellcheck.importCustomDict(d.spell_custom_dict, true);
-          }
-          state.selectedId = state.properties[0]?.id || null;
-          if (window.HadronNotes && typeof window.HadronNotes.loadNotes === 'function') {
-            window.HadronNotes._loaded = false;
-            await window.HadronNotes.loadNotes();
-          }
-          renderAll();
-          if (window.HadronApp && window.HadronApp.syncEverything) window.HadronApp.syncEverything();
+          await refreshAllAfterBackupRestore(d);
           if (window.HadronV65) window.HadronV65.showRestoreReport(d);
+          toast('Backup restaurado y detectado al instante ✓', 'success');
         } catch (err) { toast(err.message, 'error'); }
         finally { setLoading(false); }
       }
@@ -1754,14 +2012,26 @@
       document.getElementById('btnCloseOptions').addEventListener('click', () => toggleOptionsModal(false));
       document.getElementById('btnCloseOptionsBottom').addEventListener('click', () => toggleOptionsModal(false));
       window.bindSafeBackdropClose?.(document.getElementById('optionsModal'), () => toggleOptionsModal(false));
-      document.getElementById('btnOptBackupExport').addEventListener('click', () => { toggleOptionsModal(false); runPostExport('/api/backup/export', 'Backup Manual (.ZIP legible)', 'Abrir .ZIP'); });
+      window.HadronExportBackupZip = () => {
+        toggleOptionsModal(false);
+        runPostExport('/api/backup/export', 'Paquete de Migración (.ZIP completo)', 'Abrir .ZIP');
+      };
+      document.getElementById('btnOptBackupExport')?.addEventListener('click', () => window.HadronExportBackupZip());
       const fullWarnModal = document.getElementById('fullRestoreWarnModal');
       const toggleFullWarnModal = (open) => {
         if (!fullWarnModal) return;
         fullWarnModal.classList.toggle('hidden', !open);
         fullWarnModal.classList.toggle('flex', open);
       };
-      document.getElementById('btnOptBackupRestore').addEventListener('click', () => { toggleOptionsModal(false); toggleSelRestoreModal(true); });
+      window.HadronOpenFullRestoreWarn = () => {
+        toggleOptionsModal(false);
+        toggleFullWarnModal(true);
+      };
+      window.HadronOpenSelectiveRestore = () => {
+        toggleOptionsModal(false);
+        toggleSelRestoreModal(true);
+      };
+      document.getElementById('btnOptBackupRestore')?.addEventListener('click', () => window.HadronOpenSelectiveRestore());
 
       // Ordenamiento por clic en encabezados de Clientes y Consultas
       document.querySelectorAll('[data-cl-sort]').forEach(th => {
@@ -1958,8 +2228,8 @@
         const mods = Array.from(document.querySelectorAll('.sel-restore-mod:checked')).map(el => el.value);
         if (!mods.length) { toast('Marcá al menos un módulo para recuperar.', 'warn'); return; }
         toggleSelRestoreModal(false);
+        setLoading(true, 'Esperando selección de Backup (.ZIP)...', 'Recuperación selectiva de módulos elegidos', 15, 'Paso 1 de 4 · Seleccioná el paquete .ZIP');
         try {
-          toast('Seleccioná el archivo .ZIP de respaldo...', 'info');
           const res = await fetch('/api/backup/restore-selective', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1968,26 +2238,22 @@
           const data = await res.json();
           if (data.status === 'cancelled') return;
           if (!res.ok || data.detail) throw new Error(data.detail || 'Error en recuperación selectiva');
-          const dbRes = await fetch('/api/database');
-          if (dbRes.ok) {
-            const db = await dbRes.json();
-            Object.assign(state, {
-              properties: db.properties || [],
-              clients: db.clients || [],
-              inquiries: db.inquiries || [],
-              weekly_activity: db.weekly_activity || [],
-              sold_records: db.sold_records || [],
-              tasks: db.tasks || [],
-              calendar_events: db.calendar_events || [],
-              goals: db.goals || [],
-              speeches: db.speeches || []
-            });
-          }
-          if (window.HadronNotes && window.HadronNotes.loadNotes) { window.HadronNotes._loaded = false; await window.HadronNotes.loadNotes(); }
-          renderAll();
-          toast(mode === 'replace' ? 'Módulos reemplazados desde backup.' : 'Módulos sumados y actualizados desde backup.', 'ok');
+          await refreshAllAfterBackupRestore(data);
+          Object.assign(state, {
+            properties: state.properties || [],
+            clients: state.clients || [],
+            inquiries: state.inquiries || [],
+            weekly_activity: state.weekly_activity || [],
+            sold_records: state.sold_records || [],
+            tasks: state.tasks || [],
+            goals: state.business_goals || [],
+            speeches: state.speech_templates || []
+          });
+          toast(mode === 'replace' ? 'Módulos reemplazados y actualizados al instante ✓' : 'Módulos fusionados y actualizados al instante ✓', 'success');
         } catch (err) {
-          toast(String(err.message || err), 'err');
+          toast(String(err.message || err), 'error');
+        } finally {
+          setLoading(false);
         }
       };
       document.getElementById('btnRunSelectiveRestore')?.addEventListener('click', () => executeSelectiveRestore('merge'));
@@ -2084,9 +2350,10 @@
       document.getElementById('btnAddVp').addEventListener('click', () => {
         const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
         const f = document.getElementById('vpFrom').value, t = document.getElementById('vpTo').value, c = parseInt(document.getElementById('vpCount').value, 10);
+        const src = (document.getElementById('vpSource')?.value || '').trim() || 'General';
         if (!f || !t || isNaN(c)) { toast('Completá desde, hasta y cantidad.', 'warn'); return; }
         p.tracking = p.tracking || {}; if (!Array.isArray(p.tracking.visitPeriods)) p.tracking.visitPeriods = [];
-        p.tracking.visitPeriods.push({ from: f, to: t, count: Math.max(0, c) });
+        p.tracking.visitPeriods.push({ from: f, to: t, source: src, count: Math.max(0, c) });
         p.tracking.visitPeriods.sort((a, b) => String(a.from || '9999-99-99').localeCompare(String(b.from || '9999-99-99')));
         document.getElementById('vpCount').value = ''; markDirty(); renderAll();
       });
@@ -2275,7 +2542,40 @@
               <span>Página 2 de 2</span>
             </div>
           </div>`;
-        setTimeout(() => window.print(), 160);
+        if (document.documentElement.dataset.viewport === 'mobile' || document.body.classList.contains('hadron-mobile')) {
+          (async () => {
+            try {
+              const printEl = document.getElementById('printArea');
+              const safeCode = String((p && p.code) || 'PROPIEDAD').replace(/[^a-zA-Z0-9_-]+/g, '_');
+              const fname = `Exposicion_${safeCode}.html`;
+              const fullDoc = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Exposición ${esc(p.code)}</title><style>body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#fff;color:#111;margin:0;padding:16px;} .cu-p-card{border:1px solid #d1d1d6;border-radius:10px;background:#fff;} @media print{.no-print{display:none!important;}}</style></head><body><div class="no-print" style="margin-bottom:12px;text-align:right;"><button onclick="window.print()" style="background:#0a84ff;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-weight:700;">Guardar / Imprimir PDF</button></div>${printEl ? printEl.innerHTML : ''}</body></html>`;
+              try {
+                const b64 = btoa(unescape(encodeURIComponent(fullDoc)));
+                await fetch('/api/mobile/save-doc', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ subdir: 'pdfs', filename: fname, contentBase64: b64 })
+                });
+              } catch (_) {}
+              const blob = new Blob([fullDoc], { type: 'text/html;charset=utf-8' });
+              const file = new File([blob], fname, { type: 'text/html' });
+              if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                await navigator.share({ title: `PDF Exposición ${p.code}`, files: [file] });
+              } else {
+                const u = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = u; a.download = fname;
+                document.body.appendChild(a); a.click();
+                setTimeout(() => { a.remove(); URL.revokeObjectURL(u); }, 2500);
+              }
+              toast('Exposición guardada en Documentos/HADRON/pdfs/ para compartir o imprimir a PDF.', 'success');
+            } catch (_) {
+              setTimeout(() => window.print(), 160);
+            }
+          })();
+        } else {
+          setTimeout(() => window.print(), 160);
+        }
       });
 
       

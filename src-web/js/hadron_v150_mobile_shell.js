@@ -153,6 +153,18 @@
         const activeTab = getActiveMainTab();
         if (activeTab === 'propiedades') openBottomSheet('propiedades');
         else if (activeTab === 'crm') openBottomSheet('crm');
+        else if (activeTab === 'archivos' && typeof window._hadronSwitchArchivosSubtab === 'function') {
+          const syncVisible = !document.getElementById('archivosSyncPane')?.classList.contains('hidden');
+          window._hadronSwitchArchivosSubtab(syncVisible ? 'files' : 'sync');
+        }
+        else if (activeTab === 'notas' && window.HadronMobileWorkspace) {
+          if (document.body.classList.contains('mobile-note-detail-open')) {
+            window.HadronMobileWorkspace.closeNoteDetail(false);
+          } else {
+            window.HadronMobileWorkspace.openNoteDetail();
+          }
+          setTimeout(syncMobileChromeState, 30);
+        }
       });
     }
 
@@ -565,8 +577,14 @@
       sectionTitle = 'Calendario';
     } else if (activeMain === 'notas') {
       sectionTitle = 'Notas';
+      const noteOpen = document.body.classList.contains('mobile-note-detail-open');
+      subTitle = noteOpen ? 'Panel de Notas' : 'Ver Nota';
+      hasSheet = true;
     } else if (activeMain === 'archivos') {
       sectionTitle = 'Archivos';
+      const syncVisible = !document.getElementById('archivosSyncPane')?.classList.contains('hidden');
+      subTitle = syncVisible ? 'Sincronización y Backups' : 'Importación y Excel';
+      hasSheet = true;
     }
 
     secEl.textContent = sectionTitle;

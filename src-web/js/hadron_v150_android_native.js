@@ -162,13 +162,19 @@
     secArchivos.insertBefore(card, secArchivos.firstChild);
 
     card.querySelector('#btnMobileQuickBackupExport').addEventListener('click', () => {
-      const btn = document.getElementById('btnOptBackupExport');
-      if (btn) btn.click();
+      if (typeof window.HadronExportBackupZip === 'function') {
+        window.HadronExportBackupZip();
+      } else {
+        document.getElementById('btnMigDownloadZip')?.click();
+      }
     });
 
     card.querySelector('#btnMobileQuickBackupRestore').addEventListener('click', () => {
-      const btn = document.getElementById('btnOptBackupRestore');
-      if (btn) btn.click();
+      if (typeof window.HadronOpenFullRestoreWarn === 'function') {
+        window.HadronOpenFullRestoreWarn();
+      } else {
+        document.getElementById('btnMigUploadZip')?.click();
+      }
     });
 
     updateNetworkBadges();

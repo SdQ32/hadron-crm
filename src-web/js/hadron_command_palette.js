@@ -207,32 +207,63 @@
           textQ = geoIntent.residual || '';
         }
       }
+      const normText = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const propRichBlob = (p) => {
+        const trk = p.tracking || {};
+        const aptoTag = /apto\s*cr[eé]dito|cr[eé]dito\s*hipotecario|apto\s*banco/i.test(
+          `${p.features || ''} ${p.description || ''} ${p.services || ''} ${p.postText || ''} ${p.valuationNotes || ''} ${p.mpNotes || ''}`
+        ) ? 'apto credito hipotecario banco' : '';
+        return normText([
+          p.code, p.address, p.betweenStreets, p.neighborhood, p.location,
+          p.type, p.propertyType, p.operationType, p.price, p.mpNumericPrice,
+          p.surfaces, p.features, p.services, p.description, p.valuationNotes,
+          p.title, p.mpTitle, p.postText, p.mpStatus, p.ownerName,
+          trk.owner, trk.marketStatus, aptoTag
+        ].filter(Boolean).join(' '));
+      };
+      const tokens = normText(textQ).split(/\s+/).filter((t) => t.length >= 2);
+      const tokenMatches = (blob) => tokens.length > 0 && tokens.every((tk) => blob.includes(tk));
+
       let propMatches = [];
       if (!textQ && geoIntent) {
         propMatches = propPool.slice(0, 8);
-      } else if (cs && cs.search) {
-        propMatches = cs.search(propPool, textQ, [
-          { get: (p) => p.code || '', weight: 4.0 },
-          { get: (p) => p.address || '', weight: 3.5 },
-          { get: (p) => p.neighborhood || '', weight: 2.8 },
-          { get: (p) => p.location || '', weight: 2.5 },
-          { get: (p) => p.propertyType || '', weight: 2.2 },
-          { get: (p) => p.operationType || '', weight: 1.8 },
-          { get: (p) => p.ownerName || '', weight: 2.0 },
-          { get: (p) => p.title || '', weight: 1.8 }
-        ], { limit: 6 });
       } else {
-        propMatches = propPool.filter((p) =>
-          `${p.code} ${p.address} ${p.location} ${p.neighborhood} ${p.ownerName} ${p.title}`.toLowerCase().includes(textQ.toLowerCase())
-        ).slice(0, 6);
+        const seenIds = new Set();
+        if (cs && cs.search) {
+          const bm = cs.search(propPool, textQ, [
+            { get: (p) => p.code || '', weight: 4.0 },
+            { get: (p) => p.address || '', weight: 3.5 },
+            { get: (p) => p.neighborhood || '', weight: 3.0 },
+            { get: (p) => p.location || '', weight: 2.6 },
+            { get: (p) => `${p.type || ''} ${p.propertyType || ''}`, weight: 2.4 },
+            { get: (p) => `${p.price || ''} ${p.mpNumericPrice || ''}`, weight: 2.4 },
+            { get: (p) => `${p.features || ''} ${p.services || ''} ${p.surfaces || ''}`, weight: 2.6 },
+            { get: (p) => `${p.description || ''} ${p.postText || ''} ${p.valuationNotes || ''}`, weight: 2.0 },
+            { get: (p) => p.operationType || '', weight: 1.8 },
+            { get: (p) => `${p.ownerName || ''} ${(p.tracking && p.tracking.owner) || ''}`, weight: 2.0 },
+            { get: (p) => `${p.title || ''} ${p.mpTitle || ''}`, weight: 1.8 }
+          ], { limit: 8 });
+          bm.forEach((p) => { if (!seenIds.has(p.id)) { seenIds.add(p.id); propMatches.push(p); } });
+        }
+        propPool.forEach((p) => {
+          if (propMatches.length >= 10 || seenIds.has(p.id)) return;
+          if (tokenMatches(propRichBlob(p))) {
+            seenIds.add(p.id);
+            propMatches.push(p);
+          }
+        });
       }
       propMatches.forEach((p) => {
         const distBadge = (geoIntent && Number.isFinite(p._geoDistKm)) ? `📍 ${p._geoDistKm} km de ${p._geoAnchorLabel}` : '';
+        const isApto = /apto\s*cr[eé]dito|cr[eé]dito\s*hipotecario|apto\s*banco/i.test(
+          `${p.features || ''} ${p.description || ''} ${p.postText || ''}`
+        );
+        const aptoBadge = isApto ? '🏦 Apto crédito' : '';
         out.push({
-          group: geoIntent ? `Propiedades (≤ ${geoIntent.radiusKm} km de ${geoIntent.place})` : 'Propiedades',
+          group: geoIntent ? `Propiedades (≤ ${geoIntent.radiusKm} km de ${geoIntent.place})` : 'Propiedades (Cartera Local)',
           icon: '🏠',
           title: `${p.code || 'PROP'} · ${p.address || p.title || 'Sin dirección'}`,
-          sub: [distBadge, p.propertyType, p.operationType, p.neighborhood || p.location, p.price].filter(Boolean).join(' · '),
+          sub: [distBadge, aptoBadge, p.type || p.propertyType, p.operationType, p.neighborhood || p.location, p.price].filter(Boolean).join(' · '),
           run: () => {
             if (window.HadronV5 && window.HadronV5.jumpToPropertyByCode) {
               window.HadronV5.jumpToPropertyByCode(p.code || p.id);
@@ -247,28 +278,35 @@
       });
     }
 
-    // 3. Clientes
+    const normQ = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const qTokens = normQ(q).split(/\s+/).filter((t) => t.length >= 2);
+    const matchAllTokens = (blob) => qTokens.length > 0 && qTokens.every((tk) => blob.includes(tk));
+
+    // 3. Clientes (motor unificado con roles, notas, teléfono, email y etiquetas)
     if (state && Array.isArray(state.clients) && state.clients.length) {
-      let clMatches = [];
+      const seenCl = new Set();
+      const clMatches = [];
       if (cs && cs.search) {
-        clMatches = cs.search(state.clients, q, [
+        cs.search(state.clients, q, [
           { get: (c) => c.name || '', weight: 4.0 },
-          { get: (c) => c.phone || '', weight: 2.5 },
-          { get: (c) => c.email || '', weight: 2.0 },
-          { get: (c) => c.type || c.role || '', weight: 1.5 },
-          { get: (c) => c.notes || '', weight: 1.0 }
-        ], { limit: 5 });
-      } else {
-        clMatches = state.clients.filter((c) =>
-          `${c.name} ${c.phone} ${c.email} ${c.type}`.toLowerCase().includes(qLow)
-        ).slice(0, 5);
+          { get: (c) => c.phone || '', weight: 2.8 },
+          { get: (c) => c.email || '', weight: 2.2 },
+          { get: (c) => `${c.type || ''} ${c.role || ''} ${(Array.isArray(c.roles) ? c.roles.join(' ') : '')}`, weight: 2.2 },
+          { get: (c) => `${c.notes || ''} ${c.address || ''} ${c.rating || ''}`, weight: 1.6 }
+        ], { limit: 6 }).forEach((c) => { if (!seenCl.has(c.id)) { seenCl.add(c.id); clMatches.push(c); } });
       }
+      state.clients.forEach((c) => {
+        if (clMatches.length >= 6 || seenCl.has(c.id)) return;
+        const blob = normQ(`${c.name || ''} ${c.phone || ''} ${c.email || ''} ${c.type || ''} ${c.role || ''} ${(Array.isArray(c.roles) ? c.roles.join(' ') : '')} ${c.notes || ''} ${c.address || ''}`);
+        if (matchAllTokens(blob)) { seenCl.add(c.id); clMatches.push(c); }
+      });
       clMatches.forEach((c) => {
+        const rolesTxt = Array.isArray(c.roles) && c.roles.length ? c.roles.join(', ') : (c.type || c.role);
         out.push({
-          group: 'Clientes',
+          group: 'Clientes (CRM)',
           icon: '👤',
           title: c.name || 'Cliente sin nombre',
-          sub: [c.type || c.role, c.phone, c.email].filter(Boolean).join(' · ') || 'Cliente CRM',
+          sub: [rolesTxt, c.phone, c.email].filter(Boolean).join(' · ') || 'Cliente CRM',
           run: () => {
             if (window.HadronV65 && window.HadronV65.openClientEditor) {
               window.HadronV65.openClientEditor(c.id);
@@ -280,11 +318,25 @@
       });
     }
 
-    // 4. Consultas / Búsquedas
+    // 4. Consultas / Búsquedas (con zonas, presupuestos, tipología y requisitos)
     if (state && Array.isArray(state.inquiries) && state.inquiries.length) {
-      const inqMatches = state.inquiries.filter((inq) =>
-        `${inq.title || ''} ${inq.clientName || ''} ${inq.zone || ''} ${inq.propertyType || ''} ${inq.notes || ''}`.toLowerCase().includes(qLow)
-      ).slice(0, 4);
+      const seenInq = new Set();
+      const inqMatches = [];
+      if (cs && cs.search) {
+        cs.search(state.inquiries, q, [
+          { get: (i) => i.title || '', weight: 3.5 },
+          { get: (i) => i.clientName || '', weight: 3.2 },
+          { get: (i) => `${i.zone || ''} ${i.neighborhood || ''}`, weight: 2.8 },
+          { get: (i) => `${i.propertyType || ''} ${i.operationType || ''}`, weight: 2.4 },
+          { get: (i) => `${i.budget || ''} ${i.maxPrice || ''}`, weight: 2.2 },
+          { get: (i) => `${i.notes || ''} ${i.requirements || ''} ${i.status || ''}`, weight: 2.0 }
+        ], { limit: 6 }).forEach((i) => { if (!seenInq.has(i.id)) { seenInq.add(i.id); inqMatches.push(i); } });
+      }
+      state.inquiries.forEach((inq) => {
+        if (inqMatches.length >= 6 || seenInq.has(inq.id)) return;
+        const blob = normQ(`${inq.title || ''} ${inq.clientName || ''} ${inq.zone || ''} ${inq.neighborhood || ''} ${inq.propertyType || ''} ${inq.operationType || ''} ${inq.budget || ''} ${inq.maxPrice || ''} ${inq.notes || ''} ${inq.requirements || ''} ${inq.status || ''}`);
+        if (matchAllTokens(blob)) { seenInq.add(inq.id); inqMatches.push(inq); }
+      });
       inqMatches.forEach((inq) => {
         out.push({
           group: 'Consultas y Búsquedas',

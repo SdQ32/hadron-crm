@@ -4,7 +4,7 @@ use crate::backups::{
 };
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::backups::{restore_manual_backup_zip, restore_selective_backup_zip};
-use crate::exports::export_excel_by_kind;
+use crate::exports::{export_excel_by_kind, list_exports_history};
 use crate::parser_media::{clean_services_with_context, extract_property_factors, ingest_named_buffers, ingest_paths, sanitize_property_description, split_and_clean_features_and_surfaces};
 use crate::constants::{
     COLD_ARCHIVE_DIR, DEFAULT_LOG_LIMIT, MAX_DB_JSON_BACKUPS_KEPT, MAX_LOG_LIMIT, MIN_LOG_LIMIT,
@@ -137,15 +137,333 @@ pub fn cmd_load_state(app: tauri::AppHandle) -> Result<Value, String> {
     Ok(db)
 }
 
+const AUTO_COLD_MIN_BYTES: u64 = 28 * 1024;
+
+fn build_lightweight_thumbnail(raw_bytes: &[u8]) -> Option<Vec<u8>> {
+    let img = image::load_from_memory(raw_bytes).ok()?;
+    let thumb = img.thumbnail(360, 360).to_rgb8();
+    let mut out: Vec<u8> = Vec::new();
+    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 58);
+    enc.encode(
+        thumb.as_raw(),
+        thumb.width(),
+        thumb.height(),
+        image::ExtendedColorType::Rgb8,
+    )
+    .ok()?;
+    if !out.is_empty() && out.len() < raw_bytes.len() {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+fn read_cold_photo_from_zip(zip_path: &Path, entry_name: &str) -> Option<Vec<u8>> {
+    let file = fs::File::open(zip_path).ok()?;
+    let mut archive = ZipArchive::new(file).ok()?;
+    let mut entry = archive.by_name(entry_name).ok()?;
+    let mut buf = Vec::new();
+    entry.read_to_end(&mut buf).ok()?;
+    if buf.is_empty() {
+        None
+    } else {
+        Some(buf)
+    }
+}
+
+fn restore_cold_photo_from_archive(
+    cold_dir: &Path,
+    preferred_zip: &str,
+    folder: &str,
+    fname: &str,
+) -> Option<Vec<u8>> {
+    let entry_name = format!("{folder}/{fname}");
+    if !preferred_zip.is_empty() && !preferred_zip.contains("..") {
+        let preferred_path = cold_dir.join(preferred_zip);
+        if preferred_path.is_file() {
+            if let Some(bytes) = read_cold_photo_from_zip(&preferred_path, &entry_name) {
+                return Some(bytes);
+            }
+        }
+    }
+    let mut zips: Vec<PathBuf> = fs::read_dir(cold_dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.starts_with("fotos_frias_auto_") && n.ends_with(".zip"))
+                    .unwrap_or(false)
+        })
+        .collect();
+    zips.sort();
+    zips.reverse();
+    for zp in zips {
+        if let Some(bytes) = read_cold_photo_from_zip(&zp, &entry_name) {
+            return Some(bytes);
+        }
+    }
+    None
+}
+
+/// Comprime automáticamente en frío (ZIP nivel 9 en `archivo_frio/`) las fotos pesadas
+/// descartadas (`included == false`) o secundarias de propiedades Vendidas (preservando la portada HD),
+/// dejando en disco un thumbnail liviano para que la galería siga mostrándolas sin romperse.
+/// Si el usuario vuelve a incluir una foto o reactiva una propiedad vendida, restaura su original HD.
+fn auto_compress_cold_photos(st: &WorkspaceStorage, db: &mut Value) -> (usize, usize) {
+    let cold_dir = st.root.join(COLD_ARCHIVE_DIR);
+    let mut restored_count: usize = 0;
+
+    struct PendingArchive {
+        prop_idx: usize,
+        photo_idx: usize,
+        code: String,
+        folder: String,
+        fname: String,
+        entry_name: String,
+        reason: String,
+        disk_path: PathBuf,
+        raw_bytes: Vec<u8>,
+        thumb_bytes: Vec<u8>,
+    }
+
+    let mut pending: Vec<PendingArchive> = Vec::new();
+
+    if let Some(props) = db.get_mut("properties").and_then(|v| v.as_array_mut()) {
+        for (prop_idx, prop) in props.iter_mut().enumerate() {
+            let code = prop
+                .get("code")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let folder = prop
+                .get("folderName")
+                .and_then(|v| v.as_str())
+                .or_else(|| prop.get("code").and_then(|v| v.as_str()))
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if folder.is_empty() {
+                continue;
+            }
+            let market_status = prop
+                .get("tracking")
+                .and_then(|t| t.get("marketStatus"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
+            let is_sold = market_status == "vendida" || market_status == "vendido";
+
+            let cover_fname = prop
+                .get("photos")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| {
+                    arr.iter()
+                        .find(|ph| {
+                            ph.get("included").and_then(|v| v.as_bool()).unwrap_or(true)
+                                && ph.get("cover").and_then(|v| v.as_bool()).unwrap_or(false)
+                        })
+                        .or_else(|| {
+                            arr.iter().find(|ph| {
+                                ph.get("included").and_then(|v| v.as_bool()).unwrap_or(true)
+                            })
+                        })
+                })
+                .and_then(|ph| {
+                    ph.get("file")
+                        .and_then(|v| v.as_str())
+                        .or_else(|| ph.get("name").and_then(|v| v.as_str()))
+                })
+                .unwrap_or("")
+                .to_string();
+
+            if let Some(photos) = prop.get_mut("photos").and_then(|v| v.as_array_mut()) {
+                for (photo_idx, ph) in photos.iter_mut().enumerate() {
+                    let fname = ph
+                        .get("file")
+                        .and_then(|v| v.as_str())
+                        .or_else(|| ph.get("name").and_then(|v| v.as_str()))
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    if fname.is_empty() || fname.contains("..") || fname.contains('/') || fname.contains('\\') {
+                        continue;
+                    }
+                    let included = ph.get("included").and_then(|v| v.as_bool()).unwrap_or(true);
+                    let already_cold = ph
+                        .get("cold_archived")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let should_be_cold = !included || (is_sold && fname != cover_fname);
+
+                    let p1 = st.root.join("propiedades").join(&folder).join("fotos").join(&fname);
+                    let p2 = st.root.join("propiedades").join(&folder).join(&fname);
+                    let target_opt = if p1.is_file() {
+                        Some(p1.clone())
+                    } else if p2.is_file() {
+                        Some(p2.clone())
+                    } else {
+                        None
+                    };
+
+                    if should_be_cold && !already_cold {
+                        if let Some(disk_path) = target_opt {
+                            if let Ok(meta) = fs::metadata(&disk_path) {
+                                if meta.len() > AUTO_COLD_MIN_BYTES {
+                                    if let Ok(raw_bytes) = fs::read(&disk_path) {
+                                        if let Some(thumb_bytes) = build_lightweight_thumbnail(&raw_bytes) {
+                                            let reason = if !included {
+                                                "discarded".to_string()
+                                            } else {
+                                                "sold_secondary".to_string()
+                                            };
+                                            let entry_name = format!("{folder}/{fname}");
+                                            pending.push(PendingArchive {
+                                                prop_idx,
+                                                photo_idx,
+                                                code: code.clone(),
+                                                folder: folder.clone(),
+                                                fname: fname.clone(),
+                                                entry_name,
+                                                reason,
+                                                disk_path,
+                                                raw_bytes,
+                                                thumb_bytes,
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if !should_be_cold && already_cold {
+                        let preferred_zip = ph
+                            .get("cold_archive")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        if let Some(hd_bytes) = restore_cold_photo_from_archive(&cold_dir, &preferred_zip, &folder, &fname) {
+                            let dest = target_opt.unwrap_or(p1);
+                            if let Some(parent) = dest.parent() {
+                                let _ = fs::create_dir_all(parent);
+                            }
+                            if fs::write(&dest, &hd_bytes).is_ok() {
+                                if let Some(obj) = ph.as_object_mut() {
+                                    obj.remove("cold_archived");
+                                    obj.remove("cold_archive");
+                                    obj.remove("cold_original_bytes");
+                                    obj.remove("cold_thumb_bytes");
+                                }
+                                restored_count += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut archived_count: usize = 0;
+    if !pending.is_empty() && fs::create_dir_all(&cold_dir).is_ok() {
+        let stamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+        let zip_name = format!("fotos_frias_auto_{stamp}.zip");
+        let zip_path = cold_dir.join(&zip_name);
+        let opts = SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated)
+            .compression_level(Some(9));
+
+        let manifest_items: Vec<Value> = pending
+            .iter()
+            .map(|item| {
+                json!({
+                    "code": item.code,
+                    "folder": item.folder,
+                    "file": item.fname,
+                    "entry": item.entry_name,
+                    "reason": item.reason,
+                    "original_bytes": item.raw_bytes.len(),
+                    "thumb_bytes": item.thumb_bytes.len()
+                })
+            })
+            .collect();
+
+        let write_ok = (|| -> Result<(), String> {
+            let f = fs::File::create(&zip_path).map_err(|e| e.to_string())?;
+            let mut zf = ZipWriter::new(f);
+            zf.start_file("manifest_frio.json", opts)
+                .map_err(|e| e.to_string())?;
+            let manifest_json = serde_json::to_string_pretty(&json!({
+                "type": "auto_cold_thumbnails",
+                "created_at": Local::now().to_rfc3339(),
+                "items": manifest_items
+            }))
+            .unwrap_or_default();
+            zf.write_all(manifest_json.as_bytes())
+                .map_err(|e| e.to_string())?;
+            for item in &pending {
+                zf.start_file(&item.entry_name, opts)
+                    .map_err(|e| e.to_string())?;
+                zf.write_all(&item.raw_bytes).map_err(|e| e.to_string())?;
+            }
+            zf.finish().map_err(|e| e.to_string())?;
+            Ok(())
+        })()
+        .is_ok();
+
+        if write_ok {
+            if let Some(props) = db.get_mut("properties").and_then(|v| v.as_array_mut()) {
+                for item in &pending {
+                    if fs::write(&item.disk_path, &item.thumb_bytes).is_ok() {
+                        if let Some(ph) = props
+                            .get_mut(item.prop_idx)
+                            .and_then(|p| p.get_mut("photos"))
+                            .and_then(|arr| arr.as_array_mut())
+                            .and_then(|arr| arr.get_mut(item.photo_idx))
+                            .and_then(|v| v.as_object_mut())
+                        {
+                            ph.insert("cold_archived".into(), json!(true));
+                            ph.insert("cold_archive".into(), json!(zip_name));
+                            ph.insert("cold_original_bytes".into(), json!(item.raw_bytes.len()));
+                            ph.insert("cold_thumb_bytes".into(), json!(item.thumb_bytes.len()));
+                        }
+                        archived_count += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    (archived_count, restored_count)
+}
+
 #[tauri::command]
-pub fn cmd_save_state(app: tauri::AppHandle, payload: Value) -> Result<Value, String> {
+pub fn cmd_save_state(app: tauri::AppHandle, mut payload: Value) -> Result<Value, String> {
     let (root, _, needs_setup) = WorkspaceStorage::resolve_workspace_for_app(&app);
     if needs_setup {
         return Ok(json!({ "status": "ok", "skipped": "awaiting_workspace_setup" }));
     }
     let st = WorkspaceStorage::new(root)?;
+    let (cold_archived, cold_restored) = auto_compress_cold_photos(&st, &mut payload);
+    if cold_archived > 0 || cold_restored > 0 {
+        append_structured_log(
+            &st.log_file(),
+            "OK",
+            "AUTO_COLD_PHOTOS",
+            "Compresión automática en frío con thumbnails livianos y restauración HD bajo demanda",
+            &format!(
+                "Archivadas en frío: {cold_archived} foto(s) · Restauradas a HD: {cold_restored} foto(s)"
+            ),
+        );
+    }
     let updated_at = st.save_database(&payload)?;
-    Ok(json!({ "status": "ok", "updated_at": updated_at }))
+    Ok(json!({
+        "status": "ok",
+        "updated_at": updated_at,
+        "cold_archived": cold_archived,
+        "cold_restored": cold_restored
+    }))
 }
 
 #[tauri::command]
@@ -780,8 +1098,8 @@ pub async fn cmd_ingest_pick_files(app: tauri::AppHandle) -> Result<Value, Strin
                 .dialog()
                 .file()
                 .add_filter(
-                    "Propiedades y comprimidos (PDF, HTML, ZIP, 7z, RAR, TXT)",
-                    &["pdf", "html", "htm", "zip", "7z", "rar", "tar", "gz", "tgz", "txt"],
+                    "Archivos compatibles (PDF, HTML, ZIP, 7z, RAR, MD, TXT)",
+                    &["pdf", "html", "htm", "zip", "7z", "rar", "tar", "gz", "tgz", "md", "markdown", "txt"],
                 )
                 .blocking_pick_files()
         })
@@ -796,17 +1114,47 @@ pub async fn cmd_ingest_pick_files(app: tauri::AppHandle) -> Result<Value, Strin
             return Ok(json!({ "status": "cancelled" }));
         }
         let st = WorkspaceStorage::for_app(&app)?;
+        let mut md_imported = 0usize;
+        let mut other_paths: Vec<PathBuf> = Vec::new();
+        let notes_dir = st.notes_dir();
+        let _ = fs::create_dir_all(&notes_dir);
+        for p in paths {
+            let is_md = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
+                .unwrap_or(false);
+            if is_md {
+                if let (Some(fname), Ok(bytes)) = (p.file_name().and_then(|n| n.to_str()), fs::read(&p)) {
+                    let target = notes_dir.join(fname);
+                    if crate::storage::atomic_write_bytes(&target, &bytes).is_ok() {
+                        md_imported += 1;
+                    }
+                }
+            } else {
+                other_paths.push(p);
+            }
+        }
+        if other_paths.is_empty() {
+            return Ok(json!({ "status": "ok", "notes_imported": md_imported, "added": 0, "updated": 0 }));
+        }
         let cfg = WorkspaceStorage::load_config(&app);
         let base_url = WorkspaceStorage::effective_base_url(&cfg);
         let app_emit = app.clone();
-        tauri::async_runtime::spawn_blocking(move || ingest_paths(&st, &paths, &base_url, Some(&app_emit)))
+        let mut res = tauri::async_runtime::spawn_blocking(move || ingest_paths(&st, &other_paths, &base_url, Some(&app_emit)))
             .await
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())??;
+        if md_imported > 0 {
+            if let Some(obj) = res.as_object_mut() {
+                obj.insert("notes_imported".into(), json!(md_imported));
+            }
+        }
+        Ok(res)
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = app;
-        Ok(json!({ "status": "use_file_picker", "accept": ".pdf,.html,.htm,.txt,.zip,.7z,.rar" }))
+        Ok(json!({ "status": "use_file_picker", "accept": ".pdf,.html,.htm,.txt,.zip,.7z,.rar,.md,.markdown" }))
     }
 }
 
@@ -1113,6 +1461,11 @@ pub async fn cmd_backup_export(app: tauri::AppHandle) -> Result<Value, String> {
 
     if WorkspaceStorage::is_mobile() {
         let (zip_path, count, bytes) = create_manual_backup_zip_with_bytes(&st, Some(&cfg))?;
+        let zip_fname = zip_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("HADRON_Backup.zip");
+        let _ = WorkspaceStorage::mirror_file_to_public("backups_manuales", zip_fname, &bytes);
         append_structured_log(
             &st.log_file(),
             "OK",
@@ -1323,7 +1676,7 @@ pub async fn cmd_backup_restore_selective(
             .into_path()
             .map_err(|e| format!("Ruta inválida: {e}"))?;
         let st = WorkspaceStorage::for_app(&app)?;
-        let res = restore_selective_backup_zip(&path_buf, &modules, &eff_mode, &st)?;
+        let res = restore_selective_backup_zip(&path_buf, &modules, &eff_mode, &st, Some(&app))?;
         append_structured_log(
             &st.log_file(),
             "OK",
@@ -1361,7 +1714,7 @@ pub fn cmd_backup_restore_selective_bytes(
         filename.trim()
     };
     let eff_mode = mode.unwrap_or_else(|| "merge".to_string());
-    let res = restore_selective_backup_bytes(&bytes, name, &modules, &eff_mode, &st)?;
+    let res = restore_selective_backup_bytes(&bytes, name, &modules, &eff_mode, &st, Some(&app))?;
     append_structured_log(
         &st.log_file(),
         "OK",
@@ -1450,7 +1803,7 @@ pub fn cmd_sync_apply_zip(
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("sync_package.zip");
-    let res = restore_selective_backup_bytes(&bytes, name, &modules, &eff_mode, &st)?;
+    let res = restore_selective_backup_bytes(&bytes, name, &modules, &eff_mode, &st, Some(&app))?;
     append_structured_log(
         &st.log_file(),
         "OK",
@@ -2150,6 +2503,21 @@ pub fn cmd_export_excel(
 ) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
     let out = export_excel_by_kind(&st, &kind, &code)?;
+    let fname = out
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("export.xlsx")
+        .to_string();
+    let mut public_path = String::new();
+    let mut xlsx_b64: Option<String> = None;
+    if WorkspaceStorage::is_mobile() {
+        if let Ok(bytes) = fs::read(&out) {
+            if let Some(mp) = WorkspaceStorage::mirror_file_to_public("exportaciones", &fname, &bytes) {
+                public_path = mp.to_string_lossy().to_string();
+            }
+            xlsx_b64 = Some(encode_base64(&bytes));
+        }
+    }
     append_structured_log(
         &st.log_file(),
         "OK",
@@ -2157,12 +2525,19 @@ pub fn cmd_export_excel(
         &format!("Generar Excel '{kind}' en carpeta exportaciones"),
         &format!("Guardado en {}", out.to_string_lossy()),
     );
-    Ok(json!({
+    let mut resp = json!({
         "status": "ok",
-        "filename": out.file_name().and_then(|n| n.to_str()).unwrap_or("export.xlsx"),
+        "filename": fname,
         "path": out.to_string_lossy(),
         "folder": out.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()
-    }))
+    });
+    if !public_path.is_empty() {
+        resp["public_path"] = json!(public_path);
+    }
+    if let Some(b64) = xlsx_b64 {
+        resp["xlsx_base64"] = json!(b64);
+    }
+    Ok(resp)
 }
 
 #[tauri::command]
@@ -2239,4 +2614,95 @@ pub fn cmd_notes_delete_category(
 pub fn cmd_export_notes(app: tauri::AppHandle) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
     crate::notes::export_notes_zip(&st)
+}
+
+#[tauri::command]
+pub fn cmd_list_exports(app: tauri::AppHandle) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    list_exports_history(&st)
+}
+
+#[tauri::command]
+pub fn cmd_lan_start(app: tauri::AppHandle, device_name: Option<String>) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    crate::lan_sync::start_lan_receiver(&st, device_name)
+}
+
+#[tauri::command]
+pub fn cmd_lan_stop() -> Result<Value, String> {
+    Ok(crate::lan_sync::stop_lan_receiver())
+}
+
+#[tauri::command]
+pub fn cmd_lan_status() -> Result<Value, String> {
+    Ok(crate::lan_sync::get_lan_status())
+}
+
+#[tauri::command]
+pub fn cmd_lan_discover() -> Result<Value, String> {
+    crate::lan_sync::discover_lan_peers()
+}
+
+#[tauri::command]
+pub fn cmd_lan_push(
+    app: tauri::AppHandle,
+    target_ip: String,
+    target_port: u16,
+    pin: String,
+    sender_name: Option<String>,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let cfg = WorkspaceStorage::load_config(&app);
+    crate::lan_sync::push_to_lan_peer(&st, Some(&cfg), &target_ip, target_port, &pin, sender_name)
+}
+
+#[tauri::command]
+pub fn cmd_lan_accept_transfer(app: tauri::AppHandle, transfer_id: String) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    crate::lan_sync::accept_pending_transfer(&st, &transfer_id)
+}
+
+#[tauri::command]
+pub fn cmd_lan_reject_transfer(transfer_id: String) -> Result<Value, String> {
+    crate::lan_sync::reject_pending_transfer(&transfer_id)
+}
+
+#[tauri::command]
+pub fn cmd_save_mobile_document(
+    app: tauri::AppHandle,
+    subdir: String,
+    filename: String,
+    content_base64: String,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let bytes = decode_base64(&content_base64)?;
+    let clean_sub: String = subdir
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    let folder = if clean_sub.is_empty() { "pdfs".to_string() } else { clean_sub };
+    let safe_name = sanitize_filename(&filename);
+    let local_dir = st.root.join(&folder);
+    let _ = fs::create_dir_all(&local_dir);
+    let local_path = local_dir.join(&safe_name);
+    fs::write(&local_path, &bytes).map_err(|e| format!("No se pudo guardar {safe_name}: {e}"))?;
+
+    let public_path = WorkspaceStorage::mirror_file_to_public(&folder, &safe_name, &bytes)
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    append_structured_log(
+        &st.log_file(),
+        "OK",
+        "MOBILE_EXPORT_DOC",
+        "Guardar documento exportado en carpeta local y espejo público Documentos/HADRON",
+        &format!("{safe_name} ({} bytes)", bytes.len()),
+    );
+
+    Ok(json!({
+        "status": "ok",
+        "filename": safe_name,
+        "path": local_path.to_string_lossy(),
+        "public_path": public_path
+    }))
 }
