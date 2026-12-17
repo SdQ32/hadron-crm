@@ -1915,8 +1915,9 @@
           state.spell_custom_dict = Array.isArray(fresh.spell_custom_dict) ? fresh.spell_custom_dict : [];
           if (fresh.next_raiz_code) state.nextRaizCode = fresh.next_raiz_code;
           if (window.HadronApplyConfigToUi) window.HadronApplyConfigToUi(state.config);
-          if (window.HadronSpellcheck?.importCustomDict && state.spell_custom_dict.length) {
+          if (window.HadronSpellcheck?.importCustomDict) {
             window.HadronSpellcheck.importCustomDict(state.spell_custom_dict, true);
+            window.HadronSpellcheck.refreshCounter?.();
           }
         }
         state.selectedId = state.properties[0]?.id || null;
@@ -2012,6 +2013,7 @@
       document.getElementById('btnCloseOptions').addEventListener('click', () => toggleOptionsModal(false));
       document.getElementById('btnCloseOptionsBottom').addEventListener('click', () => toggleOptionsModal(false));
       window.bindSafeBackdropClose?.(document.getElementById('optionsModal'), () => toggleOptionsModal(false));
+      window.HadronSyncLocalMetaBeforeBackup = syncLocalMetaBeforeBackup;
       window.HadronExportBackupZip = () => {
         toggleOptionsModal(false);
         runPostExport('/api/backup/export', 'Paquete de Migración (.ZIP completo)', 'Abrir .ZIP');
@@ -2214,6 +2216,9 @@
       const selRestoreModal = document.getElementById('selectiveRestoreModal');
       const toggleSelRestoreModal = (open) => {
         if (!selRestoreModal) return;
+        if (open) {
+          selRestoreModal.querySelectorAll('.sel-restore-mod').forEach(cb => { cb.checked = true; });
+        }
         selRestoreModal.classList.toggle('hidden', !open);
         selRestoreModal.classList.toggle('flex', open);
       };
@@ -2458,8 +2463,8 @@
         });
 
         const vpRowsHtml = m.vps.length
-          ? m.vps.map(vp => `<tr><td>${esc(vp.from)}</td><td>${esc(vp.to)}</td><td style="text-align:right;">${vp.days}</td><td style="text-align:right;font-weight:700;">${vp.count}</td><td style="text-align:right;">${vp.delta !== null ? (vp.delta > 0 ? '+' + vp.delta : vp.delta) : '—'}</td></tr>`).join('')
-          : '<tr><td colspan="5" style="text-align:center;color:#6e6e73;">Sin períodos registrados</td></tr>';
+          ? m.vps.map(vp => `<tr><td>${esc(vp.from)}</td><td>${esc(vp.to)}</td><td>${esc(vp.source || 'General')}</td><td style="text-align:right;">${vp.days}</td><td style="text-align:right;font-weight:700;">${vp.count}</td><td style="text-align:right;">${vp.delta !== null ? (vp.delta > 0 ? '+' + vp.delta : vp.delta) : '—'}</td></tr>`).join('')
+          : '<tr><td colspan="6" style="text-align:center;color:#6e6e73;">Sin períodos registrados</td></tr>';
 
         document.getElementById('printReportSheet').innerHTML = `
           <!-- PÁGINA 1: INFORMACIÓN ESCRITA Y MÉTRICAS NUMÉRICAS -->
@@ -2494,10 +2499,10 @@
               </table>
 
               <table>
-                <tr><th colspan="5" class="hdr-dark" style="text-align:left;font-size:11px;">2. CONTROL CRONOLÓGICO DE VISITAS WEB</th></tr>
-                <tr class="bg-soft"><th style="text-align:left;">Desde</th><th style="text-align:left;">Hasta</th><th style="text-align:right;">Días</th><th style="text-align:right;">Visitas</th><th style="text-align:right;">Variación</th></tr>
+                <tr><th colspan="6" class="hdr-dark" style="text-align:left;font-size:11px;">2. CONTROL CRONOLÓGICO DE VISITAS WEB</th></tr>
+                <tr class="bg-soft"><th style="text-align:left;">Desde</th><th style="text-align:left;">Hasta</th><th style="text-align:left;">Origen</th><th style="text-align:right;">Días</th><th style="text-align:right;">Visitas</th><th style="text-align:right;">Variación</th></tr>
                 ${vpRowsHtml}
-                <tr class="bg-soft" style="font-weight:700;"><td colspan="2">TOTAL GENERAL DE VISITAS WEB</td><td style="text-align:right;">${m.totalDays}</td><td style="text-align:right;">${m.totalVisits}</td><td style="text-align:right;">${m.clicksDay.toFixed(2)} / día</td></tr>
+                <tr class="bg-soft" style="font-weight:700;"><td colspan="3">TOTAL GENERAL DE VISITAS WEB</td><td style="text-align:right;">${m.totalDays}</td><td style="text-align:right;">${m.totalVisits}</td><td style="text-align:right;">${m.clicksDay.toFixed(2)} / día</td></tr>
               </table>
 
               <table>
@@ -2542,13 +2547,32 @@
               <span>Página 2 de 2</span>
             </div>
           </div>`;
+        const cleanAddressTitle = String((p && p.address) || (p && p.code) || 'Propiedad')
+          .replace(/[\\/:*?"<>|]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim() || 'Propiedad';
+        const safeAddressFile = cleanAddressTitle.replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ\s._-]+/g, '').trim() || 'Propiedad';
+        const printWithAddressTitle = () => {
+          const prevTitle = document.title;
+          let restored = false;
+          const restoreTitle = () => {
+            if (restored) return;
+            restored = true;
+            document.title = prevTitle;
+          };
+          document.title = cleanAddressTitle;
+          window.addEventListener('afterprint', restoreTitle, { once: true });
+          setTimeout(() => {
+            window.print();
+            setTimeout(restoreTitle, 1500);
+          }, 160);
+        };
         if (document.documentElement.dataset.viewport === 'mobile' || document.body.classList.contains('hadron-mobile')) {
           (async () => {
             try {
               const printEl = document.getElementById('printArea');
-              const safeCode = String((p && p.code) || 'PROPIEDAD').replace(/[^a-zA-Z0-9_-]+/g, '_');
-              const fname = `Exposicion_${safeCode}.html`;
-              const fullDoc = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Exposición ${esc(p.code)}</title><style>body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#fff;color:#111;margin:0;padding:16px;} .cu-p-card{border:1px solid #d1d1d6;border-radius:10px;background:#fff;} @media print{.no-print{display:none!important;}}</style></head><body><div class="no-print" style="margin-bottom:12px;text-align:right;"><button onclick="window.print()" style="background:#0a84ff;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-weight:700;">Guardar / Imprimir PDF</button></div>${printEl ? printEl.innerHTML : ''}</body></html>`;
+              const fname = `${safeAddressFile}.html`;
+              const fullDoc = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${esc(cleanAddressTitle)}</title><style>body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#fff;color:#111;margin:0;padding:16px;} .cu-p-card{border:1px solid #d1d1d6;border-radius:10px;background:#fff;} @media print{.no-print{display:none!important;}}</style></head><body><div class="no-print" style="margin-bottom:12px;text-align:right;"><button onclick="window.print()" style="background:#0a84ff;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-weight:700;">Guardar / Imprimir PDF</button></div>${printEl ? printEl.innerHTML : ''}</body></html>`;
               try {
                 const b64 = btoa(unescape(encodeURIComponent(fullDoc)));
                 await fetch('/api/mobile/save-doc', {
@@ -2560,7 +2584,7 @@
               const blob = new Blob([fullDoc], { type: 'text/html;charset=utf-8' });
               const file = new File([blob], fname, { type: 'text/html' });
               if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                await navigator.share({ title: `PDF Exposición ${p.code}`, files: [file] });
+                await navigator.share({ title: cleanAddressTitle, files: [file] });
               } else {
                 const u = URL.createObjectURL(blob);
                 const a = document.createElement('a');
@@ -2570,11 +2594,11 @@
               }
               toast('Exposición guardada en Documentos/HADRON/pdfs/ para compartir o imprimir a PDF.', 'success');
             } catch (_) {
-              setTimeout(() => window.print(), 160);
+              printWithAddressTitle();
             }
           })();
         } else {
-          setTimeout(() => window.print(), 160);
+          printWithAddressTitle();
         }
       });
 

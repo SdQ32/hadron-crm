@@ -1,3 +1,13 @@
+## [1.5.1-nightly.11] - 2026-12-17
+### Corregido y Mejorado (Sprints A y B)
+- **Desinstalador Windows (`hooks.nsh`):** Lee los punteros de ambos canales (`workspace_path.txt` y `workspace_path_nightly.txt`) antes de limpiar AppData y muestra un diálogo Sí/No para que el usuario elija si desea eliminar también la carpeta de datos en Documentos.
+- **Menú hover *Archivos y Exportaciones*:** Respaldo CSS `:hover` + puente invisible de hover + `hadron-nav-dropdown-wide` + sincronización de estado activo en `hadron_v140_shortcuts_ux.js`.
+- **Sincronización del Diccionario personal:** Volcado automático previo a exportar/enviar por LAN e hidratación inmediata de `localStorage` + contador de *Reiniciar diccionario* al restaurar completo, selectivo o por LAN.
+- **Informe de Exposición PDF:** Se agregó la columna **Origen** a *Control Cronológico de Visitas Web* y el PDF se imprime/guarda automáticamente con la **dirección limpia de la propiedad** como nombre de archivo.
+- **Limpieza de bloques obsoletos:** Se eliminaron *Almacenamiento Local Móvil* (`hadronAndroidStorageCard`) y *Sincronización Híbrida On-Demand* en Desktop y Móvil manteniendo el Diff Preview de 3 vías.
+- **Panel minimalista de Migración y LAN:** Textos extensos movidos a botones `?`, fusión de *Subir paquete* y *Recuperación selectiva* en un único botón *Importar / Restaurar (.ZIP)* con todos los módulos marcados por defecto, y eliminación de referencias *"Estilo LocalSend / Blip"*.
+- **Motor LAN Wi-Fi (`lan_sync.rs`):** Puerto TCP fijo preferido (`45892` con fallback `45893..45899`), detección priorizada de IP Wi-Fi real (`192.168.x.x`/`10.x.x.x`), descubrimiento UDP en 3 ráfagas (~1.8s) con broadcast de subred y diagnóstico claro ante bloqueos de Firewall.
+
 ## [v1.5.1-nightly.10] — Ajustes UX y Desinstalador Seguro de Windows
 
 - **Desplegable *Archivos y Exportaciones* operativo:** Se registró `navArchivosWrap` → `navArchivosDropdown` en `hadron_v140_shortcuts_ux.js` para desplegar el submenú (*Importación, Excel y Logs* / *Sincronización y Backups*) al pasar el mouse o hacer clic, cerrándose automáticamente al elegir una vista.

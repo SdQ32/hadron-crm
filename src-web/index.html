@@ -105,7 +105,7 @@
               <i data-lucide="folder-sync" class="w-4 h-4 shrink-0"></i><span>Archivos y Exportaciones</span>
               <i data-lucide="chevron-down" class="w-3 h-3 opacity-60"></i>
             </button>
-            <div id="navArchivosDropdown" class="hadron-nav-dropdown" role="menu">
+            <div id="navArchivosDropdown" class="hadron-nav-dropdown hadron-nav-dropdown-wide" role="menu">
               <button type="button" data-nav-arch-view="files" class="hadron-nav-dropdown-item active">
                 <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
                 <span>Importación, Excel y Logs</span>
@@ -1849,14 +1849,12 @@
     <div class="cu-card shadow-2xl max-w-lg w-full p-6 space-y-4 my-auto">
       <div class="flex items-center justify-between border-b border-white/10 pb-3">
         <div class="flex items-center gap-2">
-          <span class="text-[#ff9f0a] text-base">🛡️</span>
-          <h3 class="text-sm font-semibold text-white">Recuperación de Backup selectivo</h3>
+          <span class="text-[#0a84ff] text-base">📦</span>
+          <h3 class="text-sm font-semibold text-white">Importar / Restaurar Paquete (.ZIP)</h3>
+          <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Todos los módulos vienen marcados por defecto para una restauración completa. Podés destildar los que no quieras modificar. HADRON crea un respaldo preventivo automático antes de aplicar los cambios.">?</button>
         </div>
         <button id="btnCloseSelRestoreModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
       </div>
-      <p class="text-xs text-[#aeaeb2] leading-relaxed">
-        Elegí qué módulos querés recuperar desde un archivo <code class="font-mono-code text-[#64d2ff]">.ZIP</code> de respaldo sin tocar tus propiedades ni el resto del sistema. HADRON creará un backup preventivo automático antes de aplicar los cambios.
-      </p>
       <div class="space-y-2 cu-elevated p-3.5">
         <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d] mb-1">Módulos a recuperar</div>
         <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="properties" checked /><span><strong>Cartera de Propiedades</strong> (fichas y fotos)</span></label>
@@ -2336,7 +2334,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.5.1-nightly.10</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.5.1-nightly.11</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>

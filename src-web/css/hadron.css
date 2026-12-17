@@ -540,7 +540,17 @@ input[type="checkbox"].cu-check-circle:checked::after,
 .hadron-nav-dropdown-wide {
   min-width: 225px;
 }
-.hadron-nav-dropdown.open {
+.hadron-nav-dropdown::before {
+  content: "";
+  position: absolute;
+  top: -12px;
+  left: 0;
+  right: 0;
+  height: 12px;
+}
+.hadron-nav-dropdown.open,
+.hadron-nav-dd-wrap:hover > .hadron-nav-dropdown,
+.hadron-nav-dd-wrap:focus-within > .hadron-nav-dropdown {
   opacity: 1;
   pointer-events: auto;
   transform: translate3d(-50%, 0, 0) scale(1);

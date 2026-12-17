@@ -423,6 +423,7 @@
       window.HadronApp.state.spell_custom_dict = [...merged];
     }
     updateDictCountBadge();
+    updateCustomDictCount();
     document.dispatchEvent(new CustomEvent('hadron:spellcheck-updated'));
     return merged.length;
   }
@@ -852,6 +853,7 @@
     isKnownWord,
     getSuggestions,
     annotateHtml,
-    findMisspelledInText
+    findMisspelledInText,
+    refreshCounter: updateCustomDictCount
   };
 })();

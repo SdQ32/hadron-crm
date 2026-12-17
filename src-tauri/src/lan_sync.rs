@@ -1,6 +1,6 @@
 //! Servidor Local LAN endurecido para HADRON CRM (v1.5.1 Sprint 5).
 //!
-//! Inspirado en LocalSend / Blip, diseñado para sincronización directa PC ↔ Android
+//! Diseñado para sincronización directa PC ↔ Android
 //! sobre Wi-Fi local sin servidores externos ni dependencias adicionales:
 //! - Apagado por defecto (on-demand) con apagado automático tras 15 min de inactividad.
 //! - Acepta ÚNICAMENTE IPs de red local privada (RFC1918 / loopback / link-local).
@@ -30,6 +30,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const LAN_DISCOVERY_PORT: u16 = 45891;
+const LAN_TCP_PORT_BASE: u16 = 45892;
 const LAN_MULTICAST_ADDR: Ipv4Addr = Ipv4Addr::new(239, 255, 77, 88);
 const MAX_LAN_PAYLOAD_BYTES: usize = 512 * 1024 * 1024; // 512 MB
 const MAX_FAILED_PIN_ATTEMPTS: u32 = 5;
@@ -66,6 +67,7 @@ struct LanRuntime {
     running: bool,
     stop_flag: Option<Arc<AtomicBool>>,
     local_ip: String,
+    all_ips: Vec<String>,
     port: u16,
     pin: String,
     session_id: String,
@@ -83,6 +85,7 @@ impl Default for LanRuntime {
             running: false,
             stop_flag: None,
             local_ip: String::new(),
+            all_ips: Vec::new(),
             port: 0,
             pin: String::new(),
             session_id: String::new(),
@@ -108,17 +111,61 @@ pub fn is_private_lan_ip(ip: IpAddr) -> bool {
     }
 }
 
-fn detect_local_ipv4() -> String {
-    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
-        if sock.connect("8.8.8.8:80").is_ok() {
-            if let Ok(local) = sock.local_addr() {
-                if is_private_lan_ip(local.ip()) {
-                    return local.ip().to_string();
+fn detect_local_ipv4s() -> Vec<String> {
+    let probes = [
+        "192.168.1.1:80",
+        "192.168.0.1:80",
+        "192.168.100.1:80",
+        "10.0.0.1:80",
+        "1.1.1.1:80",
+        "8.8.8.8:80",
+    ];
+    let mut found: Vec<Ipv4Addr> = Vec::new();
+    for target in probes {
+        if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+            if sock.connect(target).is_ok() {
+                if let Ok(local) = sock.local_addr() {
+                    if let IpAddr::V4(v4) = local.ip() {
+                        if v4.is_private() && !v4.is_loopback() && !found.contains(&v4) {
+                            found.push(v4);
+                        }
+                    }
                 }
             }
         }
     }
-    "127.0.0.1".to_string()
+    found.sort_by_key(|ip| {
+        let o = ip.octets();
+        if o[0] == 192 && o[1] == 168 {
+            0
+        } else if o[0] == 10 {
+            1
+        } else {
+            2
+        }
+    });
+    if found.is_empty() {
+        vec!["127.0.0.1".to_string()]
+    } else {
+        found.into_iter().map(|ip| ip.to_string()).collect()
+    }
+}
+
+fn subnet_broadcast_addrs(ips: &[String]) -> Vec<SocketAddr> {
+    let mut out = Vec::new();
+    for ip_str in ips {
+        if let Ok(v4) = ip_str.parse::<Ipv4Addr>() {
+            if v4.is_private() && !v4.is_loopback() {
+                let o = v4.octets();
+                let bcast = Ipv4Addr::new(o[0], o[1], o[2], 255);
+                let sa = SocketAddr::new(IpAddr::V4(bcast), LAN_DISCOVERY_PORT);
+                if !out.contains(&sa) {
+                    out.push(sa);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn sha256_hex(data: &[u8]) -> String {
@@ -529,8 +576,18 @@ pub fn stop_lan_receiver() -> Value {
 pub fn start_lan_receiver(st_ws: &WorkspaceStorage, custom_device_name: Option<String>) -> Result<Value, String> {
     let _ = stop_lan_receiver();
 
-    let listener = TcpListener::bind(("0.0.0.0", 0))
-        .map_err(|e| format!("No se pudo iniciar el servidor local LAN: {e}"))?;
+    let mut bound_listener: Option<TcpListener> = None;
+    for candidate_port in LAN_TCP_PORT_BASE..=(LAN_TCP_PORT_BASE + 7) {
+        if let Ok(l) = TcpListener::bind(("0.0.0.0", candidate_port)) {
+            bound_listener = Some(l);
+            break;
+        }
+    }
+    let listener = match bound_listener {
+        Some(l) => l,
+        None => TcpListener::bind(("0.0.0.0", 0))
+            .map_err(|e| format!("No se pudo iniciar el servidor local LAN: {e}"))?,
+    };
     listener
         .set_nonblocking(true)
         .map_err(|e| format!("Error configurando socket LAN: {e}"))?;
@@ -539,7 +596,8 @@ pub fn start_lan_receiver(st_ws: &WorkspaceStorage, custom_device_name: Option<S
         .map_err(|e| format!("No se pudo leer el puerto local: {e}"))?
         .port();
 
-    let local_ip = detect_local_ipv4();
+    let all_ips = detect_local_ipv4s();
+    let local_ip = all_ips.first().cloned().unwrap_or_else(|| "127.0.0.1".to_string());
     let (session_id, pin) = generate_ephemeral_session();
     let device_name = custom_device_name
         .map(|s| s.trim().to_string())
@@ -559,6 +617,7 @@ pub fn start_lan_receiver(st_ws: &WorkspaceStorage, custom_device_name: Option<S
         st.running = true;
         st.stop_flag = Some(Arc::clone(&stop_flag));
         st.local_ip = local_ip.clone();
+        st.all_ips = all_ips.clone();
         st.port = port;
         st.pin = pin.clone();
         st.session_id = session_id.clone();
@@ -623,6 +682,7 @@ pub fn get_lan_status() -> Value {
         "status": "ok",
         "running": st.running,
         "ip": st.local_ip,
+        "all_ips": st.all_ips,
         "port": st.port,
         "pin": st.pin,
         "session_id": st.session_id,
@@ -646,14 +706,32 @@ pub fn discover_lan_peers() -> Result<Value, String> {
     let probe = b"HADRON_DISCOVER_V1";
     let mcast = SocketAddr::new(IpAddr::V4(LAN_MULTICAST_ADDR), LAN_DISCOVERY_PORT);
     let bcast = SocketAddr::new(IpAddr::V4(Ipv4Addr::BROADCAST), LAN_DISCOVERY_PORT);
-    let _ = sock.send_to(probe, mcast);
-    let _ = sock.send_to(probe, bcast);
+    let local_ips = detect_local_ipv4s();
+    let subnet_bcasts = subnet_broadcast_addrs(&local_ips);
 
-    let deadline = Instant::now() + Duration::from_millis(650);
+    let send_burst = |s: &UdpSocket| {
+        let _ = s.send_to(probe, mcast);
+        let _ = s.send_to(probe, bcast);
+        for sb in &subnet_bcasts {
+            let _ = s.send_to(probe, sb);
+        }
+    };
+    send_burst(&sock);
+
+    let started = Instant::now();
+    let deadline = started + Duration::from_millis(1800);
+    let mut bursts_sent: u8 = 1;
     let mut buf = [0u8; 2048];
     let mut found: HashMap<String, LanPeer> = HashMap::new();
 
     while Instant::now() < deadline {
+        if bursts_sent == 1 && started.elapsed() >= Duration::from_millis(450) {
+            send_burst(&sock);
+            bursts_sent = 2;
+        } else if bursts_sent == 2 && started.elapsed() >= Duration::from_millis(950) {
+            send_burst(&sock);
+            bursts_sent = 3;
+        }
         if let Ok((n, src)) = sock.recv_from(&mut buf) {
             if !is_private_lan_ip(src.ip()) {
                 continue;
@@ -750,8 +828,8 @@ pub fn push_to_lan_peer(
 
     // 1. Handshake ping para verificar receptor HADRON y obtener session_id
     let (session_id, target_device) = {
-        let mut ping_stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))
-            .map_err(|e| format!("No se pudo conectar con {target_ip}:{target_port} ({e}). Verificá que ambos dispositivos estén en la misma Wi-Fi."))?;
+        let mut ping_stream = TcpStream::connect_timeout(&addr, Duration::from_secs(6))
+            .map_err(|e| format!("No se pudo conectar con {target_ip}:{target_port} ({e}). Verificá: 1) misma red Wi-Fi, 2) receptor activo, 3) en Windows, que tu Wi-Fi esté en perfil Red Privada y el Firewall permita HADRON."))?;
         let _ = ping_stream.set_read_timeout(Some(Duration::from_secs(10)));
         let _ = ping_stream.set_write_timeout(Some(Duration::from_secs(10)));
         let req = format!("GET /hadron-lan/ping HTTP/1.1\r\nHost: {target_ip}:{target_port}\r\nConnection: close\r\n\r\n");
