@@ -1267,9 +1267,8 @@
               <span id="logsLastUpdated" class="text-[10px] font-mono-code text-[#8e8e93]"></span>
             </div>
           </div>
-          <button id="btnToggleLogsPanel" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5" aria-expanded="false">
-            <span id="logsToggleLabel">Expandir logs</span>
-            <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
+          <button id="btnToggleLogsPanel" type="button" class="cu-btn-secondary p-1.5 rounded-lg inline-flex items-center justify-center text-[#98989d] hover:text-white" aria-expanded="false" aria-label="Expandir o minimizar logs" title="Expandir o minimizar logs">
+            <i id="logsToggleChevron" data-lucide="chevron-down" class="w-4 h-4 transition-transform duration-200"></i>
           </button>
         </div>
         <div id="logsCollapsibleBody" class="hidden space-y-3 pt-2 border-t border-white/10">
@@ -2016,9 +2015,6 @@
         </button>
       </div>
 
-      <div data-opt-group="identidad" class="rounded-xl border border-[#0a84ff]/30 bg-[#0a84ff]/10 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#cce4ff]">
-        <strong>Backups y Paquetes de Migración:</strong> ahora se gestionan desde <em>Archivos y Exportaciones → Sincronización y Backups</em>. Además, la compresión en frío de fotos descartadas y propiedades vendidas funciona automáticamente por defecto conservando miniaturas livianas.
-      </div>
 
       <!-- Pie fijo del modal de Opciones -->
       <div id="optionsModalFooter" class="flex justify-end gap-2 pt-3 border-t border-white/10 shrink-0">
@@ -2340,7 +2336,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.5.1-nightly.9</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.5.1-nightly.10</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>

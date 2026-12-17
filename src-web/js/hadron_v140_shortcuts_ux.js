@@ -407,6 +407,7 @@
     bindMiddleClickTabClose();
     bindGlobalKeybinds();
     bindNavDropdown('navPropWrap', 'navPropDropdown');
+    bindNavDropdown('navArchivosWrap', 'navArchivosDropdown');
     bindNavDropdown('navClientsWrap', 'navClientsDropdown');
     bindNavDropdown('navInqWrap', 'navInqDropdown');
     bindNavAndToolbars();

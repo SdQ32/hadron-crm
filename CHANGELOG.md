@@ -1,3 +1,10 @@
+## [v1.5.1-nightly.10] — Ajustes UX y Desinstalador Seguro de Windows
+
+- **Desplegable *Archivos y Exportaciones* operativo:** Se registró `navArchivosWrap` → `navArchivosDropdown` en `hadron_v140_shortcuts_ux.js` para desplegar el submenú (*Importación, Excel y Logs* / *Sincronización y Backups*) al pasar el mouse o hacer clic, cerrándose automáticamente al elegir una vista.
+- **Desinstalador Windows (`hooks.nsh`) sin borrado de datos:** El desinstalador NSIS ahora limpia únicamente cachés WebView2, AppData y registro, preservando siempre intacta la carpeta de datos del usuario (`GestionInmobiliaria_Datos`, `GestionInmobiliaria_Datos_nightly` o cualquier carpeta personalizada).
+- **Botón minimalista para Logs:** Se reemplazó el botón de texto *Expandir logs* por una sola flecha (`chevron-down`) que rota al expandir o contraer el panel.
+- **Opciones más limpias:** Se eliminó el bloque de texto aclaratorio sobre el traslado de backups en la ventana de Opciones.
+
 ## [v1.5.1-nightly.9] — Fix en Pruebas Unitarias de Backups (`cargo test`)
 
 - **Fix `backups.rs` test (`E0061`):** Se agregó el 5.º parámetro `None` en la llamada de prueba unitaria a `restore_selective_backup_zip` (`backups.rs:1281`) para pasar `cargo test --lib` en CI tras superar `cargo check` limpio.

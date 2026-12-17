@@ -1849,12 +1849,12 @@
       const toggleLogsPanel = () => {
         const body = document.getElementById('logsCollapsibleBody');
         const btn = document.getElementById('btnToggleLogsPanel');
-        const lbl = document.getElementById('logsToggleLabel');
+        const chev = document.getElementById('logsToggleChevron') || btn?.querySelector('svg, i');
         if (!body) return;
         const willOpen = body.classList.contains('hidden');
         body.classList.toggle('hidden', !willOpen);
         if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-        if (lbl) lbl.textContent = willOpen ? 'Minimizar logs' : 'Expandir logs';
+        if (chev) chev.classList.toggle('rotate-180', willOpen);
         if (willOpen) refreshLogs(false);
       };
       document.getElementById('logsCollapsibleHeader')?.addEventListener('click', toggleLogsPanel);

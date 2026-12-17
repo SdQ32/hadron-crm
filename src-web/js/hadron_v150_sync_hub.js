@@ -124,6 +124,7 @@
         if (typeof window.switchMainTab === 'function') window.switchMainTab('archivos');
         else document.querySelector('[data-main-tab="archivos"]')?.click();
         switchArchSubtab(mode);
+        document.getElementById('navArchivosDropdown')?.classList.remove('open');
       });
     });
 
