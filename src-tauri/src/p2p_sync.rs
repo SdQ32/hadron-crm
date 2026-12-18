@@ -315,7 +315,8 @@ fn build_peer_addr(endpoint_id: &str, relay_url: Option<&str>) -> Result<Endpoin
 
 fn current_relay_string(ep: &Endpoint) -> Option<String> {
     let addr = ep.addr();
-    addr.relay_urls().next().map(|u| u.to_string())
+    let res = addr.relay_urls().next().map(|u| u.to_string());
+    res
 }
 
 fn apply_incoming_zip_blocking(app: &tauri::AppHandle, zip_bytes: &[u8]) -> Result<(), String> {
@@ -406,10 +407,11 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
             let _ = upsert_paired_peer(&app, &remote_id, &hdr.device_name, hdr.relay_url.clone(), false);
             if let Ok(st) = WorkspaceStorage::for_app(&app) {
                 append_structured_log(
-                    &st,
+                    &st.log_file(),
                     "INFO",
-                    "p2p_sync",
-                    &format!("Dispositivo vinculado por P2P: {} ({})", hdr.device_name, remote_id),
+                    "P2P_PAIR",
+                    "Dispositivo vinculado por P2P",
+                    &format!("{} ({})", hdr.device_name, remote_id),
                 );
             }
             WireReplyHeader {
