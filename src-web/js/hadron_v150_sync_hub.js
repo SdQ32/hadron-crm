@@ -139,7 +139,7 @@
                 <span class="text-[11px] font-semibold text-[#30d158]">Código válido por 15 min</span>
                 <button id="btnP2pCopyTicket" type="button" class="cu-btn-primary px-2.5 py-1 text-[11px] font-semibold">Copiar código</button>
               </div>
-              <textarea id="p2pTicketOutput" readonly rows="3" class="w-full bg-black/50 text-[#64d2ff] font-mono-code text-[10.5px] p-2 rounded-lg border border-white/10 resize-none focus:outline-none"></textarea>
+              <textarea id="p2pTicketOutput" readonly rows="3" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-no-spellcheck="true" class="w-full bg-black/50 text-[#64d2ff] font-mono-code text-[10.5px] p-2 rounded-lg border border-white/10 resize-none focus:outline-none"></textarea>
             </div>
           </div>
 
@@ -148,7 +148,7 @@
               <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">2. Vincular con otro equipo</div>
               <div class="text-[11px] text-[#aeaeb2]">Pegá aquí el código generado en tu otro dispositivo. Solo se hace una vez.</div>
             </div>
-            <textarea id="p2pTicketInput" rows="3" placeholder="Pegá aquí el código hadron-p2p:v1:..." class="cu-input w-full px-2.5 py-2 text-[11px] font-mono-code resize-none"></textarea>
+            <textarea id="p2pTicketInput" rows="3" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-no-spellcheck="true" placeholder="Pegá aquí el código hadron-p2p:v1:..." class="cu-input w-full px-2.5 py-2 text-[11px] font-mono-code resize-none"></textarea>
             <button id="btnP2pPairSubmit" type="button" class="cu-btn-green w-full py-2.5 px-4 text-xs font-semibold min-h-[40px] inline-flex items-center justify-center gap-2">
               <i data-lucide="link" class="w-4 h-4"></i><span>Vincular y sincronizar</span>
             </button>
@@ -282,9 +282,10 @@
         lastKnownRemoteSeq = seq;
         const nowStr = data.last_sync_at || new Date().toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
         try { localStorage.setItem(LS_LAST_SYNC, nowStr); } catch (_) {}
+        if (typeof window.HadronHotRefreshFromDisk === 'function') {
+          window.HadronHotRefreshFromDisk({ silent: true });
+        }
         showToastMsg('Cartera actualizada automáticamente desde otro dispositivo ✓');
-        setTimeout(() => window.location.reload(), 900);
-        return;
       }
 
       const pill = document.getElementById('p2pStatusPill');
@@ -409,8 +410,8 @@
         setP2pMsg(`Vinculado con ${peerName} ✓ ${data.initial_synced ? 'Sincronización inicial completada.' : ''}`, false);
         showToastMsg(`Vinculado con ${peerName} ✓`);
         refreshP2pStatus();
-        if (data.initial_synced) {
-          setTimeout(() => window.location.reload(), 1000);
+        if (data.initial_synced && typeof window.HadronHotRefreshFromDisk === 'function') {
+          window.HadronHotRefreshFromDisk({ silent: true, force: true });
         }
       } catch (err) {
         setP2pMsg(`Error al vincular: ${err}`, true);
@@ -445,8 +446,8 @@
           setP2pMsg(`Sincronizado con ${data.synced_peers} dispositivo(s) ✓`, false);
           showToastMsg('Sincronización completada ✓');
           refreshP2pStatus();
-          if (data.changed) {
-            setTimeout(() => window.location.reload(), 900);
+          if (data.changed && typeof window.HadronHotRefreshFromDisk === 'function') {
+            window.HadronHotRefreshFromDisk({ silent: true, force: true });
           }
         } else {
           const firstErr = Array.isArray(data.errors) && data.errors[0] ? data.errors[0] : 'El otro equipo no está abierto o sin red.';

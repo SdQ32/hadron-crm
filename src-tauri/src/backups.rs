@@ -5,6 +5,7 @@ use crate::storage::{
 };
 use chrono::Local;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
@@ -705,15 +706,22 @@ pub fn restore_selective_backup_bytes(
         }
     }
 
-    // Snapshot preventivo automático antes de modificar la base activa
-    let safety_path = create_manual_backup_zip_with_bytes(st, None)
-        .ok()
-        .map(|(p, _, _)| p.to_string_lossy().to_string())
-        .unwrap_or_default();
+    let is_p2p_auto = source_name == "p2p_sync_auto.zip";
+    // Snapshot preventivo automático solo en restauraciones manuales (evita saturar disco en P2P auto-sync)
+    let safety_path = if is_p2p_auto {
+        String::new()
+    } else {
+        create_manual_backup_zip_with_bytes(st, None)
+            .ok()
+            .map(|(p, _, _)| p.to_string_lossy().to_string())
+            .unwrap_or_default()
+    };
 
     let mut live_db = st.load_database()?;
     let replace_mode = mode.trim().eq_ignore_ascii_case("replace");
     let mut restored_counts = serde_json::Map::new();
+    let mut total_changes: usize = 0;
+    let mut db_changes: usize = 0;
 
     if target_keys.contains(&"notes") {
         let notes_dir = st.notes_dir();
@@ -730,10 +738,13 @@ pub fn restore_selective_backup_bytes(
         }
         let mut notes_restored = 0usize;
         for (fname, bytes) in &pending_notes {
-            if atomic_write_bytes(&notes_dir.join(fname), bytes).is_ok() {
+            let target = notes_dir.join(fname);
+            let same = fs::read(&target).map(|existing| existing == *bytes).unwrap_or(false);
+            if !same && atomic_write_bytes(&target, bytes).is_ok() {
                 notes_restored += 1;
             }
         }
+        total_changes += notes_restored;
         restored_counts.insert("notes".to_string(), json!(notes_restored));
     }
     let skip_photos = modules
@@ -741,13 +752,21 @@ pub fn restore_selective_backup_bytes(
         .any(|m| m.trim().eq_ignore_ascii_case("no_photos"));
     if target_keys.contains(&"properties") && !skip_photos && !pending_media.is_empty() {
         let props_root = st.root.join("propiedades");
+        let mut media_changed = 0usize;
         for (rel, bytes) in &pending_media {
             let target = props_root.join(rel);
+            let same = fs::read(&target).map(|existing| existing == *bytes).unwrap_or(false);
+            if same {
+                continue;
+            }
             if let Some(parent) = target.parent() {
                 let _ = fs::create_dir_all(parent);
             }
-            let _ = atomic_write_bytes(&target, bytes);
+            if atomic_write_bytes(&target, bytes).is_ok() {
+                media_changed += 1;
+            }
         }
+        total_changes += media_changed;
     }
 
     if let Some(live_obj) = live_db.as_object_mut() {
@@ -765,6 +784,8 @@ pub fn restore_selective_backup_bytes(
                 let cnt = incoming.len();
                 live_obj.insert((*key).to_string(), Value::Array(incoming));
                 restored_counts.insert((*key).to_string(), json!(cnt));
+                db_changes += cnt;
+                total_changes += cnt;
             } else {
                 let smart_merge = mode.trim().eq_ignore_ascii_case("smart_merge");
                 let extract_ts = |v: &Value| -> String {
@@ -820,6 +841,8 @@ pub fn restore_selective_backup_bytes(
                 }
                 live_obj.insert((*key).to_string(), Value::Array(current));
                 restored_counts.insert((*key).to_string(), json!(merged_added_or_updated));
+                db_changes += merged_added_or_updated;
+                total_changes += merged_added_or_updated;
             }
         }
     }
@@ -864,11 +887,14 @@ pub fn restore_selective_backup_bytes(
                 config_restored = true;
                 restored_cfg_json = serde_json::to_value(&merged_cfg).ok();
                 restored_counts.insert("config".to_string(), json!(1));
+                total_changes += 1;
             }
         }
     }
 
-    st.save_database(&live_db)?;
+    if replace_mode || db_changes > 0 {
+        st.save_database(&live_db)?;
+    }
     let reloaded = st.load_database()?;
 
     Ok(json!({
@@ -877,6 +903,7 @@ pub fn restore_selective_backup_bytes(
         "mode": if replace_mode { "replace" } else { "merge" },
         "modules": target_keys,
         "restored_counts": Value::Object(restored_counts),
+        "changed_total": total_changes,
         "config_restored": config_restored,
         "config": restored_cfg_json,
         "spell_custom_dict": reloaded.get("spell_custom_dict").cloned().unwrap_or_else(|| json!([])),
@@ -1134,6 +1161,7 @@ pub fn create_p2p_sync_zip_bytes(
     let mut photos_packed: usize = 0;
     let mut notes_packed: usize = 0;
     let db_sha256: String;
+    let mut canonical_hasher = Sha256::new();
     {
         let cursor = Cursor::new(&mut buffer);
         let mut zf = ZipWriter::new(cursor);
@@ -1141,6 +1169,19 @@ pub fn create_p2p_sync_zip_bytes(
             SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         let opts_stored =
             SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+
+        // Hash canónico independiente de plataforma/ruta local (excluye workspace_dir y metadatos de versión)
+        let mut canonical_db = db.clone();
+        if let Some(obj) = canonical_db.as_object_mut() {
+            obj.remove("workspace_dir");
+            obj.remove("version");
+            obj.remove("app_version");
+            obj.remove("schema_version");
+        }
+        let canonical_db_bytes = serde_json::to_string(&canonical_db)
+            .unwrap_or_default()
+            .into_bytes();
+        canonical_hasher.update(&canonical_db_bytes);
 
         let db_json_bytes = serde_json::to_string(&db)
             .unwrap_or_default()
@@ -1188,8 +1229,11 @@ pub fn create_p2p_sync_zip_bytes(
         if notes_dir.exists() {
             let mut note_files: Vec<(String, PathBuf)> = Vec::new();
             walk_collect_rel_files(&notes_dir, &notes_dir, &mut note_files);
+            note_files.sort_by(|a, b| a.0.cmp(&b.0));
             for (rel_path, abs_path) in &note_files {
                 if let Ok(file_bytes) = fs::read(abs_path) {
+                    canonical_hasher.update(rel_path.as_bytes());
+                    canonical_hasher.update(&file_bytes);
                     if zf
                         .start_file(format!("{root_folder}/notas/{rel_path}"), opts_deflated)
                         .is_ok()
@@ -1221,7 +1265,9 @@ pub fn create_p2p_sync_zip_bytes(
         zf.finish().map_err(|e| e.to_string())?;
     }
 
-    Ok((buffer, db_sha256))
+    let digest = canonical_hasher.finalize();
+    let canonical_sync_hash: String = digest.iter().map(|b| format!("{:02x}", b)).collect();
+    Ok((buffer, canonical_sync_hash))
 }
 
 pub fn encode_base64(input: &[u8]) -> String {

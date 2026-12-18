@@ -423,7 +423,6 @@
       window.HadronApp.state.spell_custom_dict = [...merged];
     }
     updateDictCountBadge();
-    updateCustomDictCount();
     document.dispatchEvent(new CustomEvent('hadron:spellcheck-updated'));
     return merged.length;
   }
@@ -740,6 +739,8 @@
     document.querySelectorAll('textarea').forEach((ta) => {
       if (ta.dataset.hadronSpellBound) return;
       if (ta.id === 'noteBodyInput') return; // Notas usa su propio renderizado línea por línea
+      if (ta.id === 'p2pTicketInput' || ta.id === 'p2pTicketOutput') return;
+      if (ta.readOnly || ta.dataset.noSpellcheck === 'true' || ta.getAttribute('spellcheck') === 'false') return;
       if (ta.id && !LONG_TEXTAREA_IDS.has(ta.id) && (Number(ta.rows) || 2) < 2) return;
       ta.dataset.hadronSpellBound = '1';
 
@@ -854,6 +855,6 @@
     getSuggestions,
     annotateHtml,
     findMisspelledInText,
-    refreshCounter: updateCustomDictCount
+    refreshCounter: updateDictCountBadge
   };
 })();

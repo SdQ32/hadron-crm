@@ -319,10 +319,10 @@ fn current_relay_string(ep: &Endpoint) -> Option<String> {
     res
 }
 
-fn apply_incoming_zip_blocking(app: &tauri::AppHandle, zip_bytes: &[u8]) -> Result<(), String> {
+fn apply_incoming_zip_blocking(app: &tauri::AppHandle, zip_bytes: &[u8]) -> Result<bool, String> {
     let st = WorkspaceStorage::for_app(app)?;
     let mods: Vec<String> = ALL_P2P_MODULES.iter().map(|s| s.to_string()).collect();
-    let _ = restore_selective_backup_bytes(
+    let res = restore_selective_backup_bytes(
         zip_bytes,
         "p2p_sync_auto.zip",
         &mods,
@@ -330,7 +330,12 @@ fn apply_incoming_zip_blocking(app: &tauri::AppHandle, zip_bytes: &[u8]) -> Resu
         &st,
         Some(app),
     )?;
-    Ok(())
+    let changed = res
+        .get("changed_total")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0)
+        > 0;
+    Ok(changed)
 }
 
 fn build_local_zip_blocking(app: &tauri::AppHandle) -> Result<(Vec<u8>, String, String), String> {
@@ -341,9 +346,21 @@ fn build_local_zip_blocking(app: &tauri::AppHandle) -> Result<(Vec<u8>, String, 
     Ok((zip_bytes, db_sha256, payload_sha256))
 }
 
+async fn send_reply_and_wait(
+    mut send: iroh::endpoint::SendStream,
+    conn: iroh::endpoint::Connection,
+    frame: &[u8],
+) {
+    if send.write_all(frame).await.is_ok() {
+        let _ = send.finish();
+        // Esperar cierre limpio del par remoto para no abortar QUIC antes de que reciba el FIN
+        let _ = tokio::time::timeout(Duration::from_secs(12), conn.closed()).await;
+    }
+}
+
 async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri::AppHandle) {
     let remote_id = conn.remote_id().to_string();
-    let (mut send, mut recv) = match conn.accept_bi().await {
+    let (send, mut recv) = match conn.accept_bi().await {
         Ok(pair) => pair,
         Err(_) => return,
     };
@@ -367,8 +384,7 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
                 payload_sha256: None,
             };
             if let Ok(frame) = encode_frame(&reply, &[]) {
-                let _ = send.write_all(&frame).await;
-                let _ = send.finish();
+                send_reply_and_wait(send, conn, &frame).await;
             }
             return;
         }
@@ -438,8 +454,7 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
         };
 
         if let Ok(frame) = encode_frame(&reply, &[]) {
-            let _ = send.write_all(&frame).await;
-            let _ = send.finish();
+            send_reply_and_wait(send, conn, &frame).await;
         }
         return;
     }
@@ -456,8 +471,7 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
             payload_sha256: None,
         };
         if let Ok(frame) = encode_frame(&reply, &[]) {
-            let _ = send.write_all(&frame).await;
-            let _ = send.finish();
+            send_reply_and_wait(send, conn, &frame).await;
         }
         return;
     }
@@ -476,8 +490,7 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
                     payload_sha256: None,
                 };
                 if let Ok(frame) = encode_frame(&reply, &[]) {
-                    let _ = send.write_all(&frame).await;
-                    let _ = send.finish();
+                    send_reply_and_wait(send, conn, &frame).await;
                 }
                 return;
             }
@@ -491,8 +504,7 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
             let (_, before_db_hash, _) = build_local_zip_blocking(&app_clone)?;
             let mut applied = false;
             if !body_owned.is_empty() && remote_db_hash.as_deref() != Some(before_db_hash.as_str()) {
-                apply_incoming_zip_blocking(&app_clone, &body_owned)?;
-                applied = true;
+                applied = apply_incoming_zip_blocking(&app_clone, &body_owned)?;
             }
             let (after_zip, after_db_hash, after_payload_hash) = build_local_zip_blocking(&app_clone)?;
             Ok((applied, after_zip, after_db_hash, after_payload_hash))
@@ -545,8 +557,7 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
                 };
 
                 if let Ok(frame) = encode_frame(&reply_hdr, reply_body) {
-                    let _ = send.write_all(&frame).await;
-                    let _ = send.finish();
+                    send_reply_and_wait(send, conn, &frame).await;
                 }
             }
             Ok(Err(err)) => {
@@ -561,8 +572,7 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
                     payload_sha256: None,
                 };
                 if let Ok(frame) = encode_frame(&reply, &[]) {
-                    let _ = send.write_all(&frame).await;
-                    let _ = send.finish();
+                    send_reply_and_wait(send, conn, &frame).await;
                 }
             }
             Err(join_err) => {
@@ -577,8 +587,7 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
                     payload_sha256: None,
                 };
                 if let Ok(frame) = encode_frame(&reply, &[]) {
-                    let _ = send.write_all(&frame).await;
-                    let _ = send.finish();
+                    send_reply_and_wait(send, conn, &frame).await;
                 }
             }
         }
@@ -602,6 +611,9 @@ async fn sync_with_single_peer(
         (g.device_name.clone(), g.relay_url.clone())
     };
 
+    if current_relay_string(ep).is_none() {
+        let _ = tokio::time::timeout(Duration::from_secs(3), ep.online()).await;
+    }
     let conn = tokio::time::timeout(Duration::from_secs(18), ep.connect(addr, P2P_ALPN))
         .await
         .map_err(|_| format!("Tiempo de espera agotado al conectar con {}", peer.device_name))?
@@ -651,10 +663,9 @@ async fn sync_with_single_peer(
         }
         let app_for_apply = app.clone();
         let body_owned = reply_body.to_vec();
-        tokio::task::spawn_blocking(move || apply_incoming_zip_blocking(&app_for_apply, &body_owned))
+        applied_remote = tokio::task::spawn_blocking(move || apply_incoming_zip_blocking(&app_for_apply, &body_owned))
             .await
             .map_err(|e| format!("Error aplicando cambios remotos: {e}"))??;
-        applied_remote = true;
     }
 
     conn.close(0u32.into(), b"ok");
@@ -1014,6 +1025,9 @@ pub fn pair_with_ticket(app: &tauri::AppHandle, ticket_raw: &str) -> Result<Valu
     let ticket_clone = ticket.clone();
 
     let (remote_name, remote_relay, initial_synced) = rt.block_on(async move {
+        if current_relay_string(&ep).is_none() {
+            let _ = tokio::time::timeout(Duration::from_secs(3), ep.online()).await;
+        }
         let conn = tokio::time::timeout(Duration::from_secs(20), ep.connect(addr, P2P_ALPN))
             .await
             .map_err(|_| "No se pudo contactar al otro dispositivo. Verificá que ambos tengan HADRON abierto y conexión a red.".to_string())?

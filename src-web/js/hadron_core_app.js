@@ -1931,6 +1931,66 @@
         await new Promise((resolve) => setTimeout(resolve, 260));
       }
 
+      let _hotRefreshRunning = false;
+      let _hotRefreshDeferTimer = null;
+      async function hotRefreshFromDisk(opts) {
+        const force = Boolean(opts && opts.force);
+        if (_hotRefreshRunning) return false;
+        if (!force) {
+          const ae = document.activeElement;
+          const editingField = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable);
+          if (editingField || state.isDirty) {
+            if (!_hotRefreshDeferTimer) {
+              _hotRefreshDeferTimer = setTimeout(() => {
+                _hotRefreshDeferTimer = null;
+                hotRefreshFromDisk({ silent: true, force: false });
+              }, 3500);
+            }
+            return false;
+          }
+        }
+        _hotRefreshRunning = true;
+        try {
+          const prevSelectedId = state.selectedId;
+          const stRes = await fetch('/api/state');
+          if (!stRes.ok) return false;
+          const fresh = await stRes.json();
+          state.config = fresh.config || state.config || {};
+          state.properties = fresh.properties || [];
+          state.clients = fresh.clients || [];
+          state.inquiries = fresh.inquiries || [];
+          state.weekly_activity = fresh.weekly_activity || [];
+          state.sold_records = fresh.sold_records || [];
+          state.speech_templates = fresh.speech_templates || [];
+          state.tasks = fresh.tasks || [];
+          state.business_goals = fresh.business_goals || [];
+          state.spell_custom_dict = Array.isArray(fresh.spell_custom_dict) ? fresh.spell_custom_dict : [];
+          if (fresh.next_raiz_code) state.nextRaizCode = fresh.next_raiz_code;
+          if (prevSelectedId && state.properties.some((p) => p.id === prevSelectedId)) {
+            state.selectedId = prevSelectedId;
+          } else if (!state.selectedId && state.properties.length) {
+            state.selectedId = state.properties[0].id;
+          }
+          window._hadronMediaEpoch = Date.now();
+          if (window.HadronApplyConfigToUi) window.HadronApplyConfigToUi(state.config);
+          if (window.HadronSpellcheck?.importCustomDict) {
+            window.HadronSpellcheck.importCustomDict(state.spell_custom_dict, true);
+          }
+          if (window.HadronNotes && typeof window.HadronNotes.loadNotes === 'function') {
+            try { await window.HadronNotes.loadNotes(); } catch (_) {}
+          }
+          renderAll();
+          if (window.HadronApp && window.HadronApp.syncEverything) window.HadronApp.syncEverything();
+          if (window.HadronMobileWorkspace?.updateTasksFabBadge) window.HadronMobileWorkspace.updateTasksFabBadge();
+          return true;
+        } catch (_) {
+          return false;
+        } finally {
+          _hotRefreshRunning = false;
+        }
+      }
+      window.HadronHotRefreshFromDisk = hotRefreshFromDisk;
+
       async function runManualBackupRestore() {
         setLoading(true, 'Esperando selección de Backup (.ZIP)...', 'Restaurará propiedades, CRM, fotos, notas, inmobiliaria y diccionario', 12, 'Paso 1 de 4 · Seleccioná el paquete .ZIP');
         try {
@@ -2621,7 +2681,7 @@
         return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md ${bg} ${txt} text-[11px] font-medium"><span>${icon}</span><span>${esc(raw)}</span></span>`;
       };
 
-      window.HadronApp = { state, esc, toast, markDirty, renderAll, renderCrm, computeMetrics, switchMainTab };
+      window.HadronApp = { state, esc, toast, markDirty, renderAll, renderCrm, computeMetrics, switchMainTab, hotRefreshFromDisk };
       if (window.HadronV5) window.HadronV5.init(window.HadronApp);
       if (window.HadronV6) window.HadronV6.init(window.HadronApp);
       if (window.HadronV65) window.HadronV65.init(window.HadronApp);
