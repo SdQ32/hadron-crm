@@ -1,3 +1,8 @@
+## [1.5.1-nightly.13] - 2026-12-17
+### Corregido y Documentado
+- **Fix Rust CI (`E0597`) en `src-tauri/src/lan_sync.rs`:** Se guardó el resultado de `match found.lock()` en una variable local (`peers_out`) antes de retornar en `scan_subnet_tcp_peers` para liberar el `MutexGuard` antes del fin de alcance.
+- **Guía `AGENTS.md` (Agentic Coding Token-Optimal):** Se agregó mapa de saltos por módulo, invariantes protegidos y protocolo de micro-sprints atómicos para minimizar consumo de tokens y facilitar reruns limpios.
+
 ## [1.5.1-nightly.12] - 2026-12-17
 ### Corregido y Mejorado
 - **Sincronización LAN Wi-Fi Zero-Config:**

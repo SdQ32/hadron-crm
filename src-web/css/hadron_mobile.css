@@ -1206,6 +1206,7 @@ html[data-viewport="mobile"] .hm-gcal-item {
   background: rgba(255, 255, 255, 0.04);
 }
 
+
 /* ============================================================================
  * v1.5.1-nightly.12 — VIEWPORT ANDROID DEFINITIVO (FICHAS, NOTAS Y CALENDARIO)
  * Encapsulado bajo html[data-viewport="mobile"] (cero impacto en Desktop >= 1024px)

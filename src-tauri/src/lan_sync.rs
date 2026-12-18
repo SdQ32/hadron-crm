@@ -287,10 +287,11 @@ fn scan_subnet_tcp_peers(local_ips: &[String], own_sid: &str) -> Vec<LanPeer> {
         let _ = h.join();
     }
 
-    match found.lock() {
+    let peers_out = match found.lock() {
         Ok(g) => g.clone(),
         Err(_) => Vec::new(),
-    }
+    };
+    peers_out
 }
 
 fn sha256_hex(data: &[u8]) -> String {
