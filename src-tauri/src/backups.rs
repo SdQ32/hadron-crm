@@ -143,7 +143,8 @@ pub fn create_manual_backup_zip_with_bytes(
         // 2. Configuración del programa (Gemini, tema/perfil, matrícula, preferencias)
         let mut includes_config = false;
         if let Some(c) = cfg {
-            if let Ok(cfg_raw) = serde_json::to_string_pretty(c) {
+            let safe_cfg = c.sanitized_for_backup();
+            if let Ok(cfg_raw) = serde_json::to_string_pretty(&safe_cfg) {
                 zf.start_file(
                     format!("{root_folder}/datos_sistema/hadron_config.json"),
                     opts_deflated,
@@ -504,6 +505,10 @@ pub fn restore_manual_backup_bytes(
             pdf_include_broker: restored_cfg
                 .pdf_include_broker
                 .or(current_cfg.pdf_include_broker),
+            p2p_device_name: current_cfg.p2p_device_name,
+            p2p_secret_hex: current_cfg.p2p_secret_hex,
+            p2p_paired_peers: current_cfg.p2p_paired_peers,
+            p2p_auto_sync: current_cfg.p2p_auto_sync,
         };
         if WorkspaceStorage::save_config(app_handle, &merged_cfg).is_ok() {
             config_restored = true;
@@ -850,6 +855,10 @@ pub fn restore_selective_backup_bytes(
                 profile_configured: restored_cfg.profile_configured.or(current_cfg.profile_configured),
                 agency_code_prefix: pick_non_empty(restored_cfg.agency_code_prefix, current_cfg.agency_code_prefix),
                 pdf_include_broker: restored_cfg.pdf_include_broker.or(current_cfg.pdf_include_broker),
+                p2p_device_name: current_cfg.p2p_device_name,
+                p2p_secret_hex: current_cfg.p2p_secret_hex,
+                p2p_paired_peers: current_cfg.p2p_paired_peers,
+                p2p_auto_sync: current_cfg.p2p_auto_sync,
             };
             if WorkspaceStorage::save_config(app_handle, &merged_cfg).is_ok() {
                 config_restored = true;
@@ -1076,6 +1085,144 @@ pub fn preview_sync_diff_bytes(
     }))
 }
 
+
+/// Crea un paquete ZIP liviano en memoria para sincronización P2P (sin Excel ni archivo en disco).
+pub fn create_p2p_sync_zip_bytes(
+    st: &WorkspaceStorage,
+    cfg: Option<&HadronConfig>,
+) -> Result<(Vec<u8>, String), String> {
+    let db = st.load_database()?;
+    let props = db
+        .get("properties")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let stamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let root_folder = format!("P2P_SYNC_HADRON_v{APP_VERSION}_{stamp}");
+
+    let active_folders: std::collections::HashSet<String> = props
+        .iter()
+        .filter_map(|p| {
+            let f = p
+                .get("folderName")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    p.get("code")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                });
+            f.map(|s| s.to_string())
+        })
+        .collect();
+
+    let props_dir = st.root.join("propiedades");
+    let mut media_files: Vec<(String, PathBuf)> = Vec::new();
+    if props_dir.is_dir() {
+        for folder in &active_folders {
+            let fpath = props_dir.join(folder);
+            if fpath.is_dir() {
+                walk_collect_rel_files(&props_dir, &fpath, &mut media_files);
+            }
+        }
+    }
+
+    let mut buffer: Vec<u8> = Vec::new();
+    let mut photos_packed: usize = 0;
+    let mut notes_packed: usize = 0;
+    let db_sha256: String;
+    {
+        let cursor = Cursor::new(&mut buffer);
+        let mut zf = ZipWriter::new(cursor);
+        let opts_deflated =
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let opts_stored =
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+
+        let db_json_bytes = serde_json::to_string(&db)
+            .unwrap_or_default()
+            .into_bytes();
+        db_sha256 = sha256_hex(&db_json_bytes);
+        zf.start_file(
+            format!("{root_folder}/datos_sistema/database.json"),
+            opts_deflated,
+        )
+        .map_err(|e| e.to_string())?;
+        zf.write_all(&db_json_bytes).map_err(|e| e.to_string())?;
+
+        if let Some(c) = cfg {
+            let safe_cfg = c.sanitized_for_backup();
+            if let Ok(cfg_raw) = serde_json::to_string(&safe_cfg) {
+                zf.start_file(
+                    format!("{root_folder}/datos_sistema/hadron_config.json"),
+                    opts_deflated,
+                )
+                .map_err(|e| e.to_string())?;
+                zf.write_all(cfg_raw.as_bytes())
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+
+        for (rel_path, abs_path) in &media_files {
+            if let Ok(file_bytes) = fs::read(abs_path) {
+                let entry_opts = if is_already_compressed_media(rel_path) {
+                    opts_stored
+                } else {
+                    opts_deflated
+                };
+                if zf
+                    .start_file(format!("{root_folder}/propiedades/{rel_path}"), entry_opts)
+                    .is_ok()
+                {
+                    if zf.write_all(&file_bytes).is_ok() && is_already_compressed_media(rel_path) {
+                        photos_packed += 1;
+                    }
+                }
+            }
+        }
+
+        let notes_dir = st.notes_dir();
+        if notes_dir.exists() {
+            let mut note_files: Vec<(String, PathBuf)> = Vec::new();
+            walk_collect_rel_files(&notes_dir, &notes_dir, &mut note_files);
+            for (rel_path, abs_path) in &note_files {
+                if let Ok(file_bytes) = fs::read(abs_path) {
+                    if zf
+                        .start_file(format!("{root_folder}/notas/{rel_path}"), opts_deflated)
+                        .is_ok()
+                    {
+                        if zf.write_all(&file_bytes).is_ok() {
+                            notes_packed += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        let manifest = json!({
+            "format_version": BACKUP_FORMAT_VERSION,
+            "app_version": APP_VERSION,
+            "created_at": Local::now().to_rfc3339(),
+            "platform": WorkspaceStorage::platform_name(),
+            "properties_count": props.len(),
+            "photos_count": photos_packed,
+            "notes_count": notes_packed,
+            "database_sha256": db_sha256,
+            "p2p_lightweight": true
+        });
+        let manifest_raw = serde_json::to_string(&manifest).unwrap_or_default();
+        zf.start_file(format!("{root_folder}/MANIFEST.json"), opts_deflated)
+            .map_err(|e| e.to_string())?;
+        zf.write_all(manifest_raw.as_bytes())
+            .map_err(|e| e.to_string())?;
+        zf.finish().map_err(|e| e.to_string())?;
+    }
+
+    Ok((buffer, db_sha256))
+}
 
 pub fn encode_base64(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

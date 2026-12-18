@@ -954,69 +954,159 @@
       setTxt('wkCountM', actions.filter(a => a.category === 'Comercialización').length + wkInqs.length);
 
 
-      // Vista móvil estilo Google Calendar (franja Lun-Dom + feed vertical cronológico del día)
+      // Vista móvil renovada (T-07): Tira semanal fija arriba (L M X J V S D + puntos por categoría) + Feed diario independiente
       const agendaSec = document.getElementById('sectionAgenda');
       if (agendaSec && info.weekStart) {
         let gcal = document.getElementById('mobileGcalAgenda');
         if (!gcal) {
           gcal = document.createElement('div');
           gcal.id = 'mobileGcalAgenda';
-          gcal.className = 'space-y-3';
           const boardGrid = document.getElementById('wkBoardColsGrid');
           if (boardGrid) agendaSec.insertBefore(gcal, boardGrid);
           else agendaSec.appendChild(gcal);
         }
-        const dayNames = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+        const shortLetters = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+        const fullDays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
         const [sy, sm, sd] = info.weekStart.split('-').map(Number);
         const startDt = new Date(sy, (sm || 1) - 1, sd || 1);
         const todayStr = localIsoDate(new Date());
-        const weekDays = dayNames.map((dn, idx) => {
+        const weekDays = shortLetters.map((letter, idx) => {
           const dt = new Date(startDt.getFullYear(), startDt.getMonth(), startDt.getDate() + idx);
           const iso = localIsoDate(dt);
-          const cnt = actions.filter(a => String(a.date || '').slice(0, 10) === iso).length;
-          return { dn, num: dt.getDate(), month: dt.getMonth() + 1, iso, cnt, isToday: iso === todayStr };
+          const dayAll = actions.filter(a => String(a.date || '').slice(0, 10) === iso);
+          const dayInqs = wkInqs.filter(inq => String(inq.date || '').slice(0, 10) === iso);
+          const hasC = dayAll.some(a => a.category === 'Contactación');
+          const hasS = dayAll.some(a => a.category === 'Seguimientos');
+          const hasM = dayAll.some(a => a.category === 'Comercialización') || dayInqs.length > 0;
+          return {
+            letter,
+            dn: fullDays[idx],
+            num: dt.getDate(),
+            month: dt.getMonth() + 1,
+            iso,
+            cnt: dayAll.length + dayInqs.length,
+            hasC,
+            hasS,
+            hasM,
+            isToday: iso === todayStr
+          };
         });
+
         let activeDay = (window.HadronV65 && window.HadronV65.agendaSelectedDay) || todayStr;
         if (!weekDays.some(d => d.iso === activeDay)) activeDay = weekDays[0].iso;
         const activeMeta = weekDays.find(d => d.iso === activeDay) || weekDays[0];
-        const dayActs = actions.filter(a => String(a.date || '').slice(0, 10) === activeDay);
+        const activeFilter = window._hadronMobileAgendaFilter || 'all';
+
+        const allDayActs = actions.filter(a => String(a.date || '').slice(0, 10) === activeDay);
+        const dayInqs = wkInqs.filter(inq => String(inq.date || '').slice(0, 10) === activeDay);
+        const filteredActs = activeFilter === 'all'
+          ? allDayActs
+          : allDayActs.filter(a => a.category === activeFilter);
+        const showInqs = activeFilter === 'all' || activeFilter === 'Comercialización';
 
         const stripHtml = weekDays.map(d => {
           const sel = d.iso === activeDay;
+          const dots = [];
+          if (d.hasC) dots.push(`<span class="hm-gcal-microdot" style="background:${sel ? '#ffffff' : '#64d2ff'};"></span>`);
+          if (d.hasS) dots.push(`<span class="hm-gcal-microdot" style="background:${sel ? '#ffffff' : '#bf5af2'};"></span>`);
+          if (d.hasM) dots.push(`<span class="hm-gcal-microdot" style="background:${sel ? '#ffffff' : '#30d158'};"></span>`);
           return `
             <button type="button" data-gcal-day="${d.iso}" class="hm-gcal-day ${sel ? 'is-selected' : ''} ${d.isToday ? 'is-today' : ''}">
-              <span class="hm-gcal-dn">${d.dn}</span>
+              <span class="hm-gcal-dn">${d.letter}</span>
               <span class="hm-gcal-num">${d.num}</span>
-              <span class="hm-gcal-dot ${d.cnt > 0 ? 'has-items' : ''}">${d.cnt > 0 ? d.cnt : ''}</span>
+              <span class="hm-gcal-dots">${dots.join('')}</span>
             </button>`;
         }).join('');
 
+        const filterDefs = [
+          { key: 'all', label: `Todas (${allDayActs.length + dayInqs.length})` },
+          { key: 'Contactación', label: 'Contactación' },
+          { key: 'Seguimientos', label: 'Seguimientos' },
+          { key: 'Comercialización', label: 'Comercialización' }
+        ];
+        const filtersHtml = filterDefs.map(f => `
+          <button type="button" data-gcal-filter="${f.key}" class="hm-wk-chip ${activeFilter === f.key ? 'active' : ''}">${esc(f.label)}</button>
+        `).join('');
+
         const catColor = (c) => c === 'Contactación' ? '#64d2ff' : (c === 'Seguimientos' ? '#bf5af2' : '#30d158');
-        const feedHtml = dayActs.length
-          ? dayActs.map(a => `
-              <div class="hm-gcal-item" style="border-left-color:${catColor(a.category)};" data-gcal-edit="${esc(a.id)}">
+        const cards = filteredActs.map(a => `
+          <div class="hm-gcal-item" style="border-left-color:${catColor(a.category)};" data-gcal-edit="${esc(a.id)}">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-bold uppercase tracking-wider" style="color:${catColor(a.category)};">${esc(a.category || 'Acción')}</span>
+              <button type="button" data-gcal-del="${esc(a.id)}" class="text-[#ff453a] text-xs px-2 py-0.5 font-bold rounded-lg bg-[#ff453a]/10">✕</button>
+            </div>
+            <div class="text-[13.5px] font-semibold text-white mt-1 leading-snug">${esc(a.action || 'Actividad')}</div>
+            ${a.tag ? `<div class="text-[11.5px] text-[#64d2ff] mt-1 truncate">${esc(a.tag)}</div>` : ''}
+            ${a.notes ? `<div class="text-[11.5px] text-[#aeaeb2] mt-1 leading-relaxed">${esc(a.notes)}</div>` : ''}
+          </div>`);
+
+        if (showInqs) {
+          dayInqs.forEach(inq => {
+            cards.push(`
+              <div class="hm-gcal-item" style="border-left-color:#30d158;" data-gcal-inq="${esc(inq.id)}">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-[10.5px] font-bold uppercase tracking-wider" style="color:${catColor(a.category)};">${esc(a.category || 'Acción')}</span>
-                  <button type="button" data-gcal-del="${esc(a.id)}" class="text-[#ff453a] text-xs px-1.5 py-0.5 font-bold">✕</button>
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-[#30d158]">Consulta · ${esc(inq.channel || 'Web')}</span>
+                  <span class="text-[10px] text-[#98989d]">${esc(inq.businessType || 'Compra')}</span>
                 </div>
-                <div class="text-xs font-semibold text-white mt-0.5">${esc(a.action || 'Actividad')}</div>
-                ${a.tag ? `<div class="text-[11px] text-[#64d2ff] mt-0.5">🔗 ${esc(a.tag)}</div>` : ''}
-                ${a.notes ? `<div class="text-[11px] text-[#aeaeb2] mt-0.5">${esc(a.notes)}</div>` : ''}
-              </div>`).join('')
-          : `<div class="text-center py-6 text-xs text-[#98989d]">Sin acciones registradas para ${activeMeta.dn} ${activeMeta.num}/${activeMeta.month}.</div>`;
+                <div class="text-[13.5px] font-semibold text-white mt-1">${esc(inq.name || 'Consulta')}</div>
+                ${inq.propertyCode ? `<div class="text-[11.5px] font-mono-code text-[#64d2ff] mt-0.5">${esc(this.getPropertyLabel(inq.propertyCode))}</div>` : ''}
+              </div>`);
+          });
+        }
+
+        const feedHtml = cards.length
+          ? cards.join('')
+          : `<div class="rounded-2xl border border-dashed border-white/15 bg-white/[0.02] py-8 px-4 text-center space-y-2">
+               <div class="text-xs font-semibold text-[#e5e5ea]">Día despejado · ${activeMeta.dn} ${activeMeta.num}/${activeMeta.month}</div>
+               <div class="text-[11px] text-[#8e8e93]">Tocá "+ Acción" para registrar un llamado, visita o seguimiento en esta fecha.</div>
+             </div>`;
 
         gcal.innerHTML = `
-          <div class="hm-gcal-strip">${stripHtml}</div>
-          <div class="flex items-center justify-between gap-2 px-1">
-            <div class="text-xs font-bold text-white">${activeMeta.dn} ${activeMeta.num}/${activeMeta.month} · <span class="text-[#64d2ff]">${dayActs.length} acción(es)</span></div>
-            <button type="button" id="btnGcalAddForDay" class="cu-btn-primary px-3 py-1.5 text-xs font-semibold">+ Acción este día</button>
+          <div class="hm-wk-sticky-top">
+            <div class="hm-wk-nav-row">
+              <div class="flex items-center gap-1.5">
+                <button type="button" id="btnGcalPrevWeek" class="hm-wk-nav-btn" aria-label="Semana anterior">‹</button>
+                <button type="button" id="btnGcalToday" class="px-2.5 h-8 rounded-xl bg-white/[0.07] border border-white/10 text-[11px] font-semibold text-white">Hoy</button>
+                <button type="button" id="btnGcalNextWeek" class="hm-wk-nav-btn" aria-label="Semana siguiente">›</button>
+              </div>
+              <div class="text-[11.5px] font-semibold text-[#d1d1d6] truncate">${esc(info.weekLabel || '')}</div>
+            </div>
+            <div class="hm-gcal-strip">${stripHtml}</div>
+            <div class="hm-wk-filter-row">${filtersHtml}</div>
           </div>
-          <div class="space-y-2">${feedHtml}</div>
+          <div class="flex items-center justify-between gap-2 px-1 shrink-0">
+            <div class="text-xs font-bold text-white">${activeMeta.dn} ${activeMeta.num}/${activeMeta.month} <span class="text-[#64d2ff] font-semibold">· ${allDayActs.length + dayInqs.length}</span></div>
+            <button type="button" id="btnGcalAddForDay" class="cu-btn-primary px-3.5 py-2 text-xs font-semibold rounded-xl">+ Acción</button>
+          </div>
+          <div class="hm-wk-feed-scroll">${feedHtml}</div>
         `;
 
+        const shiftWeekBy = (deltaDays) => {
+          const base = dateInp?.value ? new Date(dateInp.value + 'T12:00:00') : new Date();
+          base.setDate(base.getDate() + deltaDays);
+          const nextIso = localIsoDate(base);
+          if (dateInp) dateInp.value = nextIso;
+          if (window.HadronV65) window.HadronV65.agendaSelectedDay = nextIso;
+          this.renderWeeklyAgenda();
+        };
+
+        gcal.querySelector('#btnGcalPrevWeek')?.addEventListener('click', () => shiftWeekBy(-7));
+        gcal.querySelector('#btnGcalNextWeek')?.addEventListener('click', () => shiftWeekBy(7));
+        gcal.querySelector('#btnGcalToday')?.addEventListener('click', () => {
+          const t = localIsoDate(new Date());
+          if (dateInp) dateInp.value = t;
+          if (window.HadronV65) window.HadronV65.agendaSelectedDay = t;
+          this.renderWeeklyAgenda();
+        });
         gcal.querySelectorAll('[data-gcal-day]').forEach(btn => {
           btn.addEventListener('click', () => {
             if (window.HadronV65) window.HadronV65.agendaSelectedDay = btn.dataset.gcalDay;
+            this.renderWeeklyAgenda();
+          });
+        });
+        gcal.querySelectorAll('[data-gcal-filter]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            window._hadronMobileAgendaFilter = btn.dataset.gcalFilter || 'all';
             this.renderWeeklyAgenda();
           });
         });
@@ -1038,6 +1128,11 @@
           card.addEventListener('click', () => {
             const act = (wk.actions || []).find(x => x.id === card.dataset.gcalEdit);
             if (act) this.openEditWeekActionModal(wk, act);
+          });
+        });
+        gcal.querySelectorAll('[data-gcal-inq]').forEach(card => {
+          card.addEventListener('click', () => {
+            if (typeof this.openInquiryModal === 'function') this.openInquiryModal(card.dataset.gcalInq);
           });
         });
       }

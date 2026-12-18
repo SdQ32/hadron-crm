@@ -15,6 +15,7 @@ pub mod constants;
 pub mod exports;
 pub mod lan_sync;
 pub mod notes;
+pub mod p2p_sync;
 mod parser_media;
 pub mod storage;
 pub mod text_cleaners;
@@ -25,6 +26,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            p2p_sync::start_background_if_needed(app.handle().clone());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::cmd_load_state,
             commands::cmd_save_state,
@@ -77,6 +82,12 @@ pub fn run() {
             commands::cmd_lan_push,
             commands::cmd_lan_accept_transfer,
             commands::cmd_lan_reject_transfer,
+            commands::cmd_p2p_status,
+            commands::cmd_p2p_create_ticket,
+            commands::cmd_p2p_pair_ticket,
+            commands::cmd_p2p_sync_now,
+            commands::cmd_p2p_unpair,
+            commands::cmd_p2p_set_auto_sync,
             commands::cmd_save_mobile_document
         ])
         .run(tauri::generate_context!())

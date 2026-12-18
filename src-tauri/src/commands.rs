@@ -458,6 +458,7 @@ pub fn cmd_save_state(app: tauri::AppHandle, mut payload: Value) -> Result<Value
         );
     }
     let updated_at = st.save_database(&payload)?;
+    crate::p2p_sync::notify_local_change();
     Ok(json!({
         "status": "ok",
         "updated_at": updated_at,
@@ -2665,6 +2666,39 @@ pub fn cmd_lan_accept_transfer(app: tauri::AppHandle, transfer_id: String) -> Re
 #[tauri::command]
 pub fn cmd_lan_reject_transfer(transfer_id: String) -> Result<Value, String> {
     crate::lan_sync::reject_pending_transfer(&transfer_id)
+}
+
+#[tauri::command]
+pub fn cmd_p2p_status(app: tauri::AppHandle) -> Result<Value, String> {
+    Ok(crate::p2p_sync::get_p2p_status(&app))
+}
+
+#[tauri::command]
+pub fn cmd_p2p_create_ticket(
+    app: tauri::AppHandle,
+    device_name: Option<String>,
+) -> Result<Value, String> {
+    crate::p2p_sync::create_pairing_ticket(&app, device_name)
+}
+
+#[tauri::command]
+pub fn cmd_p2p_pair_ticket(app: tauri::AppHandle, ticket: String) -> Result<Value, String> {
+    crate::p2p_sync::pair_with_ticket(&app, &ticket)
+}
+
+#[tauri::command]
+pub fn cmd_p2p_sync_now(app: tauri::AppHandle) -> Result<Value, String> {
+    crate::p2p_sync::sync_now(&app)
+}
+
+#[tauri::command]
+pub fn cmd_p2p_unpair(app: tauri::AppHandle, endpoint_id: String) -> Result<Value, String> {
+    crate::p2p_sync::unpair_peer(&app, &endpoint_id)
+}
+
+#[tauri::command]
+pub fn cmd_p2p_set_auto_sync(app: tauri::AppHandle, enabled: bool) -> Result<Value, String> {
+    crate::p2p_sync::set_auto_sync(&app, enabled)
 }
 
 #[tauri::command]

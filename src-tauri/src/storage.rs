@@ -14,6 +14,18 @@ pub use crate::constants::{
     MAX_AUTO_SNAPSHOTS_KEPT, SCHEMA_VERSION, WORKSPACE_SUBDIRS,
 };
 
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+pub struct P2pPairedPeer {
+    pub endpoint_id: String,
+    pub device_name: String,
+    #[serde(default)]
+    pub relay_url: Option<String>,
+    #[serde(default)]
+    pub added_at: String,
+    #[serde(default)]
+    pub last_sync_at: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct HadronConfig {
     pub workspace_dir: Option<String>,
@@ -30,6 +42,24 @@ pub struct HadronConfig {
     pub agency_code_prefix: Option<String>,
     #[serde(default)]
     pub pdf_include_broker: Option<bool>,
+    #[serde(default)]
+    pub p2p_device_name: Option<String>,
+    #[serde(default)]
+    pub p2p_secret_hex: Option<String>,
+    #[serde(default)]
+    pub p2p_paired_peers: Option<Vec<P2pPairedPeer>>,
+    #[serde(default)]
+    pub p2p_auto_sync: Option<bool>,
+}
+
+impl HadronConfig {
+    /// Devuelve una copia segura para backups/sync sin exponer la clave privada ni los pares locales.
+    pub fn sanitized_for_backup(&self) -> Self {
+        let mut copy = self.clone();
+        copy.p2p_secret_hex = None;
+        copy.p2p_paired_peers = None;
+        copy
+    }
 }
 
 pub struct WorkspaceStorage {

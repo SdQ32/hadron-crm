@@ -606,6 +606,13 @@
     }
     if (url === '/api/lan/accept' && m === 'POST') return { cmd: 'cmd_lan_accept_transfer', args: { transferId: String((bodyObj && bodyObj.transferId) || '') } };
     if (url === '/api/lan/reject' && m === 'POST') return { cmd: 'cmd_lan_reject_transfer', args: { transferId: String((bodyObj && bodyObj.transferId) || '') } };
+    // Sincronización P2P automática con Iroh (v1.5.1-nightly.14)
+    if (url === '/api/p2p/status' && m === 'GET') return { cmd: 'cmd_p2p_status', args: {} };
+    if (url === '/api/p2p/ticket' && m === 'POST') return { cmd: 'cmd_p2p_create_ticket', args: { deviceName: (bodyObj && bodyObj.deviceName) || null } };
+    if (url === '/api/p2p/pair' && m === 'POST') return { cmd: 'cmd_p2p_pair_ticket', args: { ticket: String((bodyObj && bodyObj.ticket) || '') } };
+    if (url === '/api/p2p/sync-now' && m === 'POST') return { cmd: 'cmd_p2p_sync_now', args: {} };
+    if (url === '/api/p2p/unpair' && m === 'POST') return { cmd: 'cmd_p2p_unpair', args: { endpointId: String((bodyObj && bodyObj.endpointId) || '') } };
+    if (url === '/api/p2p/auto-sync' && m === 'POST') return { cmd: 'cmd_p2p_set_auto_sync', args: { enabled: Boolean(bodyObj && bodyObj.enabled) } };
     if (url === '/api/mobile/save-doc' && m === 'POST') return { cmd: 'cmd_save_mobile_document', args: { subdir: String((bodyObj && bodyObj.subdir) || 'pdfs'), filename: String((bodyObj && bodyObj.filename) || 'documento.html'), contentBase64: String((bodyObj && bodyObj.contentBase64) || '') } };
     if (url === '/api/export/excel-calendar' && m === 'POST') return { cmd: 'cmd_export_excel', args: { kind: 'calendar', code: '' } };
     if (url === '/api/export/excel-clients' && m === 'POST') return { cmd: 'cmd_export_excel', args: { kind: 'clients', code: '' } };

@@ -261,6 +261,84 @@ html,
 body {
   max-width: 100%;
   overflow-x: clip;
+  height: var(--hadron-vh, 100dvh);
+  max-height: var(--hadron-vh, 100dvh);
+  overflow: hidden;
+}
+
+/* HADRON v1.5.1-nightly.14: Viewport estático tipo app nativa en TODAS las vistas (bloques con scroll independiente) */
+#hadronAppShell {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  height: var(--hadron-usable-h, calc(100dvh - 58px)) !important;
+  max-height: var(--hadron-usable-h, calc(100dvh - 58px)) !important;
+  align-items: stretch !important;
+  overflow: hidden !important;
+}
+
+#hadronAppShell > main {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+#hadronAppShell > main > section:not(.hidden) {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+#rightRailColumn {
+  max-height: 100% !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+
+/* Estética "Base de Datos / Ficha de Inspección" para formularios de detalle (Desktop + base) */
+.hadron-prop-detail .cu-input,
+#propDetailPane .cu-input,
+#clientDetailPane .cu-input,
+#inquiryDetailPane .cu-input,
+#formProp .cu-input,
+#formClient .cu-input,
+#formInquiry .cu-input,
+#formAddWeekAction .cu-input {
+  background: rgba(255, 255, 255, 0.03) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+  border-radius: 10px !important;
+  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.hadron-prop-detail .cu-input:hover,
+#propDetailPane .cu-input:hover,
+#clientDetailPane .cu-input:hover,
+#inquiryDetailPane .cu-input:hover,
+#formProp .cu-input:hover,
+#formClient .cu-input:hover,
+#formInquiry .cu-input:hover,
+#formAddWeekAction .cu-input:hover {
+  background: rgba(255, 255, 255, 0.055) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+.hadron-prop-detail .cu-input:focus,
+#propDetailPane .cu-input:focus,
+#clientDetailPane .cu-input:focus,
+#inquiryDetailPane .cu-input:focus,
+#formProp .cu-input:focus,
+#formClient .cu-input:focus,
+#formInquiry .cu-input:focus,
+#formAddWeekAction .cu-input:focus {
+  background: rgba(10, 132, 255, 0.07) !important;
+  border-color: rgba(10, 132, 255, 0.65) !important;
+  box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.18) !important;
 }
 
 body.hadron-view-calendario {
@@ -270,15 +348,9 @@ body.hadron-view-calendario {
 }
 
 body.hadron-view-calendario #hadronAppShell {
-  flex: 1 1 0 !important;
-  min-height: 0 !important;
-  height: var(--hadron-usable-h, calc(100dvh - 58px)) !important;
-  max-height: var(--hadron-usable-h, calc(100dvh - 58px)) !important;
   width: 100% !important;
   max-width: none !important;
   padding: 8px !important;
-  align-items: stretch !important;
-  overflow: hidden !important;
 }
 
 body.hadron-view-calendario main {

@@ -1,3 +1,10 @@
+## [1.5.1-nightly.14] - 2026-12-18
+### Agregado y Mejorado (Sprints A y B)
+- **Sincronización automática P2P con Iroh (`p2p_sync.rs` + `hadron_v150_sync_hub.js`):** Motor QUIC cifrado de extremo a extremo (TLS 1.3) que funciona tanto en la misma Wi-Fi como por Internet/4G sin apps externas ni servidores de datos. Emparejamiento de 1 paso mediante código `hadron-p2p:v1:...`, intercambio bidireccional seguro sobre fusión inteligente de 3 vías (`smart_merge`), auto-sincronización al iniciar y al guardar cambios, y protección de claves privadas en `HadronConfig::sanitized_for_backup()`.
+- **Viewport estático global (`hadron.css` + `hadron_mobile.css`):** Se extendió el ajuste de pantalla completa del Calendario a todas las vistas (Desktop y Android), eliminando el scroll global de página y dejando cada bloque con scroll interno independiente.
+- **Formularios estilo Base de Datos / Ficha de Inspección (`hadron.css` + `hadron_mobile.css`):** Rediseño limpio de campos en Propiedades, Clientes, Consultas y Acciones (filas limpias con foco sutil y tarjetas agrupadas, optimizado especialmente para Android).
+- **Agenda semanal móvil renovada (`hadron_v5_modules.js` + `hadron_mobile.css`):** Nueva tira semanal fija de 7 días (`L M X J V S D`) con navegación rápida (`‹`, `Hoy`, `›`), indicadores por categoría, chips de filtro y feed diario independiente con botón `+ Acción`.
+
 ## [1.5.1-nightly.13] - 2026-12-17
 ### Corregido y Documentado
 - **Fix Rust CI (`E0597`) en `src-tauri/src/lan_sync.rs`:** Se guardó el resultado de `match found.lock()` en una variable local (`peers_out`) antes de retornar en `scan_subnet_tcp_peers` para liberar el `MutexGuard` antes del fin de alcance.

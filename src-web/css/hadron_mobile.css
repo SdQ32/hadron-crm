@@ -1406,3 +1406,290 @@ html[data-viewport="mobile"][data-screen-class="compact"] #hadronMobileTopPill {
 html[data-viewport="mobile"][data-screen-class="compact"] .hm-tab-label {
   font-size: 9.5px;
 }
+
+/* ========================================================================= */
+/* HADRON v1.5.1-nightly.14 — T-05 Viewport Estático Global, T-06 Fichas     */
+/* estilo Base de Datos y T-07 Agenda Semanal Móvil (Tira fija 7 días)       */
+/* ========================================================================= */
+
+/* T-05: Viewport estático en TODAS las vistas móviles (bloques con scroll interno) */
+html[data-viewport="mobile"],
+html[data-viewport="mobile"] body {
+  height: var(--hadron-vh, 100dvh) !important;
+  max-height: var(--hadron-vh, 100dvh) !important;
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+html[data-viewport="mobile"] #hadronAppShell {
+  height: var(--hadron-usable-h, calc(100dvh - 126px)) !important;
+  max-height: var(--hadron-usable-h, calc(100dvh - 126px)) !important;
+  overflow: hidden !important;
+  padding: 6px !important;
+}
+
+html[data-viewport="mobile"] #hadronAppShell > main {
+  height: 100% !important;
+  max-height: 100% !important;
+  overflow: hidden !important;
+}
+
+html[data-viewport="mobile"] #hadronAppShell > main > section:not(.hidden) {
+  height: 100% !important;
+  max-height: 100% !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 18px !important;
+}
+
+/* T-06: Estética de formularios tipo "Base de Datos / Ficha de Inspección" en Android */
+html[data-viewport="mobile"] #propDetailPane,
+html[data-viewport="mobile"] #clientDetailPane,
+html[data-viewport="mobile"] #inquiryDetailPane,
+html[data-viewport="mobile"] #formProp,
+html[data-viewport="mobile"] #formClient,
+html[data-viewport="mobile"] #formInquiry,
+html[data-viewport="mobile"] #formAddWeekAction {
+  --hm-field-bg: rgba(255, 255, 255, 0.025);
+  --hm-field-line: rgba(255, 255, 255, 0.09);
+}
+
+html[data-viewport="mobile"] #propDetailPane .cu-card,
+html[data-viewport="mobile"] #clientDetailPane .cu-card,
+html[data-viewport="mobile"] #inquiryDetailPane .cu-card,
+html[data-viewport="mobile"] #formProp .cu-elevated,
+html[data-viewport="mobile"] #formClient .cu-elevated,
+html[data-viewport="mobile"] #formInquiry .cu-elevated {
+  background: rgba(28, 28, 32, 0.88) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 16px !important;
+  box-shadow: none !important;
+}
+
+html[data-viewport="mobile"] #propDetailPane label,
+html[data-viewport="mobile"] #clientDetailPane label,
+html[data-viewport="mobile"] #inquiryDetailPane label,
+html[data-viewport="mobile"] #formProp label,
+html[data-viewport="mobile"] #formClient label,
+html[data-viewport="mobile"] #formInquiry label,
+html[data-viewport="mobile"] #formAddWeekAction label {
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.04em !important;
+  text-transform: uppercase !important;
+  color: #8e8e93 !important;
+  margin-bottom: 3px !important;
+}
+
+html[data-viewport="mobile"] #propDetailPane .cu-input,
+html[data-viewport="mobile"] #clientDetailPane .cu-input,
+html[data-viewport="mobile"] #inquiryDetailPane .cu-input,
+html[data-viewport="mobile"] #formProp .cu-input,
+html[data-viewport="mobile"] #formClient .cu-input,
+html[data-viewport="mobile"] #formInquiry .cu-input,
+html[data-viewport="mobile"] #formAddWeekAction .cu-input {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid var(--hm-field-line, rgba(255, 255, 255, 0.1)) !important;
+  border-radius: 0 !important;
+  padding: 8px 2px !important;
+  font-size: 14.5px !important;
+  font-weight: 500 !important;
+  color: #f5f5f7 !important;
+  min-height: 40px !important;
+}
+
+html[data-viewport="mobile"] #propDetailPane textarea.cu-input,
+html[data-viewport="mobile"] #clientDetailPane textarea.cu-input,
+html[data-viewport="mobile"] #inquiryDetailPane textarea.cu-input,
+html[data-viewport="mobile"] #formProp textarea.cu-input,
+html[data-viewport="mobile"] #formClient textarea.cu-input,
+html[data-viewport="mobile"] #formInquiry textarea.cu-input,
+html[data-viewport="mobile"] #formAddWeekAction textarea.cu-input {
+  background: var(--hm-field-bg, rgba(255, 255, 255, 0.03)) !important;
+  border: 1px solid var(--hm-field-line, rgba(255, 255, 255, 0.08)) !important;
+  border-radius: 12px !important;
+  padding: 10px 12px !important;
+  line-height: 1.45 !important;
+}
+
+html[data-viewport="mobile"] #propDetailPane .cu-input:focus,
+html[data-viewport="mobile"] #clientDetailPane .cu-input:focus,
+html[data-viewport="mobile"] #inquiryDetailPane .cu-input:focus,
+html[data-viewport="mobile"] #formProp .cu-input:focus,
+html[data-viewport="mobile"] #formClient .cu-input:focus,
+html[data-viewport="mobile"] #formInquiry .cu-input:focus,
+html[data-viewport="mobile"] #formAddWeekAction .cu-input:focus {
+  border-bottom-color: #0a84ff !important;
+  background: rgba(10, 132, 255, 0.06) !important;
+  box-shadow: none !important;
+}
+
+/* T-07: Agenda Semanal Móvil — Tira fija de 7 días + Feed diario independiente */
+html[data-viewport="mobile"] #sectionAgenda:not(.hidden) {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+}
+
+html[data-viewport="mobile"] #sectionAgenda #wkBoardColsGrid,
+html[data-viewport="mobile"] #sectionAgenda > .cu-card:first-child {
+  display: none !important;
+}
+
+html[data-viewport="mobile"] #mobileGcalAgenda {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  overflow: hidden !important;
+  gap: 8px !important;
+}
+
+html[data-viewport="mobile"] .hm-wk-sticky-top {
+  flex: 0 0 auto;
+  background: rgba(22, 22, 26, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 16px;
+  padding: 10px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+html[data-viewport="mobile"] .hm-wk-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+html[data-viewport="mobile"] .hm-wk-nav-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f5f5f7;
+  font-size: 16px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+html[data-viewport="mobile"] .hm-gcal-strip {
+  display: grid !important;
+  grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+}
+
+html[data-viewport="mobile"] .hm-gcal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 2px;
+  border-radius: 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+html[data-viewport="mobile"] .hm-gcal-day.is-today:not(.is-selected) {
+  border-color: rgba(10, 132, 255, 0.45);
+  background: rgba(10, 132, 255, 0.09);
+}
+
+html[data-viewport="mobile"] .hm-gcal-day.is-selected {
+  background: #0a84ff !important;
+  border-color: #64d2ff !important;
+  box-shadow: 0 4px 14px rgba(10, 132, 255, 0.35);
+}
+
+html[data-viewport="mobile"] .hm-gcal-dn {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #8e8e93;
+  line-height: 1;
+}
+
+html[data-viewport="mobile"] .hm-gcal-day.is-selected .hm-gcal-dn {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+html[data-viewport="mobile"] .hm-gcal-num {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f5f5f7;
+  line-height: 1.1;
+}
+
+html[data-viewport="mobile"] .hm-gcal-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 6px;
+}
+
+html[data-viewport="mobile"] .hm-gcal-microdot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+html[data-viewport="mobile"] .hm-wk-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+html[data-viewport="mobile"] .hm-wk-filter-row::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-viewport="mobile"] .hm-wk-chip {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #aeaeb2;
+}
+
+html[data-viewport="mobile"] .hm-wk-chip.active {
+  background: rgba(10, 132, 255, 0.22);
+  border-color: rgba(10, 132, 255, 0.55);
+  color: #ffffff;
+}
+
+html[data-viewport="mobile"] .hm-wk-feed-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 2px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+html[data-viewport="mobile"] .hm-gcal-item {
+  background: rgba(28, 28, 32, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-left-width: 3.5px;
+  border-radius: 14px;
+  padding: 11px 12px;
+}
