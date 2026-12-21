@@ -2,7 +2,7 @@
 <html lang="es" class="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>HADRON</title>
   <link rel="icon" type="image/x-icon" href="/favicon.ico" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -24,20 +24,24 @@
     <div class="cu-card shadow-2xl max-w-md w-full p-6 space-y-4">
       <div class="flex items-center gap-3.5">
         <div class="cu-spinner shrink-0"></div>
-        <div class="min-w-0">
-          <div id="loadingTitle" class="text-sm font-semibold text-white">Procesando...</div>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center justify-between gap-2">
+            <div id="loadingTitle" class="text-sm font-semibold text-white truncate">Procesando...</div>
+            <span id="loadingProgressPct" class="text-xs font-bold text-[#64d2ff] tabular-nums hidden">0%</span>
+          </div>
           <div id="loadingSub" class="text-xs text-[#98989d] truncate">Actualizando base de datos SQLite</div>
         </div>
       </div>
-      <div class="w-full h-1.5 bg-[#2c2c2e] rounded-full overflow-hidden">
-        <div class="h-full bg-[#0a84ff] rounded-full animate-indeterminate"></div>
+      <div class="w-full h-2 bg-[#2c2c2e] rounded-full overflow-hidden">
+        <div id="loadingProgressBar" class="h-full bg-[#0a84ff] rounded-full animate-indeterminate" style="transition: width 0.28s ease;"></div>
       </div>
+      <div id="loadingProgressStep" class="text-[11px] text-[#98989d] hidden"></div>
     </div>
   </div>
 
   <!-- Minimalist Cupertino Glass Header -->
   <header class="cu-glass sticky top-0 z-30">
-    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+    <div class="w-full max-w-none mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
       <!-- Minimalist Brand Mark: Proyecto: hadron (RAÍZ) -->
       <div id="brandStatusTooltip" class="flex items-center gap-2.5 min-w-0 cursor-default" title="Todo guardado">
         <div class="w-8 h-8 rounded-[10px] bg-gradient-to-br from-[#0a84ff] to-[#5e5ce6] flex items-center justify-center shrink-0 shadow-md shadow-blue-500/20">
@@ -96,9 +100,24 @@
           <button type="button" data-main-tab="notas" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5">
             <i data-lucide="file-text" class="w-3.5 h-3.5"></i><span>Notas</span>
           </button>
-          <button type="button" data-main-tab="archivos" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5 whitespace-nowrap">
-            <i data-lucide="folder-sync" class="w-4 h-4 shrink-0"></i><span>Archivos y Exportaciones</span>
-          </button>
+          <div id="navArchivosWrap" class="hadron-nav-dd-wrap relative">
+            <button type="button" data-main-tab="archivos" class="main-tab-btn hadron-nav-tab inline-flex items-center gap-1.5 whitespace-nowrap">
+              <i data-lucide="folder-sync" class="w-4 h-4 shrink-0"></i><span>Archivos y Exportaciones</span>
+              <i data-lucide="chevron-down" class="w-3 h-3 opacity-60"></i>
+            </button>
+            <div id="navArchivosDropdown" class="hadron-nav-dropdown hadron-nav-dropdown-wide" role="menu">
+              <button type="button" data-nav-arch-view="files" class="hadron-nav-dropdown-item active">
+                <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+                <span>Importación, Excel y Logs</span>
+                <span class="hadron-dd-dot"></span>
+              </button>
+              <button type="button" data-nav-arch-view="sync" class="hadron-nav-dropdown-item">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                <span>Sincronización y Backups</span>
+                <span class="hadron-dd-dot"></span>
+              </button>
+            </div>
+          </div>
           <span id="mainNavUnderline"></span>
         </div>
 
@@ -176,7 +195,7 @@
     </div>
   </header>
 
-  <div class="max-w-[1680px] w-full mx-auto px-3 sm:px-4 pt-2 pb-4 flex-1 flex flex-col xl:flex-row gap-3.5 items-start">
+  <div id="hadronAppShell" class="w-full max-w-none mx-auto px-2.5 sm:px-3.5 pt-2 pb-3 flex-1 flex flex-col xl:flex-row gap-3 items-start">
   <main class="flex-1 min-w-0 w-full space-y-2.5">
 
     <!-- ===================================================================== -->
@@ -368,13 +387,23 @@
                 </div>
               </div>
 
-              <!-- Control de Visitas Web (ordenado por Desde) -->
+              <!-- Control de Visitas Web (con origen, suma total y comparativa mensual) -->
               <div class="cu-elevated p-4 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <h3 class="text-xs font-semibold uppercase tracking-wider text-[#98989d]">Control de visitas web (ordenado por fecha Desde)</h3>
+                  <h3 class="text-xs font-semibold uppercase tracking-wider text-[#98989d]">Control de visitas web por origen (comparativa mes a mes)</h3>
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <input id="vpFrom" type="date" class="cu-input px-2 py-1 text-xs" />
-                    <input id="vpTo" type="date" class="cu-input px-2 py-1 text-xs" />
+                    <input id="vpFrom" type="date" class="cu-input px-2 py-1 text-xs" title="Fecha desde" />
+                    <input id="vpTo" type="date" class="cu-input px-2 py-1 text-xs" title="Fecha hasta" />
+                    <input id="vpSource" type="text" list="vpSourcePresets" placeholder="Origen (ej. Zonaprop)" class="cu-input w-36 px-2 py-1 text-xs" />
+                    <datalist id="vpSourcePresets">
+                      <option value="Zonaprop"></option>
+                      <option value="Argenprop"></option>
+                      <option value="Mercado Libre"></option>
+                      <option value="Instagram / Facebook"></option>
+                      <option value="Web propia"></option>
+                      <option value="WhatsApp"></option>
+                      <option value="Cartel / Referido"></option>
+                    </datalist>
                     <input id="vpCount" type="number" min="0" placeholder="Visitas" class="cu-input w-20 px-2 py-1 text-xs font-mono-code" />
                     <button id="btnAddVp" type="button" class="cu-btn-primary px-2.5 py-1 text-xs font-semibold">+ Período</button>
                     <button id="btnAddVisitReminder" type="button" class="cu-btn-secondary px-2.5 py-1 text-xs font-semibold text-[#ff9f0a]" title="Crear tarea recordatorio para controlar visitas y armar exposición">+ Recordatorio</button>
@@ -383,11 +412,12 @@
                 <div class="overflow-x-auto">
                   <table class="w-full text-xs text-left border-collapse">
                     <thead class="text-[#98989d] border-b border-white/10">
-                      <tr><th class="py-1.5 px-2">Desde</th><th class="py-1.5 px-2">Hasta</th><th class="py-1.5 px-2 text-right">Días</th><th class="py-1.5 px-2 text-right">Visitas</th><th class="py-1.5 px-2 text-right">Var.</th><th class="py-1.5 px-2 w-8"></th></tr>
+                      <tr><th class="py-1.5 px-2">Desde</th><th class="py-1.5 px-2">Hasta</th><th class="py-1.5 px-2">Origen</th><th class="py-1.5 px-2 text-right">Días</th><th class="py-1.5 px-2 text-right">Visitas</th><th class="py-1.5 px-2 text-right">Var.</th><th class="py-1.5 px-2 w-8"></th></tr>
                     </thead>
                     <tbody id="vpList" class="divide-y divide-white/5"></tbody>
                   </table>
                 </div>
+                <div id="vpMonthlySummary" class="hidden pt-2 border-t border-white/10 space-y-2.5"></div>
               </div>
 
               <!-- Consultas por Canal + Control Mensual -->
@@ -469,7 +499,6 @@
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                   <label class="text-[11px] text-[#98989d]">Texto de publicación (informativo y sobrio)</label>
                   <div class="flex flex-wrap items-center gap-1.5">
-                    <button id="btnOpenPropPhotosFolder" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-semibold text-[#64d2ff]">Abrir carpeta de fotos</button>
                     <button id="btnGeminiOne" type="button" class="px-2.5 py-1 text-[11px] font-semibold bg-[#5e5ce6] hover:brightness-110 text-white rounded-lg">Depurar con Gemini</button>
                     <button type="button" data-copy="mpPostText" class="copy-btn cu-btn-secondary px-2.5 py-1 text-[11px] font-medium">Copiar texto</button>
                   </div>
@@ -606,6 +635,9 @@
                   </button>
                   <button id="btnSyncPropertyPhotos" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5" title="Releer fotos de la carpeta y distribuirlas físicamente en categorías y descartadas">
                     <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>Refrescar y ordenar fotos</span>
+                  </button>
+                  <button id="btnOpenPropPhotosFolder" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-medium text-[#64d2ff] inline-flex items-center gap-1.5" title="Abrir la carpeta física de fotos de esta propiedad">
+                    <i data-lucide="folder-open" class="w-3.5 h-3.5"></i><span>Abrir carpeta de fotos</span>
                   </button>
                   <input id="manualPhotoInput" type="file" accept="image/*" multiple class="hidden" />
                   <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Hacé clic en cualquier foto para incluirla o descartarla.">?</button>
@@ -1104,44 +1136,32 @@
     <!-- MAIN TAB 3: SUBIDA DE ARCHIVOS (DEDICATED VIEW)                       -->
     <!-- ===================================================================== -->
     <section id="sectionArchivos" class="hidden space-y-2.5">
-      <div class="cu-card p-6 space-y-5">
-        <div class="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div class="flex items-center gap-1.5">
-              <h2 class="text-base font-semibold text-white">Importación y Carga de Propiedades</h2>
-              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Motor de tareas asíncronas en segundo plano: procesa carpetas de 3.900+ archivos, archivos comprimidos (.ZIP, .7z, .RAR), PDFs multipágina y páginas web guardadas (HTML + _files) filtrando duplicados, logos, QR y teselas del mapa.">?</button>
-            </div>
+      <div class="cu-card p-6 space-y-4">
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-1.5">
+            <h2 class="text-base font-semibold text-white">Receptor de Archivos e Importación</h2>
+            <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Arrastrá o seleccioná carpetas completas, archivos comprimidos (.ZIP, .7z, .RAR), PDFs, HTML + _files o notas Markdown (.md). Las notas .md se importan directo al módulo de Notas.">?</button>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <button id="btnImportMdFromFiles" type="button" class="cu-btn-secondary px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5" title="Importar notas Markdown (.md) desde Obsidian, Logseq o Notion a la categoría General">
-              <i data-lucide="file-text" class="w-3.5 h-3.5 text-[#64d2ff]"></i><span>Importar Notas (.md)</span>
-            </button>
-            <input id="inputImportMdFromFiles" type="file" accept=".md,.markdown,text/markdown,text/plain" multiple class="hidden" />
-            <button id="btnGoManualFromUpload" type="button" class="cu-btn-secondary px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
-            <i data-lucide="plus" class="w-3.5 h-3.5 text-[#0a84ff]"></i><span>O crear propiedad manualmente</span>
-          </button>
-          </div>
+          <input id="inputImportMdFromFiles" type="file" accept=".md,.markdown,text/markdown,text/plain" multiple class="hidden" />
         </div>
 
-        <div id="dropZone" class="border-2 border-dashed border-white/15 hover:border-[#0a84ff] bg-[#141416] rounded-2xl p-10 text-center transition-colors space-y-4">
+        <div id="dropZone" class="border-2 border-dashed border-white/15 hover:border-[#0a84ff] bg-[#141416] rounded-2xl p-8 sm:p-10 text-center transition-colors space-y-4">
           <div class="w-14 h-14 rounded-2xl bg-[#0a84ff]/15 text-[#0a84ff] mx-auto flex items-center justify-center">
             <i data-lucide="upload-cloud" class="w-7 h-7"></i>
           </div>
-          <div>
+          <div class="space-y-1">
             <div class="inline-flex items-center justify-center gap-1.5">
-              <p class="text-sm font-semibold text-white">Arrastrá acá archivos PDF, carpetas HTML + _files o un archivo .ZIP</p>
-              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Los archivos originales se respaldan en backups_fuentes/ y se fusionan automáticamente por código RAIZ-xxxx.">?</button>
+              <p class="text-sm font-semibold text-white">Arrastrá acá archivos, carpetas, comprimidos (.ZIP / .7z / .RAR), PDF, HTML o notas .md</p>
+              <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Los archivos originales se respaldan en backups_fuentes/ y se fusionan automáticamente por código RAIZ-xxxx. Los archivos .md se agregan directo a Notas.">?</button>
             </div>
+            <p class="text-[11px] text-[#98989d]">Detección automática de propiedades, fotos, comprimidos y notas Markdown</p>
           </div>
-          <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-            <button id="btnSystemFolder" type="button" class="cu-btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
-              <i data-lucide="folder-open" class="w-4 h-4"></i><span>Cargar carpeta de archivos</span>
+          <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+            <button id="btnSystemFolder" type="button" class="cu-btn-primary px-5 py-2.5 text-xs font-semibold inline-flex items-center gap-2">
+              <i data-lucide="folder-open" class="w-4 h-4"></i><span>Seleccionar carpeta para cargar</span>
             </button>
-            <button id="btnSystemZip" type="button" class="px-4 py-2 text-xs font-semibold rounded-[10px] bg-[#5e5ce6] hover:brightness-110 text-white inline-flex items-center gap-1.5">
-              <i data-lucide="file-archive" class="w-4 h-4"></i><span>Cargar comprimido (.ZIP / .7z / .RAR)</span>
-            </button>
-            <button id="btnSystemFiles" type="button" class="cu-btn-secondary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
-              <i data-lucide="files" class="w-4 h-4"></i><span>Elegir PDF / HTML sueltos</span>
+            <button id="btnSystemFiles" type="button" class="cu-btn-secondary px-5 py-2.5 text-xs font-semibold inline-flex items-center gap-2">
+              <i data-lucide="file-up" class="w-4 h-4"></i><span>Seleccionar archivo a cargar</span>
             </button>
           </div>
         </div>
@@ -1165,7 +1185,7 @@
         </div>
       </div>
 
-      <!-- EXPORTACIONES (Excel Ejecutivo) -->
+      <!-- EXPORTACIONES (Excel de Cartelera de Propiedades + Excel Global + Historial) -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="cu-card p-5 flex flex-col justify-between space-y-4 md:col-span-2">
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1173,14 +1193,22 @@
               <div class="w-10 h-10 rounded-xl bg-[#30d158]/15 text-[#30d158] flex items-center justify-center shrink-0">
                 <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
               </div>
-              <div class="flex items-center gap-1.5">
-                <h3 class="text-sm font-semibold text-white">Excel Ejecutivo (.XLSX)</h3>
-                <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Genera el libro con Dashboard navegable, Base de Datos con precios separados en USD y ARS, hojas de Exposición con gráficos nativos y PMKT.">?</button>
+              <div>
+                <div class="flex items-center gap-1.5">
+                  <h3 class="text-sm font-semibold text-white">Exportador de Excel (.XLSX)</h3>
+                  <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Excel de Cartelera genera el libro completo de propiedades (Dashboard, USD/ARS, Exposición y PMKT). Excel Global reúne TODAS las bases del CRM en un único archivo multi-hoja.">?</button>
+                </div>
+                <p class="text-[11px] text-[#98989d]">Guardados automáticamente en la subcarpeta <span class="font-mono-code text-[#d1d1d6]">exportaciones/</span></p>
               </div>
             </div>
-            <button id="btnExportExcel" type="button" class="cu-btn-green px-5 py-2.5 text-xs font-semibold inline-flex items-center justify-center gap-2">
-              <i data-lucide="file-spreadsheet" class="w-4 h-4"></i><span>Exportar Excel Ejecutivo</span>
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btnExportExcel" type="button" class="cu-btn-green px-4 py-2.5 text-xs font-semibold inline-flex items-center justify-center gap-2">
+                <i data-lucide="file-spreadsheet" class="w-4 h-4"></i><span>Excel de Cartelera de Propiedades</span>
+              </button>
+              <button id="btnExportExcelGlobal" type="button" class="cu-btn-primary px-4 py-2.5 text-xs font-semibold inline-flex items-center justify-center gap-2">
+                <i data-lucide="layers" class="w-4 h-4"></i><span>Exportar Excel Global</span>
+              </button>
+            </div>
           </div>
           <div class="pt-3 border-t border-white/10 space-y-2">
             <div class="flex items-center gap-1.5">
@@ -1208,28 +1236,46 @@
               </button>
             </div>
           </div>
+
+          <!-- Historial de Exportaciones (.XLSX presentes en exportaciones/) -->
+          <div class="pt-3 border-t border-white/10 space-y-2.5">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Historial de Exportaciones</span>
+                <span id="exportsHistoryCount" class="text-[10px] font-mono-code px-2 py-0.5 rounded-full bg-white/10 text-[#d1d1d6]">0 archivos</span>
+              </div>
+              <button id="btnRefreshExportsHistory" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-medium inline-flex items-center gap-1">
+                <i data-lucide="refresh-cw" class="w-3 h-3"></i><span>Actualizar historial</span>
+              </button>
+            </div>
+            <div id="exportsHistoryList" class="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
+              <div class="text-xs text-[#8e8e93] py-2">Sin exportaciones registradas en <span class="font-mono-code">exportaciones/</span> todavía.</div>
+            </div>
+          </div>
         </div>
       </div>
 
-      <!-- Diagnostic Log Center -->
-      <div class="cu-card p-5 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-3">
+      <!-- Diagnostic Log Center (Minimizable, contraído por defecto) -->
+      <div class="cu-card p-4 space-y-3">
+        <div id="logsCollapsibleHeader" class="flex flex-wrap items-center justify-between gap-3 cursor-pointer select-none">
           <div class="flex items-center gap-2.5">
-            <div class="w-9 h-9 rounded-xl bg-[#ff9f0a]/15 text-[#ff9f0a] flex items-center justify-center">
+            <div class="w-8 h-8 rounded-xl bg-[#ff9f0a]/15 text-[#ff9f0a] flex items-center justify-center">
               <i data-lucide="terminal" class="w-4 h-4"></i>
             </div>
-            <div>
-              <div class="flex items-center gap-1.5">
-                <h3 class="text-sm font-semibold text-white">Centro de Logs y Diagnóstico de Errores</h3>
-                <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Registra automáticamente errores de Python, endpoints, importaciones y JavaScript en logs/crm_inmobiliario.log.">?</button>
-              </div>
+            <div class="flex items-center gap-2">
+              <h3 class="text-sm font-semibold text-white">Centro de Logs y Diagnóstico</h3>
+              <span id="logsLastUpdated" class="text-[10px] font-mono-code text-[#8e8e93]"></span>
             </div>
           </div>
-          <div class="flex items-center gap-2 flex-wrap">
+          <button id="btnToggleLogsPanel" type="button" class="cu-btn-secondary p-1.5 rounded-lg inline-flex items-center justify-center text-[#98989d] hover:text-white" aria-expanded="false" aria-label="Expandir o minimizar logs" title="Expandir o minimizar logs">
+            <i id="logsToggleChevron" data-lucide="chevron-down" class="w-4 h-4 transition-transform duration-200"></i>
+          </button>
+        </div>
+        <div id="logsCollapsibleBody" class="hidden space-y-3 pt-2 border-t border-white/10">
+          <div class="flex items-center justify-end gap-2 flex-wrap">
             <select id="logLevelFilter" class="cu-input px-2.5 py-1.5 text-xs">
               <option value="ALL">Todos los eventos</option><option value="ERROR">Solo Errores</option><option value="WARNING">Advertencias</option><option value="INFO">Info</option>
             </select>
-            <span id="logsLastUpdated" class="text-[10px] font-mono-code text-[#8e8e93]"></span>
             <button id="btnRefreshLogs" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5">
               <i data-lucide="refresh-cw" class="w-3 h-3"></i><span>Actualizar</span>
             </button>
@@ -1237,9 +1283,9 @@
               <i data-lucide="file-text" class="w-3.5 h-3.5"></i><span>Exportar Reporte de Logs (.txt)</span>
             </button>
           </div>
-        </div>
-        <div id="logViewerBox" class="bg-[#0d0d0f] border border-white/10 rounded-xl p-3 font-mono-code text-[11px] leading-relaxed text-[#d1d1d6] max-h-72 overflow-y-auto space-y-1">
-          <div class="text-[#98989d]">Cargando registros diagnósticos...</div>
+          <div id="logViewerBox" class="bg-[#0d0d0f] border border-white/10 rounded-xl p-3 font-mono-code text-[11px] leading-relaxed text-[#d1d1d6] max-h-72 overflow-y-auto space-y-1">
+            <div class="text-[#98989d]">Cargando registros diagnósticos...</div>
+          </div>
         </div>
       </div>
     </section>
@@ -1803,14 +1849,12 @@
     <div class="cu-card shadow-2xl max-w-lg w-full p-6 space-y-4 my-auto">
       <div class="flex items-center justify-between border-b border-white/10 pb-3">
         <div class="flex items-center gap-2">
-          <span class="text-[#ff9f0a] text-base">🛡️</span>
-          <h3 class="text-sm font-semibold text-white">Recuperación de Backup selectivo</h3>
+          <span class="text-[#0a84ff] text-base">📦</span>
+          <h3 class="text-sm font-semibold text-white">Importar / Restaurar Paquete (.ZIP)</h3>
+          <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Todos los módulos vienen marcados por defecto para una restauración completa. Podés destildar los que no quieras modificar. HADRON crea un respaldo preventivo automático antes de aplicar los cambios.">?</button>
         </div>
         <button id="btnCloseSelRestoreModal" type="button" class="text-[#98989d] hover:text-white text-lg font-bold px-2">×</button>
       </div>
-      <p class="text-xs text-[#aeaeb2] leading-relaxed">
-        Elegí qué módulos querés recuperar desde un archivo <code class="font-mono-code text-[#64d2ff]">.ZIP</code> de respaldo sin tocar tus propiedades ni el resto del sistema. HADRON creará un backup preventivo automático antes de aplicar los cambios.
-      </p>
       <div class="space-y-2 cu-elevated p-3.5">
         <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d] mb-1">Módulos a recuperar</div>
         <label class="flex items-center gap-2.5 text-xs text-white cursor-pointer"><input type="checkbox" class="sel-restore-mod accent-[#0a84ff]" value="properties" checked /><span><strong>Cartera de Propiedades</strong> (fichas y fotos)</span></label>
@@ -1969,35 +2013,6 @@
         </button>
       </div>
 
-      <!-- GRUPO 4: RESPALDOS Y MANTENIMIENTO (EXCLUSIVO DE OPCIONES) -->
-      <div data-opt-group="respaldos" class="cu-elevated p-4 space-y-3">
-        <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Respaldos manuales (.ZIP legible)</div>
-        <div class="grid grid-cols-2 gap-2">
-          <button id="btnOptBackupExport" type="button" class="cu-btn-primary py-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
-            <i data-lucide="archive" class="w-3.5 h-3.5"></i><span>Crear Backup (.ZIP)</span>
-          </button>
-          <button id="btnOptBackupRestore" type="button" class="cu-btn-secondary py-2 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
-            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i><span>Restaurar Backup (.ZIP)</span>
-          </button>
-        </div>
-        <div class="rounded-lg border border-[#ff9f0a]/30 bg-[#ff9f0a]/10 px-3 py-2 text-[11px] leading-relaxed text-[#ffd699]">
-          <strong>Recomendación:</strong> guardá tus backups fuera de la carpeta de datos (por ejemplo en Escritorio, Documentos o un pendrive/nube). Si los dejás dentro de la carpeta de datos, el desinstalador puede borrarlos.
-        </div>
-      </div>
-
-      <div data-opt-group="respaldos" class="cu-elevated p-4 space-y-2.5">
-        <div class="flex items-center gap-1.5">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Compresión y mantenimiento</div>
-          <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Archiva en frío (.zip en archivo_frio/) SOLO las fotos descartadas manualmente y las fotos secundarias de propiedades Vendidas (nunca toca fotos activas de propiedades en comercialización) y compacta SQLite. Podés revertirlo en cualquier momento con el botón Revertir optimización.">?</button>
-        </div>
-        <button id="btnOptimizeStorage" type="button" class="cu-btn-secondary w-full py-2 text-xs font-semibold text-[#30d158] inline-flex items-center justify-center gap-1.5">
-          <i data-lucide="minimize-2" class="w-3.5 h-3.5"></i><span>Optimizar y Comprimir Base de Datos</span>
-        </button>
-        <button id="btnRevertOptimization" type="button" class="cu-btn-secondary w-full py-2 text-xs font-semibold text-[#64d2ff] inline-flex items-center justify-center gap-1.5">
-          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i><span>Revertir optimización (recuperar fotos en frío)</span>
-        </button>
-        <div id="optimizeResultBox" class="hidden text-[11px] font-mono-code text-[#64d2ff] bg-black/40 border border-white/10 rounded-lg p-2"></div>
-      </div>
 
       <!-- Pie fijo del modal de Opciones -->
       <div id="optionsModalFooter" class="flex justify-end gap-2 pt-3 border-t border-white/10 shrink-0">
@@ -2125,7 +2140,7 @@
     <div class="cu-card shadow-2xl max-w-xl w-full overflow-hidden border border-white/15">
       <div class="flex items-center gap-2.5 px-4 py-3 border-b border-white/10">
         <i data-lucide="search" class="w-4 h-4 text-[#0a84ff] shrink-0"></i>
-        <input id="cmdPaletteInput" type="text" autocomplete="off" placeholder="Buscar propiedades, clientes, consultas, notas, tareas o ejecutar acciones..." class="w-full bg-transparent text-sm text-white placeholder-[#8e8e93] outline-none" />
+        <input id="cmdPaletteInput" type="text" autocomplete="off" placeholder="Buscar propiedades (ej. 'apto crédito', barrio, precio), clientes, consultas, notas o acciones..." class="w-full bg-transparent text-sm text-white placeholder-[#8e8e93] outline-none" />
         <button id="btnCloseCommandPalette" type="button" class="text-[11px] font-mono-code px-1.5 py-0.5 rounded bg-white/10 text-[#aeaeb2] hover:text-white">ESC</button>
       </div>
       <div id="cmdPaletteResults" class="max-h-[55vh] overflow-y-auto p-2 space-y-0.5"></div>
@@ -2319,7 +2334,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.5.0-b</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.5.1</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>

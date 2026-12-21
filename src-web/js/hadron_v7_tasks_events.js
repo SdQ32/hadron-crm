@@ -745,6 +745,7 @@
       } else {
         item.done = !!checked;
       }
+      item.updatedAt = new Date().toISOString();
       this.app.markDirty();
       if (window.HadronV6 && window.HadronV6.renderFilteredTasks) window.HadronV6.renderFilteredTasks();
       if (window.HadronV6 && window.HadronV6.renderCalendar) window.HadronV6.renderCalendar();

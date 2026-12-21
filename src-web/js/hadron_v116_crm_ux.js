@@ -356,16 +356,10 @@
       leftPane.appendChild(weekBtns);
     }
 
-    // Franja interactiva de los 7 días de la semana (clic en un día abre el modal flotante con esa fecha)
-    const dayStripWrap = document.createElement('div');
-    dayStripWrap.className = 'space-y-1.5 pt-1 border-t border-white/10';
-    dayStripWrap.innerHTML = `
-      <div class="flex items-center justify-between text-[11px] text-[#98989d]">
-        <span>Tocá un día de la semana (o la semana activa) para registrar acciones en la ventana flotante</span>
-      </div>
-      <div id="wkDayButtonsStrip" class="grid grid-cols-7 gap-1.5"></div>
-    `;
-    leftPane.appendChild(dayStripWrap);
+    const hintRow = document.createElement('div');
+    hintRow.className = 'text-[11px] text-[#98989d] pt-1 border-t border-white/10';
+    hintRow.textContent = 'Tip: hacé doble clic en cualquier día del calendario semanal o usá "+ Registrar acción" para cargar actividades.';
+    leftPane.appendChild(hintRow);
     split50.appendChild(leftPane);
 
     // Contenedor de vista de Gráficos Semanales (oculto por defecto)

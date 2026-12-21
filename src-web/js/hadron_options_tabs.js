@@ -30,7 +30,6 @@
       <button type="button" class="cu-seg-btn active px-3 py-1.5" data-opt-tab="general">⚡ General</button>
       <button type="button" class="cu-seg-btn px-3 py-1.5" data-opt-tab="identidad">🪪 Identidad e IA</button>
       <button type="button" class="cu-seg-btn px-3 py-1.5" data-opt-tab="apariencia">🎨 Apariencia</button>
-      <button type="button" class="cu-seg-btn px-3 py-1.5" data-opt-tab="respaldos">💾 Respaldos</button>
       <button type="button" class="cu-seg-btn px-3 py-1.5" data-opt-tab="atajos">⌨️ Atajos</button>
     `;
 
@@ -42,7 +41,6 @@
       general: document.createElement('div'),
       identidad: document.createElement('div'),
       apariencia: document.createElement('div'),
-      respaldos: document.createElement('div'),
       atajos: document.createElement('div')
     };
 
@@ -145,13 +143,6 @@
         node.querySelector('#workspacePathLabel')
       ) {
         return panes.identidad;
-      }
-      // 3. Respaldos y Mantenimiento (Backups .ZIP y Compresión)
-      if (
-        node.querySelector('#btnOptimizeStorage') ||
-        node.querySelector('#btnOptBackupExport')
-      ) {
-        return panes.respaldos;
       }
       // 4. Apariencia (Temas y tipografía)
       const id = (node.id || '').toLowerCase();

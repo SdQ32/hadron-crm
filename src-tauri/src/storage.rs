@@ -14,6 +14,18 @@ pub use crate::constants::{
     MAX_AUTO_SNAPSHOTS_KEPT, SCHEMA_VERSION, WORKSPACE_SUBDIRS,
 };
 
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+pub struct P2pPairedPeer {
+    pub endpoint_id: String,
+    pub device_name: String,
+    #[serde(default)]
+    pub relay_url: Option<String>,
+    #[serde(default)]
+    pub added_at: String,
+    #[serde(default)]
+    pub last_sync_at: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct HadronConfig {
     pub workspace_dir: Option<String>,
@@ -30,6 +42,24 @@ pub struct HadronConfig {
     pub agency_code_prefix: Option<String>,
     #[serde(default)]
     pub pdf_include_broker: Option<bool>,
+    #[serde(default)]
+    pub p2p_device_name: Option<String>,
+    #[serde(default)]
+    pub p2p_secret_hex: Option<String>,
+    #[serde(default)]
+    pub p2p_paired_peers: Option<Vec<P2pPairedPeer>>,
+    #[serde(default)]
+    pub p2p_auto_sync: Option<bool>,
+}
+
+impl HadronConfig {
+    /// Devuelve una copia segura para backups/sync sin exponer la clave privada ni los pares locales.
+    pub fn sanitized_for_backup(&self) -> Self {
+        let mut copy = self.clone();
+        copy.p2p_secret_hex = None;
+        copy.p2p_paired_peers = None;
+        copy
+    }
 }
 
 pub struct WorkspaceStorage {
@@ -40,6 +70,50 @@ pub struct WorkspaceStorage {
 impl WorkspaceStorage {
     pub fn is_mobile() -> bool {
         cfg!(any(target_os = "android", target_os = "ios"))
+    }
+
+    /// Carpeta pública espejo `Documentos/HADRON/` en Android para que PDFs, Excel,
+    /// paquetes de migración y un snapshot de datos sean accesibles desde el gestor de archivos.
+    pub fn public_mirror_dir() -> Option<PathBuf> {
+        if cfg!(target_os = "android") {
+            let primary = PathBuf::from("/storage/emulated/0/Documents/HADRON");
+            if fs::create_dir_all(&primary).is_ok() {
+                return Some(primary);
+            }
+            if let Some(doc_dir) = dirs::document_dir() {
+                let fb = doc_dir.join("HADRON");
+                if fs::create_dir_all(&fb).is_ok() {
+                    return Some(fb);
+                }
+            }
+            None
+        } else {
+            None
+        }
+    }
+
+    /// Copia de forma segura (best-effort) un archivo al espejo público `Documentos/HADRON/<subdir>/<filename>`.
+    pub fn mirror_file_to_public(subdir: &str, filename: &str, bytes: &[u8]) -> Option<PathBuf> {
+        let base = Self::public_mirror_dir()?;
+        let clean_sub: String = subdir
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .collect();
+        let clean_name: String = Path::new(filename)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("archivo")
+            .chars()
+            .filter(|c| !c.is_control() && *c != '/' && *c != '\\')
+            .collect();
+        if clean_name.is_empty() {
+            return None;
+        }
+        let target_dir = if clean_sub.is_empty() { base } else { base.join(clean_sub) };
+        fs::create_dir_all(&target_dir).ok()?;
+        let target = target_dir.join(clean_name);
+        fs::write(&target, bytes).ok()?;
+        Some(target)
     }
 
     pub fn platform_name() -> &'static str {
@@ -289,37 +363,214 @@ impl WorkspaceStorage {
         let mut conn = self.connect()?;
         let tx = conn.transaction().map_err(|e| e.to_string())?;
 
+        let extract_item_id = |v: &Value| -> Option<String> {
+            v.get("id")
+                .or_else(|| v.get("code"))
+                .and_then(|x| x.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+        };
+        let extract_item_ts = |v: &Value| -> String {
+            v.get("updated_at")
+                .or_else(|| v.get("updatedAt"))
+                .or_else(|| v.get("modifiedAt"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        };
+
+        // Cargar tombstones previos y snapshot de IDs/JSON existentes para detectar borrados y ediciones
+        let mut tombstone_map: std::collections::HashMap<(String, String), String> =
+            std::collections::HashMap::new();
+        {
+            let mut stmt = tx
+                .prepare("SELECT payload_json FROM crm_collections WHERE key = 'tombstones'")
+                .map_err(|e| e.to_string())?;
+            if let Ok(raw) = stmt.query_row([], |row| row.get::<_, String>(0)) {
+                if let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(&raw) {
+                    for t in arr {
+                        let col = t.get("collection").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        let iid = t.get("item_id").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        let del = t.get("deleted_at").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        if !col.is_empty() && !iid.is_empty() && !del.is_empty() {
+                            tombstone_map.insert((col.to_string(), iid.to_string()), del.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(Value::Array(in_tombs)) = payload.get("tombstones") {
+            for t in in_tombs {
+                let col = t.get("collection").and_then(|v| v.as_str()).unwrap_or("").trim();
+                let iid = t.get("item_id").and_then(|v| v.as_str()).unwrap_or("").trim();
+                let del = t.get("deleted_at").and_then(|v| v.as_str()).unwrap_or("").trim();
+                if !col.is_empty() && !iid.is_empty() && !del.is_empty() {
+                    let k = (col.to_string(), iid.to_string());
+                    let replace = tombstone_map
+                        .get(&k)
+                        .map(|old| del > old.as_str())
+                        .unwrap_or(true);
+                    if replace {
+                        tombstone_map.insert(k, del.to_string());
+                    }
+                }
+            }
+        }
+
         if let Some(props) = payload.get("properties").and_then(|v| v.as_array()) {
+            let mut prev_props: std::collections::HashMap<String, String> =
+                std::collections::HashMap::new();
+            {
+                let mut stmt = tx
+                    .prepare("SELECT payload_json FROM properties")
+                    .map_err(|e| e.to_string())?;
+                let rows = stmt
+                    .query_map([], |row| row.get::<_, String>(0))
+                    .map_err(|e| e.to_string())?;
+                for r in rows.flatten() {
+                    if let Ok(v) = serde_json::from_str::<Value>(&r) {
+                        if let Some(id_s) = extract_item_id(&v) {
+                            prev_props.insert(id_s, r);
+                        }
+                    }
+                }
+            }
+
+            let mut new_prop_ids: std::collections::HashSet<String> =
+                std::collections::HashSet::new();
             tx.execute("DELETE FROM properties", [])
                 .map_err(|e| e.to_string())?;
             for (idx, p) in props.iter().enumerate() {
-                let code = p
+                let mut item = p.clone();
+                let code = item
                     .get("code")
                     .and_then(|v| v.as_str())
                     .filter(|s| !s.is_empty())
                     .map(|s| s.to_string())
                     .unwrap_or_else(|| format!("RAIZ-{:04}", idx + 1));
-                let id = p
+                let id = item
                     .get("id")
                     .and_then(|v| v.as_str())
                     .unwrap_or(&code)
                     .to_string();
-                let raw = serde_json::to_string(p).map_err(|e| e.to_string())?;
+                new_prop_ids.insert(id.clone());
+                tombstone_map.remove(&("properties".to_string(), id.clone()));
+
+                let mut raw = serde_json::to_string(&item).map_err(|e| e.to_string())?;
+                if let Some(prev_raw) = prev_props.get(&id) {
+                    if prev_raw != &raw {
+                        let prev_ts = serde_json::from_str::<Value>(prev_raw)
+                            .ok()
+                            .map(|pv| extract_item_ts(&pv))
+                            .unwrap_or_default();
+                        let cur_ts = extract_item_ts(&item);
+                        if cur_ts.is_empty() || cur_ts == prev_ts {
+                            if let Some(obj) = item.as_object_mut() {
+                                obj.insert("updatedAt".into(), json!(now_iso));
+                                raw = serde_json::to_string(&item).map_err(|e| e.to_string())?;
+                            }
+                        }
+                    }
+                } else if extract_item_ts(&item).is_empty() {
+                    if let Some(obj) = item.as_object_mut() {
+                        obj.insert("updatedAt".into(), json!(now_iso));
+                        raw = serde_json::to_string(&item).map_err(|e| e.to_string())?;
+                    }
+                }
                 tx.execute(
                     "INSERT OR REPLACE INTO properties (code, id, updated_at, payload_json) VALUES (?1, ?2, ?3, ?4)",
                     params![code, id, now_iso, raw],
                 )
                 .map_err(|e| e.to_string())?;
             }
+            for old_id in prev_props.keys() {
+                if !new_prop_ids.contains(old_id) {
+                    tombstone_map.insert(
+                        ("properties".to_string(), old_id.clone()),
+                        now_iso.clone(),
+                    );
+                }
+            }
         }
 
+        const TRACKED_TOMBSTONE_COLS: [&str; 5] = [
+            "clients",
+            "inquiries",
+            "weekly_activity",
+            "sold_records",
+            "tasks",
+        ];
+
         for ck in DEFAULT_CRM_KEYS {
+            if ck == "tombstones" {
+                continue;
+            }
             if let Some(Value::Array(arr)) = payload.get(ck) {
-                let to_save = if ck == "tasks" {
-                    Value::Array(arr.iter().cloned().map(normalize_task_item).collect())
+                let mut items: Vec<Value> = if ck == "tasks" {
+                    arr.iter().cloned().map(normalize_task_item).collect()
                 } else {
-                    Value::Array(arr.clone())
+                    arr.clone()
                 };
+
+                if TRACKED_TOMBSTONE_COLS.contains(&ck) {
+                    let mut prev_map: std::collections::HashMap<String, String> =
+                        std::collections::HashMap::new();
+                    {
+                        let mut stmt = tx
+                            .prepare("SELECT payload_json FROM crm_collections WHERE key = ?1")
+                            .map_err(|e| e.to_string())?;
+                        if let Ok(prev_raw) = stmt.query_row(params![ck], |row| row.get::<_, String>(0)) {
+                            if let Ok(Value::Array(prev_arr)) = serde_json::from_str::<Value>(&prev_raw) {
+                                for pv in prev_arr {
+                                    if let Some(pid) = extract_item_id(&pv) {
+                                        if let Ok(ps) = serde_json::to_string(&pv) {
+                                            prev_map.insert(pid, ps);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    let mut new_ids: std::collections::HashSet<String> =
+                        std::collections::HashSet::new();
+                    for item in items.iter_mut() {
+                        if let Some(iid) = extract_item_id(item) {
+                            new_ids.insert(iid.clone());
+                            tombstone_map.remove(&(ck.to_string(), iid.clone()));
+                            let cur_s = serde_json::to_string(item).unwrap_or_default();
+                            if let Some(prev_s) = prev_map.get(&iid) {
+                                if prev_s != &cur_s {
+                                    let prev_ts = serde_json::from_str::<Value>(prev_s)
+                                        .ok()
+                                        .map(|pv| extract_item_ts(&pv))
+                                        .unwrap_or_default();
+                                    let cur_ts = extract_item_ts(item);
+                                    if cur_ts.is_empty() || cur_ts == prev_ts {
+                                        if let Some(obj) = item.as_object_mut() {
+                                            obj.insert("updatedAt".into(), json!(now_iso));
+                                        }
+                                    }
+                                }
+                            } else if extract_item_ts(item).is_empty() {
+                                if let Some(obj) = item.as_object_mut() {
+                                    obj.insert("updatedAt".into(), json!(now_iso));
+                                }
+                            }
+                        }
+                    }
+
+                    for old_id in prev_map.keys() {
+                        if !new_ids.contains(old_id) {
+                            tombstone_map
+                                .insert((ck.to_string(), old_id.clone()), now_iso.clone());
+                        }
+                    }
+                }
+
+                let to_save = Value::Array(items);
                 let raw = serde_json::to_string(&to_save).map_err(|e| e.to_string())?;
                 tx.execute(
                     "INSERT OR REPLACE INTO crm_collections (key, updated_at, payload_json) VALUES (?1, ?2, ?3)",
@@ -329,8 +580,38 @@ impl WorkspaceStorage {
             }
         }
 
+        // Persistir tombstones ordenados (máximo 2000 entradas más recientes)
+        let mut tomb_list: Vec<Value> = tombstone_map
+            .into_iter()
+            .map(|((col, iid), del)| {
+                json!({
+                    "id": format!("{col}:{iid}"),
+                    "collection": col,
+                    "item_id": iid,
+                    "deleted_at": del
+                })
+            })
+            .collect();
+        tomb_list.sort_by(|a, b| {
+            let da = a.get("deleted_at").and_then(|v| v.as_str()).unwrap_or("");
+            let db = b.get("deleted_at").and_then(|v| v.as_str()).unwrap_or("");
+            db.cmp(da)
+        });
+        tomb_list.truncate(2000);
+        let tomb_raw = serde_json::to_string(&Value::Array(tomb_list)).map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT OR REPLACE INTO crm_collections (key, updated_at, payload_json) VALUES ('tombstones', ?1, ?2)",
+            params![now_iso, tomb_raw],
+        )
+        .map_err(|e| e.to_string())?;
+
         tx.commit().map_err(|e| e.to_string())?;
         let _ = conn.execute_batch("PRAGMA shrink_memory;");
+        if Self::is_mobile() {
+            if let Ok(snap_bytes) = serde_json::to_vec_pretty(payload) {
+                let _ = Self::mirror_file_to_public("datos_espejo", "hadron_data_espejo.json", &snap_bytes);
+            }
+        }
         Ok(now_iso)
     }
 

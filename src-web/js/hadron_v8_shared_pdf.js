@@ -539,11 +539,19 @@
     const rawHtml = buildSharedPdfHtml(prop, { staticMapDataUrl });
     const html = await hydrateHtmlPhotosForPdf(rawHtml);
 
-    if (document.body.classList.contains('hadron-mobile')) {
+    if (document.documentElement.dataset.viewport === 'mobile' || document.body.classList.contains('hadron-mobile')) {
       try {
         const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
         const safeAddr = String((prop && prop.address) || (prop && prop.code) || 'PROPIEDAD').replace(/[\\/:*?"<>|]+/g, ' ').trim();
-        const fname = `${safeAddr || 'Propiedad'}.html`;
+        const fname = `Ficha_Compartida_${safeAddr || 'Propiedad'}.html`;
+        try {
+          const b64 = btoa(unescape(encodeURIComponent(html)));
+          await fetch('/api/mobile/save-doc', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ subdir: 'pdfs', filename: fname, contentBase64: b64 })
+          });
+        } catch (_) {}
         const file = new File([blob], fname, { type: 'text/html' });
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
           await navigator.share({ title: fname, files: [file] });
@@ -611,9 +619,21 @@
       if (cr) cr.value = cur.brokerCredential;
 
       const saveBroker = () => {
-        if (cb) localStorage.setItem('hadron_pdf_include_broker', cb.checked ? 'true' : 'false');
-        if (ag) localStorage.setItem('hadron_pdf_broker_agency', ag.value.trim() || DEFAULT_BROKER_AGENCY);
-        if (cr) localStorage.setItem('hadron_pdf_broker_credential', cr.value.trim() || DEFAULT_BROKER_CREDENTIAL);
+        const incVal = cb ? Boolean(cb.checked) : true;
+        const agVal = ag ? ag.value.trim() : '';
+        const crVal = cr ? cr.value.trim() : '';
+        if (cb) localStorage.setItem('hadron_pdf_include_broker', incVal ? 'true' : 'false');
+        if (ag) localStorage.setItem('hadron_pdf_broker_agency', agVal || DEFAULT_BROKER_AGENCY);
+        if (cr) localStorage.setItem('hadron_pdf_broker_credential', crVal || DEFAULT_BROKER_CREDENTIAL);
+        fetch('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            broker_agency: agVal,
+            broker_credential: crVal,
+            pdf_include_broker: incVal
+          })
+        }).catch(() => {});
       };
       cb?.addEventListener('change', saveBroker);
       document.getElementById('btnSaveConfig')?.addEventListener('click', saveBroker);

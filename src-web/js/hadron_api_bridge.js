@@ -337,9 +337,17 @@
     const files = await pickFilesViaInput('.zip,application/zip', false);
     if (!files.length) return { status: 'cancelled' };
     try {
-      const buf = await files[0].arrayBuffer();
+      const file = files[0];
+      const mb = (file.size / (1024 * 1024)).toFixed(1);
+      if (window.HadronSetLoading) {
+        window.HadronSetLoading(true, `Leyendo ${file.name || 'backup.zip'}...`, `Cargando paquete (${mb} MB) en memoria`, 32, 'Paso 2 de 4 · Leyendo archivo .ZIP');
+      }
+      const buf = await file.arrayBuffer();
+      if (window.HadronSetLoading) {
+        window.HadronSetLoading(true, 'Restaurando módulos seleccionados...', 'Verificando SHA-256 y aplicando cambios en SQLite', 62, 'Paso 3 de 4 · Escribiendo en base de datos');
+      }
       return await window.__TAURI__.core.invoke('cmd_backup_restore_selective_bytes', {
-        filename: files[0].name || 'backup.zip',
+        filename: file.name || 'backup.zip',
         zipBase64: arrayBufferToBase64(buf),
         modules: Array.isArray(modules) ? modules : [],
         mode: mode || 'merge'
@@ -353,9 +361,17 @@
     const files = await pickFilesViaInput('.zip,application/zip', false);
     if (!files.length) return { status: 'cancelled' };
     try {
-      const buf = await files[0].arrayBuffer();
+      const file = files[0];
+      const mb = (file.size / (1024 * 1024)).toFixed(1);
+      if (window.HadronSetLoading) {
+        window.HadronSetLoading(true, `Leyendo ${file.name || 'backup.zip'}...`, `Cargando paquete (${mb} MB) en memoria`, 32, 'Paso 2 de 4 · Leyendo archivo .ZIP');
+      }
+      const buf = await file.arrayBuffer();
+      if (window.HadronSetLoading) {
+        window.HadronSetLoading(true, 'Restaurando respaldo completo...', 'Verificando SHA-256 y restaurando SQLite, fotos, notas, inmobiliaria y diccionario', 64, 'Paso 3 de 4 · Desempaquetando y migrando datos');
+      }
       return await window.__TAURI__.core.invoke('cmd_backup_restore_bytes', {
-        filename: files[0].name || 'backup.zip',
+        filename: file.name || 'backup.zip',
         zipBase64: arrayBufferToBase64(buf)
       });
     } catch (err) {
@@ -569,6 +585,35 @@
 
     // Excel exports
     if (url === '/api/export/excel' && m === 'POST') return { cmd: 'cmd_export_excel', args: { kind: 'executive', code: '' } };
+    if (url === '/api/export/excel-global' && m === 'POST') return { cmd: 'cmd_export_excel', args: { kind: 'global', code: '' } };
+    if (url === '/api/exports/history' && m === 'GET') return { cmd: 'cmd_list_exports', args: {} };
+
+    // Servidor Local LAN (v1.5.1 Sprint 5)
+    if (url === '/api/lan/start' && m === 'POST') return { cmd: 'cmd_lan_start', args: { deviceName: (bodyObj && bodyObj.deviceName) || null } };
+    if (url === '/api/lan/stop' && m === 'POST') return { cmd: 'cmd_lan_stop', args: {} };
+    if (url === '/api/lan/status' && m === 'GET') return { cmd: 'cmd_lan_status', args: {} };
+    if (url === '/api/lan/discover' && m === 'POST') return { cmd: 'cmd_lan_discover', args: {} };
+    if (url === '/api/lan/push' && m === 'POST') {
+      return {
+        cmd: 'cmd_lan_push',
+        args: {
+          targetIp: String((bodyObj && bodyObj.targetIp) || ''),
+          targetPort: Number((bodyObj && bodyObj.targetPort) || 0),
+          pin: String((bodyObj && bodyObj.pin) || ''),
+          senderName: (bodyObj && bodyObj.senderName) || null
+        }
+      };
+    }
+    if (url === '/api/lan/accept' && m === 'POST') return { cmd: 'cmd_lan_accept_transfer', args: { transferId: String((bodyObj && bodyObj.transferId) || '') } };
+    if (url === '/api/lan/reject' && m === 'POST') return { cmd: 'cmd_lan_reject_transfer', args: { transferId: String((bodyObj && bodyObj.transferId) || '') } };
+    // Sincronización P2P automática con Iroh (v1.5.1-nightly.14)
+    if (url === '/api/p2p/status' && m === 'GET') return { cmd: 'cmd_p2p_status', args: {} };
+    if (url === '/api/p2p/ticket' && m === 'POST') return { cmd: 'cmd_p2p_create_ticket', args: { deviceName: (bodyObj && bodyObj.deviceName) || null } };
+    if (url === '/api/p2p/pair' && m === 'POST') return { cmd: 'cmd_p2p_pair_ticket', args: { ticket: String((bodyObj && bodyObj.ticket) || '') } };
+    if (url === '/api/p2p/sync-now' && m === 'POST') return { cmd: 'cmd_p2p_sync_now', args: {} };
+    if (url === '/api/p2p/unpair' && m === 'POST') return { cmd: 'cmd_p2p_unpair', args: { endpointId: String((bodyObj && bodyObj.endpointId) || '') } };
+    if (url === '/api/p2p/auto-sync' && m === 'POST') return { cmd: 'cmd_p2p_set_auto_sync', args: { enabled: Boolean(bodyObj && bodyObj.enabled) } };
+    if (url === '/api/mobile/save-doc' && m === 'POST') return { cmd: 'cmd_save_mobile_document', args: { subdir: String((bodyObj && bodyObj.subdir) || 'pdfs'), filename: String((bodyObj && bodyObj.filename) || 'documento.html'), contentBase64: String((bodyObj && bodyObj.contentBase64) || '') } };
     if (url === '/api/export/excel-calendar' && m === 'POST') return { cmd: 'cmd_export_excel', args: { kind: 'calendar', code: '' } };
     if (url === '/api/export/excel-clients' && m === 'POST') return { cmd: 'cmd_export_excel', args: { kind: 'clients', code: '' } };
     if (url === '/api/export/excel-inquiries' && m === 'POST') return { cmd: 'cmd_export_excel', args: { kind: 'inquiries', code: '' } };
@@ -636,6 +681,27 @@
               const shareMode = await shareOrDownloadZip(res.filename, res.zip_base64);
               res = Object.assign({}, res, { share_mode: shareMode });
               delete res.zip_base64;
+            }
+
+            if (route.cmd === 'cmd_export_excel' && res && res.xlsx_base64) {
+              try {
+                const bytes = base64ToUint8Array(res.xlsx_base64);
+                const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+                const blob = new Blob([bytes], { type: mime });
+                const file = new File([blob], res.filename || 'HADRON_Export.xlsx', { type: mime });
+                if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                  await navigator.share({ title: res.filename || 'Excel HADRON', files: [file] });
+                } else {
+                  const dlUrl = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = dlUrl;
+                  a.download = res.filename || 'HADRON_Export.xlsx';
+                  document.body.appendChild(a);
+                  a.click();
+                  setTimeout(() => { a.remove(); URL.revokeObjectURL(dlUrl); }, 2500);
+                }
+              } catch (_) {}
+              delete res.xlsx_base64;
             }
 
             if (route.cmd === 'cmd_backup_restore' && res && res.status === 'use_file_picker') {

@@ -264,6 +264,13 @@
       item.classList.toggle('active', item.dataset.navInqView === inqMode);
     });
 
+    // Archivos y Exportaciones (Importación / Sincronización)
+    const syncPane = document.getElementById('archivosSyncPane');
+    const archMode = (syncPane && !syncPane.classList.contains('hidden')) ? 'sync' : 'files';
+    document.querySelectorAll('#navArchivosDropdown [data-nav-arch-view]').forEach(item => {
+      item.classList.toggle('active', item.dataset.navArchView === archMode);
+    });
+
     requestAnimationFrame(() => updateCrmNavUnderline());
   }
 
@@ -407,6 +414,7 @@
     bindMiddleClickTabClose();
     bindGlobalKeybinds();
     bindNavDropdown('navPropWrap', 'navPropDropdown');
+    bindNavDropdown('navArchivosWrap', 'navArchivosDropdown');
     bindNavDropdown('navClientsWrap', 'navClientsDropdown');
     bindNavDropdown('navInqWrap', 'navInqDropdown');
     bindNavAndToolbars();

@@ -130,51 +130,6 @@
   }
 
   // =========================================================================
-  // 3. TARJETA DE ALMACENAMIENTO ANDROID Y ACCESOS TÁCTILES A BACKUP .ZIP
-  // =========================================================================
-  function injectAndroidStorageCard() {
-    const secArchivos = document.getElementById('sectionArchivos');
-    if (!secArchivos || document.getElementById('hadronAndroidStorageCard')) return;
-
-    const card = document.createElement('div');
-    card.id = 'hadronAndroidStorageCard';
-    card.innerHTML = `
-      <div class="flex items-center justify-between gap-2 flex-wrap">
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="text-base" aria-hidden="true">📱</span>
-          <div class="min-w-0">
-            <div class="text-xs font-bold text-white">Almacenamiento Local Móvil</div>
-            <div class="text-[11px] text-[#98989d]">Base SQLite + fotos guardadas en espacio privado seguro</div>
-          </div>
-        </div>
-        <span class="hm-net-badge" data-hm-net-badge="1">En línea</span>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <button id="btnMobileQuickBackupExport" type="button" class="cu-btn-primary py-2.5 px-3 text-xs font-semibold min-h-[44px]">
-          📤 Exportar .ZIP
-        </button>
-        <button id="btnMobileQuickBackupRestore" type="button" class="cu-btn-secondary py-2.5 px-3 text-xs font-semibold min-h-[44px]">
-          📥 Restaurar .ZIP
-        </button>
-      </div>
-    `;
-
-    secArchivos.insertBefore(card, secArchivos.firstChild);
-
-    card.querySelector('#btnMobileQuickBackupExport').addEventListener('click', () => {
-      const btn = document.getElementById('btnOptBackupExport');
-      if (btn) btn.click();
-    });
-
-    card.querySelector('#btnMobileQuickBackupRestore').addEventListener('click', () => {
-      const btn = document.getElementById('btnOptBackupRestore');
-      if (btn) btn.click();
-    });
-
-    updateNetworkBadges();
-  }
-
-  // =========================================================================
   // 4. LAZY-LOADING ESTRICTO EN TODAS LAS IMÁGENES DE MÓVIL
   // =========================================================================
   function enforceLazyImages(rootNode) {
@@ -199,7 +154,6 @@
 
   function initAndroidNative() {
     injectMobileCameraControls();
-    injectAndroidStorageCard();
     wireLazyImageObservers();
 
     window.addEventListener('online', updateNetworkBadges);

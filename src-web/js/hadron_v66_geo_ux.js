@@ -476,7 +476,7 @@
                   const cls = isDaySel
                     ? 'bg-[#0a84ff] text-white font-bold shadow-md ring-1 ring-[#64d2ff]/60'
                     : (isDayToday ? 'bg-[#30d158]/25 text-[#30d158] font-bold hover:bg-[#30d158]/40 ring-1 ring-[#30d158]/40' : 'hover:bg-white/15 text-[#e5e5ea]');
-                  return `<button type="button" data-wk-day="${d.iso}" data-wk-parent="${w.weekStart}" title="Seleccionar día ${fmtHadronDate(d.iso)}" class="py-2 rounded-lg text-xs text-center transition ${cls} ${d.inMonth ? '' : 'opacity-30'}">${d.dayNum}</button>`;
+                  return `<button type="button" data-wk-day="${d.iso}" data-wk-parent="${w.weekStart}" title="Clic: seleccionar ${fmtHadronDate(d.iso)} · Doble clic: registrar acción" class="py-2 rounded-lg text-xs text-center transition ${cls} ${d.inMonth ? '' : 'opacity-30'}">${d.dayNum}</button>`;
                 }).join('')}
                 <div class="border-l border-white/10 pl-1.5 flex items-center justify-center">
                   <span class="min-w-[24px] py-1 px-1.5 rounded-md text-[10.5px] font-bold text-center ${actCnt > 0 ? 'bg-[#30d158]/20 text-[#30d158] border border-[#30d158]/35' : 'bg-white/[0.04] text-[#6e6e73]'}">${actCnt}</span>
@@ -484,13 +484,25 @@
               </div>`;
           }).join('')}`;
 
-        box.querySelectorAll('[data-wk-day]').forEach(btn => btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.agendaSelectedWeek = btn.dataset.wkParent;
-          this.agendaSelectedDay = btn.dataset.wkDay;
-          this.renderWeeklyMonthSelector();
-          if (window.HadronV5) window.HadronV5.renderWeeklyAgenda();
-        }));
+        box.querySelectorAll('[data-wk-day]').forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.agendaSelectedWeek = btn.dataset.wkParent;
+            this.agendaSelectedDay = btn.dataset.wkDay;
+            this.renderWeeklyMonthSelector();
+            if (window.HadronV5) window.HadronV5.renderWeeklyAgenda();
+          });
+          btn.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            this.agendaSelectedWeek = btn.dataset.wkParent;
+            this.agendaSelectedDay = btn.dataset.wkDay;
+            this.renderWeeklyMonthSelector();
+            if (window.HadronV5) window.HadronV5.renderWeeklyAgenda();
+            if (typeof window.HadronOpenWeekActionModal === 'function') {
+              window.HadronOpenWeekActionModal(btn.dataset.wkDay, fmtHadronDate(btn.dataset.wkDay));
+            }
+          });
+        });
         box.querySelectorAll('[data-wk-row]').forEach(row => row.addEventListener('click', () => {
           this.agendaSelectedWeek = row.dataset.wkRow;
           this.agendaSelectedDay = row.dataset.wkRow;

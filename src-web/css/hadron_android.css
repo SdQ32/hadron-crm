@@ -107,22 +107,25 @@ body.hadron-mobile #sectionPropiedades.hidden {
   display: none !important;
 }
 
-/* Reordenar: controles/vista arriba (order 1), workspace cartera en el medio (order 2), KPIs abajo del todo (order 3) */
+/* En móvil la barra superior de Propiedades (Fichas/Base y contador suelto) se gestiona desde el pill superior */
 body.hadron-mobile #sectionPropiedades > .hadron-prop-topbar {
-  display: contents !important;
+  display: none !important;
 }
 body.hadron-mobile .hadron-prop-kpis {
   order: 30 !important;
   margin-top: 4px;
 }
 body.hadron-mobile .hadron-prop-actions {
-  order: 1 !important;
-  width: 100%;
-  justify-content: space-between;
+  display: none !important;
 }
-body.hadron-mobile .hadron-prop-grid {
+body.hadron-mobile .hadron-prop-grid:not(.hidden) {
   order: 10 !important;
   display: block !important;
+}
+body.hadron-mobile .hadron-prop-grid.hidden,
+body.hadron-mobile #workspaceSplit.hidden,
+body.hadron-mobile #workspaceTable.hidden {
+  display: none !important;
 }
 body.hadron-mobile #workspaceTable {
   order: 15 !important;
@@ -257,18 +260,24 @@ body.hadron-mobile.mobile-tasks-sheet-open #mobileTasksSheetCloseBar {
   flex: 0 0 auto;
 }
 
-/* 1/3 superior: Proyecto de Negocios | 2/3 inferiores: Tareas y Eventos */
+/* Objetivos de Negocio sin scroll interno + Tareas y Eventos en el resto */
 body.hadron-mobile.mobile-tasks-sheet-open #rightRailColumn > .hadron-rail-goals {
-  flex: 1 1 33% !important;
+  flex: 0 0 auto !important;
   min-height: 0 !important;
-  max-height: 34% !important;
+  max-height: none !important;
+  overflow: visible !important;
   display: flex !important;
   flex-direction: column !important;
 }
+body.hadron-mobile.mobile-tasks-sheet-open #railGoalsBody {
+  overflow: visible !important;
+  max-height: none !important;
+  flex: 0 0 auto !important;
+}
 body.hadron-mobile.mobile-tasks-sheet-open #rightRailColumn > .hadron-rail-tasks {
-  flex: 2 1 67% !important;
+  flex: 1 1 auto !important;
   min-height: 0 !important;
-  max-height: 64% !important;
+  max-height: none !important;
   display: flex !important;
   flex-direction: column !important;
 }

@@ -1,3 +1,117 @@
+## [1.5.1] - 2026-12-21 (Versión Estable)
+### Sincronización P2P definitiva, Tombstones de borrado y UX Móvil
+- **Sincronización de tareas y borrados propagados (`storage.rs`, `backups.rs`, `p2p_sync.rs`, `hadron_v7_tasks_events.js`):**
+  - Sellado automático de `updatedAt` al completar/desmarcar tareas o editar cualquier registro CRM/propiedad para que `smart_merge` replique los cambios al instante en el otro dispositivo.
+  - Registro automático de **tombstones** (`tombstones` en SQLite/P2P) al eliminar clientes, consultas, propiedades, tareas o acciones semanales: los elementos eliminados ya no resucitan al sincronizar y la eliminación se propaga de forma segura entre PC y Android.
+- **Conexión P2P estable y sin reinicios (`p2p_sync.rs`, `backups.rs`, `hadron_core_app.js`, `hadron_v150_sync_hub.js`):**
+  - Cierre limpio de streams QUIC (`send_reply_and_wait`) que elimina `read error: connection lost` al vincular o sincronizar desde Windows hacia Android.
+  - Hash canónico P2P independiente de la ruta local (`workspace_dir`) + refresco en caliente en memoria (`HadronHotRefreshFromDisk`) sin `window.location.reload()`.
+  - Diferenciación clara entre **dispositivo con app cerrada / sin red** (aviso ámbar *"App cerrada / En espera"*) y **errores reales de sincronización** (rojo).
+- **Corrector ortográfico y estabilidad (`hadron_spellcheck.js`, `hadron_v150_sync_hub.js`):**
+  - Corregido `ReferenceError: updateCustomDictCount is not defined` → `updateDictCountBadge`.
+  - Desactivado el corrector ortográfico (nativo y propio) en los campos de código P2P (`#p2pTicketInput` / `#p2pTicketOutput`).
+- **Ajustes UX Desktop/Móvil (`hadron_v140_clients_workspace.js`, `hadron_v5_modules.js`, `hadron_mobile.css`):**
+  - Selector de roles en *Crear nuevo cliente* unificado con el formato de píldoras de las fichas (sin superposición).
+  - Agenda semanal en móvil: se oculta la tira visual de 7 días y se incorpora un selector directo de fecha calendario (`input[type="date"]`) con botón `+ Sumar acción` y feed del día.
+  - Bloques de contenido móvil a ancho completo (*edge-to-edge*) sobre el fondo oscuro para aprovechar el 100 % de la pantalla (Escritorio `>= 1024px` 100 % intacto).
+
+## [1.5.1-nightly.14] - 2026-12-18
+### Agregado y Mejorado (Sprints A y B)
+- **Sincronización automática P2P con Iroh (`p2p_sync.rs` + `hadron_v150_sync_hub.js`):** Motor QUIC cifrado de extremo a extremo (TLS 1.3) que funciona tanto en la misma Wi-Fi como por Internet/4G sin apps externas ni servidores de datos. Emparejamiento de 1 paso mediante código `hadron-p2p:v1:...`, intercambio bidireccional seguro sobre fusión inteligente de 3 vías (`smart_merge`), auto-sincronización al iniciar y al guardar cambios, y protección de claves privadas en `HadronConfig::sanitized_for_backup()`.
+- **Viewport estático global (`hadron.css` + `hadron_mobile.css`):** Se extendió el ajuste de pantalla completa del Calendario a todas las vistas (Desktop y Android), eliminando el scroll global de página y dejando cada bloque con scroll interno independiente.
+- **Formularios estilo Base de Datos / Ficha de Inspección (`hadron.css` + `hadron_mobile.css`):** Rediseño limpio de campos en Propiedades, Clientes, Consultas y Acciones (filas limpias con foco sutil y tarjetas agrupadas, optimizado especialmente para Android).
+- **Agenda semanal móvil renovada (`hadron_v5_modules.js` + `hadron_mobile.css`):** Nueva tira semanal fija de 7 días (`L M X J V S D`) con navegación rápida (`‹`, `Hoy`, `›`), indicadores por categoría, chips de filtro y feed diario independiente con botón `+ Acción`.
+
+## [1.5.1-nightly.13] - 2026-12-17
+### Corregido y Documentado
+- **Fix Rust CI (`E0597`) en `src-tauri/src/lan_sync.rs`:** Se guardó el resultado de `match found.lock()` en una variable local (`peers_out`) antes de retornar en `scan_subnet_tcp_peers` para liberar el `MutexGuard` antes del fin de alcance.
+- **Guía `AGENTS.md` (Agentic Coding Token-Optimal):** Se agregó mapa de saltos por módulo, invariantes protegidos y protocolo de micro-sprints atómicos para minimizar consumo de tokens y facilitar reruns limpios.
+
+## [1.5.1-nightly.12] - 2026-12-17
+### Corregido y Mejorado
+- **Sincronización LAN Wi-Fi Zero-Config:**
+  - `lan_sync.rs`: envío de descubrimiento UDP por cada placa de red privada local + escaneo paralelo TCP `/24` en el puerto fijo `45892` como respaldo automático cuando el router o Android bloquean UDP broadcast/multicast.
+  - `hooks.nsh`: creación automática de reglas entrantes de Windows Firewall (TCP `45892-45899` y UDP `45891`) al instalar y limpieza al desinstalar.
+  - `release-multiplatform.yml`: inyección automática de permisos Wi-Fi/Multicast (`ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `usesCleartextTraffic`) y `WifiManager.MulticastLock` en el APK de Android.
+- **Motor dinámico de Viewport y fixes Android:** Detección en vivo de pantalla (`visualViewport`, orientación, clase de pantalla y `safe-area` calibrado sin doble padding), eliminación de doble scrollbar y bloque negro en Fichas, y contención estricta de Notas sin desborde horizontal ni encogimiento de la píldora superior.
+- **Calendario full-screen estático (Desktop y Móvil) + Viewport fluido:** La vista de Calendario se ajusta al 100% de la pantalla disponible con marco oscuro fino y sin scroll de página (grilla adaptable `1fr` para 5 o 6 semanas), manteniendo scroll interno únicamente en la cronología.
+
+## [1.5.1-nightly.11] - 2026-12-17
+### Corregido y Mejorado (Sprints A y B)
+- **Desinstalador Windows (`hooks.nsh`):** Lee los punteros de ambos canales (`workspace_path.txt` y `workspace_path_nightly.txt`) antes de limpiar AppData y muestra un diálogo Sí/No para que el usuario elija si desea eliminar también la carpeta de datos en Documentos.
+- **Menú hover *Archivos y Exportaciones*:** Respaldo CSS `:hover` + puente invisible de hover + `hadron-nav-dropdown-wide` + sincronización de estado activo en `hadron_v140_shortcuts_ux.js`.
+- **Sincronización del Diccionario personal:** Volcado automático previo a exportar/enviar por LAN e hidratación inmediata de `localStorage` + contador de *Reiniciar diccionario* al restaurar completo, selectivo o por LAN.
+- **Informe de Exposición PDF:** Se agregó la columna **Origen** a *Control Cronológico de Visitas Web* y el PDF se imprime/guarda automáticamente con la **dirección limpia de la propiedad** como nombre de archivo.
+- **Limpieza de bloques obsoletos:** Se eliminaron *Almacenamiento Local Móvil* (`hadronAndroidStorageCard`) y *Sincronización Híbrida On-Demand* en Desktop y Móvil manteniendo el Diff Preview de 3 vías.
+- **Panel minimalista de Migración y LAN:** Textos extensos movidos a botones `?`, fusión de *Subir paquete* y *Recuperación selectiva* en un único botón *Importar / Restaurar (.ZIP)* con todos los módulos marcados por defecto, y eliminación de referencias *"Estilo LocalSend / Blip"*.
+- **Motor LAN Wi-Fi (`lan_sync.rs`):** Puerto TCP fijo preferido (`45892` con fallback `45893..45899`), detección priorizada de IP Wi-Fi real (`192.168.x.x`/`10.x.x.x`), descubrimiento UDP en 3 ráfagas (~1.8s) con broadcast de subred y diagnóstico claro ante bloqueos de Firewall.
+
+## [v1.5.1-nightly.10] — Ajustes UX y Desinstalador Seguro de Windows
+
+- **Desplegable *Archivos y Exportaciones* operativo:** Se registró `navArchivosWrap` → `navArchivosDropdown` en `hadron_v140_shortcuts_ux.js` para desplegar el submenú (*Importación, Excel y Logs* / *Sincronización y Backups*) al pasar el mouse o hacer clic, cerrándose automáticamente al elegir una vista.
+- **Desinstalador Windows (`hooks.nsh`) sin borrado de datos:** El desinstalador NSIS ahora limpia únicamente cachés WebView2, AppData y registro, preservando siempre intacta la carpeta de datos del usuario (`GestionInmobiliaria_Datos`, `GestionInmobiliaria_Datos_nightly` o cualquier carpeta personalizada).
+- **Botón minimalista para Logs:** Se reemplazó el botón de texto *Expandir logs* por una sola flecha (`chevron-down`) que rota al expandir o contraer el panel.
+- **Opciones más limpias:** Se eliminó el bloque de texto aclaratorio sobre el traslado de backups en la ventana de Opciones.
+
+## [v1.5.1-nightly.9] — Fix en Pruebas Unitarias de Backups (`cargo test`)
+
+- **Fix `backups.rs` test (`E0061`):** Se agregó el 5.º parámetro `None` en la llamada de prueba unitaria a `restore_selective_backup_zip` (`backups.rs:1281`) para pasar `cargo test --lib` en CI tras superar `cargo check` limpio.
+
+## [v1.5.1-nightly.8] — Hotfix de Compilación Rust (CI Pre-Estable)
+
+- **Fix `backups.rs` (`E0061`):** Se eliminó el parámetro residual `None,` en la firma de `restore_selective_backup_zip` que impedía compilar en `cargo check` (CI). Todas las funciones nuevas de los Sprints 1–7 (`lan_sync.rs`, compresión automática en frío, espejo público `Documentos/HADRON/`, `Ctrl+K` unificado, visitas por origen y mejoras Android) compilan limpias y listas para pruebas previas a `v1.5.1` estable.
+
+## [v1.5.1-nightly.7] — Sprint 7: Agenda Google Calendar en Android, Gráficos Responsivos y Espejo Público `Documentos/HADRON/`
+
+- **Espejo público `Documentos/HADRON/` en Android:** Sincronización automática desde `app_data_dir` hacia `Documentos/HADRON/` (`exportaciones/`, `backups_manuales/`, `pdfs/` y `datos_espejo/hadron_data_espejo.json`) cada vez que guardás datos o exportás archivos, manteniendo la carpeta pública siempre actualizada con SQLite.
+- **Excel y PDFs (Compartido y Exposición) operativos en Android:** Las exportaciones `.xlsx` se copian al espejo público `Documentos/HADRON/exportaciones/` y abren el menú nativo para abrir/compartir; los PDF Compartido y de Exposición se guardan en `Documentos/HADRON/pdfs/` y se comparten o descargan listos para imprimir sin fallos del WebView.
+- **Agenda Semanal estilo Google Calendar en Android:** Nueva franja horizontal `Lun–Dom` con conteo por día + feed cronológico vertical filtrable y botón `+ Acción este día` (vista Escritorio `>= 1024px` intacta).
+- **Gráficos semanales responsivos:** Se eliminó el desborde horizontal (`min-w-[420px]`) en los SVG de evolución semanal para que encajen al 100% en pantallas de teléfono.
+
+## [v1.5.1-nightly.6] — Sprint 6: Buscador Unificado Ctrl+K, Visitas Web por Origen y Mejoras UX
+
+- **Buscador unificado `Ctrl + K`:** Se integró el motor completo de búsqueda de cartera local, clientes y consultas con normalización de acentos y coincidencia multi-término sobre precios, barrios, características, servicios, descripciones y presupuestos (ej. buscar *"apto crédito"* muestra propiedades aptas con insignia `🏦 Apto crédito`).
+- **Control de visitas web por origen y comparativa mensual:** Cada período ahora permite detallar el origen de las visitas (*Zonaprop, Argenprop, Mercado Libre, Instagram/Facebook, Web propia, WhatsApp* u otro), suma automáticamente los totales acumulados por origen y calcula la **comparativa mes a mes** (variación absoluta y porcentual respecto al mes anterior).
+- **Agenda Semanal más limpia:** Se eliminó la botonera repetitiva de días (`wkDayButtonsStrip`). Ahora basta con hacer **doble clic en cualquier día del calendario semanal** o usar el botón *+ Registrar acción*.
+- **Carpeta de fotos en pestaña Fotos:** Se trasladó el botón *Abrir carpeta de fotos* desde *Ficha de Publicación* a la pestaña *Fotos* de cada propiedad, con ícono de carpeta (`folder-open`).
+
+## [v1.5.1-nightly.5] — Sprint 5: Servidor Local LAN Endurecido (Envío Directo PC ↔ Android)
+
+- **Servidor Local LAN en Rust (`lan_sync.rs`):** Nuevo motor peer-to-peer local inspirado en LocalSend / Blip, 100% en biblioteca estándar Rust (sin servidores externos ni dependencias extra), integrado en *Archivos y Exportaciones → Sincronización y Backups*.
+- **Descubrimiento automático por Wi-Fi local:** Beacon UDP multicast (`239.255.77.88:45891`) + fallback broadcast con botón *Buscar en Wi-Fi* y carga manual de IP/Puerto. Nunca difunde PINs ni datos privados.
+- **Hardening de seguridad de 7 capas:** Apagado por defecto con auto-apagado tras 15 min de inactividad; aceptación estricta de IPs de red privada (RFC1918/loopback); PIN efímero de 6 dígitos por sesión validado con SHA-256 en tiempo constante; bloqueo automático por IP tras 5 intentos fallidos; límite de payload de 512 MB; verificación criptográfica SHA-256 del `.ZIP`; y confirmación manual obligatoria en el receptor que abre el **Diff Preview de 3 vías** antes de tocar SQLite.
+
+## [v1.5.1-nightly.4] — Sprint 4: Sincronización, Paquetes de Migración y Compresión Automática en Frío
+
+- **Sincronización y Backups unificados:** Se trasladó la gestión de respaldos desde *Opciones* hacia *Archivos y Exportaciones → Sincronización y Backups*, integrando el nuevo bloque de **Paquete de Migración Completo (.ZIP)** con botones dedicados (*Bajar paquete de migración*, *Subir paquete de migración* y *Recuperación selectiva por módulo*) en convivencia con la Sincronización Híbrida (Push & Pull con Diff Preview).
+- **Compresión automática en frío con miniaturas livianas (por defecto):** Se eliminó el bloque manual de compresión y mantenimiento de *Opciones*. Al descartar una foto o marcar una propiedad como *Vendida* (conservando su portada en HD), HADRON archiva automáticamente los originales pesados en un `.zip` ultra comprimido (Deflate nivel 9 + `manifest_frio.json`) dentro de `archivo_frio/` y deja en su lugar una miniatura JPEG liviana para que la galería siga mostrándola sin romperse.
+- **Restauración HD automática bajo demanda:** Si volvés a incluir una foto archivada en frío o reactivás una propiedad vendida, HADRON recupera automáticamente su archivo original HD desde `archivo_frio/` sin pérdida de calidad.
+
+## [v1.5.1-nightly.3] - Sprint 3: Rediseño de Archivos y Exportaciones, Excel Global e Historial
+
+### Novedades y mejoras
+- **Menú desplegable en *Archivos y Exportaciones*:** el selector entre *Importación, Excel y Logs* y *Sincronización y Backups* ahora vive en un menú desplegable superior (igual que *Propiedades* y *CRM*), eliminando la barra duplicada de la vista principal y sincronizando el pill superior en móvil.
+- **Receptor de archivos simplificado (2 botones):** unificación de los antiguos 4 botones en **Seleccionar carpeta para cargar** y **Seleccionar archivo a cargar** (con soporte integrado para PDF, HTML, `.ZIP`/`.7z`/`.RAR` y notas `.md` enrutadas directo a Notas) y eliminación del botón redundante de creación manual de propiedades.
+- **Excel de Cartelera + Excel Global + Historial en `exportaciones/`:** renombrado de *Excel Ejecutivo* a **Excel de Cartelera de Propiedades**, nuevo **Excel Global** (`EXCEL_GLOBAL_*.xlsx`, 7 hojas con todas las bases del CRM en un solo libro) y bloque **Historial de Exportaciones** que lista únicamente los `.xlsx` presentes en `exportaciones/` con apertura directa y acceso a carpeta.
+- **Centro de Logs minimizable:** el visor de logs ahora inicia contraído por defecto con botón de expandir/minimizar para priorizar el receptor de archivos y el exportador de Excel.
+
+## [v1.5.1-nightly.2] - Sprint 2: Correcciones Quirúrgicas Solo Android (Propiedades, CRM, Notas y Calendario)
+
+### Correcciones (aisladas en `html[data-viewport="mobile"]`, Escritorio sin cambios)
+- **Propiedades móvil limpia:** oculta la topbar heredada de escritorio (textos sueltos *Fichas / Base de Datos* y contador numérico flotante) y corrige `.hadron-prop-grid:not(.hidden)` para que al elegir **Base de Datos** se oculte correctamente la Cartera Local.
+- **Clientes y Consultas Master → Detail:** enrutamiento de clics de tarjetas por `window.HadronClientsWorkspace.openClientTab` / `window.HadronInquiriesWorkspace.openInquiryTab`, sincronización limpia al abrir fichas desde **Base de Datos** (sin bloque negro debajo y volviendo a la vista exacta de origen), y botones de tipo/rol de cliente alineados con `flex-wrap` en el alta de nuevo cliente.
+- **Interconexiones sincronizadas:** al tocar una propiedad o consulta vinculada desde una ficha, se cierra el detalle actual, se actualiza la barra superior e inferior móvil (`syncChrome`) y se abre la ficha destino a pantalla completa.
+- **Notas táctiles corregidas:** corregido el selector `[data-open-note]` para que tocar cualquier nota abra el editor a pantalla completa, y el pill superior de Notas alterna entre el panel lateral de categorías/notas y la nota abierta.
+- **Calendario a ancho completo y Objetivos sin scroll:** ajustado el ancho edge-to-edge del calendario en Android y eliminada la barra de scroll interna en las barras de progreso de Proyectos de Negocio.
+
+## [v1.5.1-nightly.1] - Sprint 1: Auditoría Integral de Backups y Fix PDF Exposición
+
+### Correcciones y mejoras
+- **Diccionario ortográfico en Backups (`spell_custom_dict`):** `saveStateToDisk` ahora persiste el diccionario personalizado en SQLite en cada guardado y antes de exportar backups, y lo sincroniza automáticamente en restauración completa y selectiva.
+- **Datos de Inmobiliaria y Matrícula en Backups (`hadron_config.json`):** los cambios desde Opciones o PDF Compartido ahora se guardan en `hadron_config.json` y se consolidan antes de empaquetar el `.ZIP`; además la restauración selectiva y de sincronización restauran la configuración preservando la ruta local del dispositivo.
+- **Barra de progreso y recarga instantánea al cargar Backups:** barra porcentual por etapas (lectura de `.ZIP`, verificación SHA-256, restauración SQLite/fotos/notas/configuración/diccionario y recarga completa en memoria) con invalidación de caché visual y resumen fiel con conteos reales de todos los módulos.
+- **PDF Exposición sin barra de tareas móvil (`@media print`):** reglas de alta especificidad en `hadron_mobile.css` ocultan la barra inferior de Android, el pill superior, el botón flotante de tareas y el padding móvil al exportar o imprimir PDFs.
+
 ## [v1.5.0-b] - Fix de compilación Rust en `preview_sync_diff_bytes`
 
 ### Correcciones

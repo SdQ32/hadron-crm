@@ -5,6 +5,7 @@ use crate::storage::{
 };
 use chrono::Local;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
@@ -143,7 +144,8 @@ pub fn create_manual_backup_zip_with_bytes(
         // 2. Configuración del programa (Gemini, tema/perfil, matrícula, preferencias)
         let mut includes_config = false;
         if let Some(c) = cfg {
-            if let Ok(cfg_raw) = serde_json::to_string_pretty(c) {
+            let safe_cfg = c.sanitized_for_backup();
+            if let Ok(cfg_raw) = serde_json::to_string_pretty(&safe_cfg) {
                 zf.start_file(
                     format!("{root_folder}/datos_sistema/hadron_config.json"),
                     opts_deflated,
@@ -504,6 +506,10 @@ pub fn restore_manual_backup_bytes(
             pdf_include_broker: restored_cfg
                 .pdf_include_broker
                 .or(current_cfg.pdf_include_broker),
+            p2p_device_name: current_cfg.p2p_device_name,
+            p2p_secret_hex: current_cfg.p2p_secret_hex,
+            p2p_paired_peers: current_cfg.p2p_paired_peers,
+            p2p_auto_sync: current_cfg.p2p_auto_sync,
         };
         if WorkspaceStorage::save_config(app_handle, &merged_cfg).is_ok() {
             config_restored = true;
@@ -516,11 +522,15 @@ pub fn restore_manual_backup_bytes(
     let updated_at = st.save_database(&migrated_db)?;
     let reloaded = st.load_database()?;
 
-    let props_count = reloaded
-        .get("properties")
-        .and_then(|v| v.as_array())
-        .map(|a| a.len())
-        .unwrap_or(0);
+    let arr_len = |k: &str| -> usize {
+        reloaded
+            .get(k)
+            .and_then(|v| v.as_array())
+            .map(|a| a.len())
+            .unwrap_or(0)
+    };
+    let props_count = arr_len("properties");
+    let dict_count = arr_len("spell_custom_dict");
 
     let mut resp = json!({
         "status": "ok",
@@ -529,6 +539,20 @@ pub fn restore_manual_backup_bytes(
         "restored_notes": restored_notes,
         "config_restored": config_restored,
         "config": restored_cfg_json,
+        "summary": {
+            "properties": props_count,
+            "photos": photos_restored,
+            "clients": arr_len("clients"),
+            "inquiries": arr_len("inquiries"),
+            "weekly_activity": arr_len("weekly_activity"),
+            "sold_records": arr_len("sold_records"),
+            "tasks": arr_len("tasks"),
+            "business_goals": arr_len("business_goals"),
+            "speech_templates": arr_len("speech_templates"),
+            "notes": restored_notes,
+            "spell_custom_dict": dict_count,
+            "config_restored": config_restored,
+        },
         "integrity_verified": integrity_verified,
         "sqlite_healthy": st.check_sqlite_integrity().unwrap_or(false),
         "database_sha256": actual_db_sha,
@@ -577,6 +601,7 @@ pub fn restore_selective_backup_bytes(
     modules: &[String],
     mode: &str,
     st: &WorkspaceStorage,
+    app: Option<&tauri::AppHandle>,
 ) -> Result<Value, String> {
     let mut target_keys: Vec<&'static str> = Vec::new();
     for m in modules {
@@ -589,6 +614,8 @@ pub fn restore_selective_backup_bytes(
             "weekly_activity" | "agenda_semanal" | "agenda" => Some("weekly_activity"),
             "notes" | "notas" => Some("notes"),
             "spell_custom_dict" | "diccionario" | "dictionary" => Some("spell_custom_dict"),
+            "tombstones" | "eliminados" => Some("tombstones"),
+            "config" | "configuracion" | "inmobiliaria" => Some("config"),
             _ => None,
         };
         if let Some(k) = key {
@@ -608,6 +635,7 @@ pub fn restore_selective_backup_bytes(
     let mut manifest_val: Option<Value> = None;
     let mut raw_db_bytes: Vec<u8> = Vec::new();
     let mut raw_db_val: Option<Value> = None;
+    let mut raw_cfg_val: Option<HadronConfig> = None;
     let mut pending_notes: Vec<(String, Vec<u8>)> = Vec::new();
     let mut pending_media: Vec<(String, Vec<u8>)> = Vec::new();
 
@@ -636,6 +664,14 @@ pub fn restore_selective_backup_bytes(
             raw_db_val = Some(
                 serde_json::from_str(&s).map_err(|e| format!("JSON inválido en backup: {e}"))?,
             );
+        } else if name.ends_with("datos_sistema/hadron_config.json")
+            || name.ends_with("/hadron_config.json")
+            || name == "hadron_config.json"
+        {
+            let mut s = String::new();
+            if entry.read_to_string(&mut s).is_ok() {
+                raw_cfg_val = serde_json::from_str::<HadronConfig>(&s).ok();
+            }
         } else if let Some(note_rel) = extract_notas_rel_path(&name) {
             let mut buf = Vec::new();
             if entry.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
@@ -671,15 +707,22 @@ pub fn restore_selective_backup_bytes(
         }
     }
 
-    // Snapshot preventivo automático antes de modificar la base activa
-    let safety_path = create_manual_backup_zip_with_bytes(st, None)
-        .ok()
-        .map(|(p, _, _)| p.to_string_lossy().to_string())
-        .unwrap_or_default();
+    let is_p2p_auto = source_name == "p2p_sync_auto.zip";
+    // Snapshot preventivo automático solo en restauraciones manuales (evita saturar disco en P2P auto-sync)
+    let safety_path = if is_p2p_auto {
+        String::new()
+    } else {
+        create_manual_backup_zip_with_bytes(st, None)
+            .ok()
+            .map(|(p, _, _)| p.to_string_lossy().to_string())
+            .unwrap_or_default()
+    };
 
     let mut live_db = st.load_database()?;
     let replace_mode = mode.trim().eq_ignore_ascii_case("replace");
     let mut restored_counts = serde_json::Map::new();
+    let mut total_changes: usize = 0;
+    let mut db_changes: usize = 0;
 
     if target_keys.contains(&"notes") {
         let notes_dir = st.notes_dir();
@@ -696,10 +739,13 @@ pub fn restore_selective_backup_bytes(
         }
         let mut notes_restored = 0usize;
         for (fname, bytes) in &pending_notes {
-            if atomic_write_bytes(&notes_dir.join(fname), bytes).is_ok() {
+            let target = notes_dir.join(fname);
+            let same = fs::read(&target).map(|existing| existing == *bytes).unwrap_or(false);
+            if !same && atomic_write_bytes(&target, bytes).is_ok() {
                 notes_restored += 1;
             }
         }
+        total_changes += notes_restored;
         restored_counts.insert("notes".to_string(), json!(notes_restored));
     }
     let skip_photos = modules
@@ -707,18 +753,71 @@ pub fn restore_selective_backup_bytes(
         .any(|m| m.trim().eq_ignore_ascii_case("no_photos"));
     if target_keys.contains(&"properties") && !skip_photos && !pending_media.is_empty() {
         let props_root = st.root.join("propiedades");
+        let mut media_changed = 0usize;
         for (rel, bytes) in &pending_media {
             let target = props_root.join(rel);
+            let same = fs::read(&target).map(|existing| existing == *bytes).unwrap_or(false);
+            if same {
+                continue;
+            }
             if let Some(parent) = target.parent() {
                 let _ = fs::create_dir_all(parent);
             }
-            let _ = atomic_write_bytes(&target, bytes);
+            if atomic_write_bytes(&target, bytes).is_ok() {
+                media_changed += 1;
+            }
         }
+        total_changes += media_changed;
     }
 
     if let Some(live_obj) = live_db.as_object_mut() {
+        let smart_merge = mode.trim().eq_ignore_ascii_case("smart_merge");
+        let mut tombstone_map: std::collections::HashMap<(String, String), String> =
+            std::collections::HashMap::new();
+        if !replace_mode {
+            let mut collect_tombs = |arr_opt: Option<&Vec<Value>>| {
+                if let Some(arr) = arr_opt {
+                    for t in arr {
+                        let col = t.get("collection").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        let iid = t.get("item_id").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        let del = t.get("deleted_at").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        if !col.is_empty() && !iid.is_empty() && !del.is_empty() {
+                            let k = (col.to_string(), iid.to_string());
+                            let newer = tombstone_map
+                                .get(&k)
+                                .map(|old| del > old.as_str())
+                                .unwrap_or(true);
+                            if newer {
+                                tombstone_map.insert(k, del.to_string());
+                            }
+                        }
+                    }
+                }
+            };
+            collect_tombs(live_obj.get("tombstones").and_then(|v| v.as_array()));
+            collect_tombs(backup_db.get("tombstones").and_then(|v| v.as_array()));
+            let mut merged_tombs: Vec<Value> = tombstone_map
+                .iter()
+                .map(|((col, iid), del)| {
+                    json!({
+                        "id": format!("{col}:{iid}"),
+                        "collection": col,
+                        "item_id": iid,
+                        "deleted_at": del
+                    })
+                })
+                .collect();
+            merged_tombs.sort_by(|a, b| {
+                let da = a.get("deleted_at").and_then(|v| v.as_str()).unwrap_or("");
+                let db = b.get("deleted_at").and_then(|v| v.as_str()).unwrap_or("");
+                db.cmp(da)
+            });
+            merged_tombs.truncate(2000);
+            live_obj.insert("tombstones".to_string(), Value::Array(merged_tombs));
+        }
+
         for key in &target_keys {
-            if *key == "notes" {
+            if *key == "notes" || *key == "config" || *key == "tombstones" {
                 continue;
             }
             let incoming = backup_db
@@ -731,8 +830,9 @@ pub fn restore_selective_backup_bytes(
                 let cnt = incoming.len();
                 live_obj.insert((*key).to_string(), Value::Array(incoming));
                 restored_counts.insert((*key).to_string(), json!(cnt));
+                db_changes += cnt;
+                total_changes += cnt;
             } else {
-                let smart_merge = mode.trim().eq_ignore_ascii_case("smart_merge");
                 let extract_ts = |v: &Value| -> String {
                     v.get("updated_at")
                         .or_else(|| v.get("updatedAt"))
@@ -757,8 +857,37 @@ pub fn restore_selective_backup_bytes(
                     .cloned()
                     .unwrap_or_default();
                 let mut merged_added_or_updated = 0usize;
+
+                // Aplicar tombstones remotos/locales a la lista local (propagar borrados)
+                if smart_merge && !tombstone_map.is_empty() {
+                    let before_len = current.len();
+                    current.retain(|local_item| {
+                        if let Some(lid) = extract_key(local_item) {
+                            if let Some(del_at) = tombstone_map.get(&((*key).to_string(), lid)) {
+                                let local_ts = extract_ts(local_item);
+                                if local_ts.is_empty() || del_at.as_str() >= local_ts.as_str() {
+                                    return false;
+                                }
+                            }
+                        }
+                        true
+                    });
+                    if current.len() < before_len {
+                        merged_added_or_updated += before_len - current.len();
+                    }
+                }
+
                 for item in incoming {
                     if let Some(id_str) = extract_key(&item) {
+                        // Evitar resucitar elementos eliminados posteriormente
+                        if smart_merge {
+                            if let Some(del_at) = tombstone_map.get(&((*key).to_string(), id_str.clone())) {
+                                let inc_ts = extract_ts(&item);
+                                if inc_ts.is_empty() || del_at.as_str() >= inc_ts.as_str() {
+                                    continue;
+                                }
+                            }
+                        }
                         if let Some(pos) = current
                             .iter()
                             .position(|x| extract_key(x).as_deref() == Some(id_str.as_str()))
@@ -786,11 +915,61 @@ pub fn restore_selective_backup_bytes(
                 }
                 live_obj.insert((*key).to_string(), Value::Array(current));
                 restored_counts.insert((*key).to_string(), json!(merged_added_or_updated));
+                db_changes += merged_added_or_updated;
+                total_changes += merged_added_or_updated;
             }
         }
     }
 
-    st.save_database(&live_db)?;
+    // Restaurar datos de inmobiliaria/configuración si fue solicitado o si faltan localmente
+    let mut config_restored = false;
+    let mut restored_cfg_json: Option<Value> = None;
+    if let (Some(restored_cfg), Some(app_handle)) = (raw_cfg_val, app) {
+        let current_cfg = WorkspaceStorage::load_config(app_handle);
+        let explicitly_requested = target_keys.contains(&"config");
+        let missing_local_agency = current_cfg
+            .broker_agency
+            .as_deref()
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(true);
+        if explicitly_requested || missing_local_agency {
+            let pick_non_empty = |a: Option<String>, b: Option<String>| -> Option<String> {
+                match a {
+                    Some(ref s) if !s.trim().is_empty() => a,
+                    _ => b,
+                }
+            };
+            let merged_cfg = HadronConfig {
+                workspace_dir: pick_non_empty(current_cfg.workspace_dir, restored_cfg.workspace_dir),
+                autosave_seconds: restored_cfg.autosave_seconds.or(current_cfg.autosave_seconds),
+                first_run_configured: Some(true),
+                base_url: pick_non_empty(restored_cfg.base_url, current_cfg.base_url),
+                gemini_api_key: pick_non_empty(restored_cfg.gemini_api_key, current_cfg.gemini_api_key),
+                gemini_model: pick_non_empty(restored_cfg.gemini_model, current_cfg.gemini_model),
+                dollar_cache: restored_cfg.dollar_cache.or(current_cfg.dollar_cache),
+                broker_agency: pick_non_empty(restored_cfg.broker_agency, current_cfg.broker_agency),
+                broker_credential: pick_non_empty(restored_cfg.broker_credential, current_cfg.broker_credential),
+                profile_configured: restored_cfg.profile_configured.or(current_cfg.profile_configured),
+                agency_code_prefix: pick_non_empty(restored_cfg.agency_code_prefix, current_cfg.agency_code_prefix),
+                pdf_include_broker: restored_cfg.pdf_include_broker.or(current_cfg.pdf_include_broker),
+                p2p_device_name: current_cfg.p2p_device_name,
+                p2p_secret_hex: current_cfg.p2p_secret_hex,
+                p2p_paired_peers: current_cfg.p2p_paired_peers,
+                p2p_auto_sync: current_cfg.p2p_auto_sync,
+            };
+            if WorkspaceStorage::save_config(app_handle, &merged_cfg).is_ok() {
+                config_restored = true;
+                restored_cfg_json = serde_json::to_value(&merged_cfg).ok();
+                restored_counts.insert("config".to_string(), json!(1));
+                total_changes += 1;
+            }
+        }
+    }
+
+    if replace_mode || db_changes > 0 {
+        st.save_database(&live_db)?;
+    }
+    let reloaded = st.load_database()?;
 
     Ok(json!({
         "status": "ok",
@@ -798,6 +977,10 @@ pub fn restore_selective_backup_bytes(
         "mode": if replace_mode { "replace" } else { "merge" },
         "modules": target_keys,
         "restored_counts": Value::Object(restored_counts),
+        "changed_total": total_changes,
+        "config_restored": config_restored,
+        "config": restored_cfg_json,
+        "spell_custom_dict": reloaded.get("spell_custom_dict").cloned().unwrap_or_else(|| json!([])),
         "integrity_verified": integrity_verified,
         "safety_backup_path": safety_path,
     }))
@@ -808,13 +991,14 @@ pub fn restore_selective_backup_zip(
     modules: &[String],
     mode: &str,
     st: &WorkspaceStorage,
+    app: Option<&tauri::AppHandle>,
 ) -> Result<Value, String> {
     let bytes = fs::read(zip_path).map_err(|e| format!("No se pudo leer el .ZIP: {e}"))?;
     let name = zip_path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("backup.zip");
-    restore_selective_backup_bytes(&bytes, name, modules, mode, st)
+    restore_selective_backup_bytes(&bytes, name, modules, mode, st, app)
 }
 
 /// Analiza un paquete .ZIP entrante y calcula un Diff Preview de 3 vías contra el estado local
@@ -1002,6 +1186,163 @@ pub fn preview_sync_diff_bytes(
     }))
 }
 
+
+/// Crea un paquete ZIP liviano en memoria para sincronización P2P (sin Excel ni archivo en disco).
+pub fn create_p2p_sync_zip_bytes(
+    st: &WorkspaceStorage,
+    cfg: Option<&HadronConfig>,
+) -> Result<(Vec<u8>, String), String> {
+    let db = st.load_database()?;
+    let props = db
+        .get("properties")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let stamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let root_folder = format!("P2P_SYNC_HADRON_v{APP_VERSION}_{stamp}");
+
+    let active_folders: std::collections::HashSet<String> = props
+        .iter()
+        .filter_map(|p| {
+            let f = p
+                .get("folderName")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    p.get("code")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                });
+            f.map(|s| s.to_string())
+        })
+        .collect();
+
+    let props_dir = st.root.join("propiedades");
+    let mut media_files: Vec<(String, PathBuf)> = Vec::new();
+    if props_dir.is_dir() {
+        for folder in &active_folders {
+            let fpath = props_dir.join(folder);
+            if fpath.is_dir() {
+                walk_collect_rel_files(&props_dir, &fpath, &mut media_files);
+            }
+        }
+    }
+
+    let mut buffer: Vec<u8> = Vec::new();
+    let mut photos_packed: usize = 0;
+    let mut notes_packed: usize = 0;
+    let db_sha256: String;
+    let mut canonical_hasher = Sha256::new();
+    {
+        let cursor = Cursor::new(&mut buffer);
+        let mut zf = ZipWriter::new(cursor);
+        let opts_deflated =
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let opts_stored =
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+
+        // Hash canónico independiente de plataforma/ruta local (excluye workspace_dir y metadatos de versión)
+        let mut canonical_db = db.clone();
+        if let Some(obj) = canonical_db.as_object_mut() {
+            obj.remove("workspace_dir");
+            obj.remove("version");
+            obj.remove("app_version");
+            obj.remove("schema_version");
+        }
+        let canonical_db_bytes = serde_json::to_string(&canonical_db)
+            .unwrap_or_default()
+            .into_bytes();
+        canonical_hasher.update(&canonical_db_bytes);
+
+        let db_json_bytes = serde_json::to_string(&db)
+            .unwrap_or_default()
+            .into_bytes();
+        db_sha256 = sha256_hex(&db_json_bytes);
+        zf.start_file(
+            format!("{root_folder}/datos_sistema/database.json"),
+            opts_deflated,
+        )
+        .map_err(|e| e.to_string())?;
+        zf.write_all(&db_json_bytes).map_err(|e| e.to_string())?;
+
+        if let Some(c) = cfg {
+            let safe_cfg = c.sanitized_for_backup();
+            if let Ok(cfg_raw) = serde_json::to_string(&safe_cfg) {
+                zf.start_file(
+                    format!("{root_folder}/datos_sistema/hadron_config.json"),
+                    opts_deflated,
+                )
+                .map_err(|e| e.to_string())?;
+                zf.write_all(cfg_raw.as_bytes())
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+
+        for (rel_path, abs_path) in &media_files {
+            if let Ok(file_bytes) = fs::read(abs_path) {
+                let entry_opts = if is_already_compressed_media(rel_path) {
+                    opts_stored
+                } else {
+                    opts_deflated
+                };
+                if zf
+                    .start_file(format!("{root_folder}/propiedades/{rel_path}"), entry_opts)
+                    .is_ok()
+                {
+                    if zf.write_all(&file_bytes).is_ok() && is_already_compressed_media(rel_path) {
+                        photos_packed += 1;
+                    }
+                }
+            }
+        }
+
+        let notes_dir = st.notes_dir();
+        if notes_dir.exists() {
+            let mut note_files: Vec<(String, PathBuf)> = Vec::new();
+            walk_collect_rel_files(&notes_dir, &notes_dir, &mut note_files);
+            note_files.sort_by(|a, b| a.0.cmp(&b.0));
+            for (rel_path, abs_path) in &note_files {
+                if let Ok(file_bytes) = fs::read(abs_path) {
+                    canonical_hasher.update(rel_path.as_bytes());
+                    canonical_hasher.update(&file_bytes);
+                    if zf
+                        .start_file(format!("{root_folder}/notas/{rel_path}"), opts_deflated)
+                        .is_ok()
+                    {
+                        if zf.write_all(&file_bytes).is_ok() {
+                            notes_packed += 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        let manifest = json!({
+            "format_version": BACKUP_FORMAT_VERSION,
+            "app_version": APP_VERSION,
+            "created_at": Local::now().to_rfc3339(),
+            "platform": WorkspaceStorage::platform_name(),
+            "properties_count": props.len(),
+            "photos_count": photos_packed,
+            "notes_count": notes_packed,
+            "database_sha256": db_sha256,
+            "p2p_lightweight": true
+        });
+        let manifest_raw = serde_json::to_string(&manifest).unwrap_or_default();
+        zf.start_file(format!("{root_folder}/MANIFEST.json"), opts_deflated)
+            .map_err(|e| e.to_string())?;
+        zf.write_all(manifest_raw.as_bytes())
+            .map_err(|e| e.to_string())?;
+        zf.finish().map_err(|e| e.to_string())?;
+    }
+
+    let digest = canonical_hasher.finalize();
+    let canonical_sync_hash: String = digest.iter().map(|b| format!("{:02x}", b)).collect();
+    Ok((buffer, canonical_sync_hash))
+}
 
 pub fn encode_base64(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -1209,6 +1550,7 @@ mod tests {
             &["clients".to_string(), "sold_records".to_string()],
             "merge",
             &st,
+            None,
         )
         .expect("selective merge ok");
         assert_eq!(res["status"], "ok");

@@ -1,64 +1,14 @@
 /**
  * src-web/js/hadron_v150_sync_hub.js
- * HADRON v1.5.0 (Sprint 6) — Centro de Sincronización Híbrida On-Demand (PC ↔ Android)
- *
- * Funcionalidades:
- *  - Subpestaña "🔄 Sincronización" dentro de "Archivos y Exportaciones" (#sectionArchivos).
- *  - Modo Híbrido (Paquete .ZIP / Nube Personal + Carpeta Compartida / LAN Wi-Fi).
- *  - Política móvil de fotos: "Solo Wi-Fi" (default) vs "Wi-Fi + Datos móviles"
- *    (los datos livianos SQLite/CRM/Notas siempre se sincronizan incluso con datos móviles).
- *  - Push (.ZIP firmado SHA-256) y Pull con Diff Preview de 3 vías (sin modificar disco
- *    hasta confirmar) + Fusión Inteligente (smart_merge) que protege registros locales más nuevos.
+ * HADRON v1.5.1 — Centro de Sincronización Automática P2P (Iroh QUIC E2E) + Respaldo .ZIP
  */
 (function () {
   'use strict';
 
-  const LS_PHOTO_POLICY = 'hadron_v150_sync_photo_policy'; // 'wifi_only' | 'wifi_and_cellular'
-  const LS_SYNC_MODE = 'hadron_v150_sync_hybrid_mode';     // 'cloud_zip' | 'lan_folder'
   const LS_LAST_SYNC = 'hadron_v150_last_sync_at';
-
-  let activePreview = null; // Último Diff Preview recibido (incluye zip_path o _mobile_zip_base64)
-
-  function getPhotoPolicy() {
-    try {
-      return localStorage.getItem(LS_PHOTO_POLICY) || 'wifi_only';
-    } catch (_) {
-      return 'wifi_only';
-    }
-  }
-
-  function setPhotoPolicy(val) {
-    try { localStorage.setItem(LS_PHOTO_POLICY, val); } catch (_) {}
-  }
-
-  function getSyncMode() {
-    try {
-      return localStorage.getItem(LS_SYNC_MODE) || 'cloud_zip';
-    } catch (_) {
-      return 'cloud_zip';
-    }
-  }
-
-  function setSyncMode(val) {
-    try { localStorage.setItem(LS_SYNC_MODE, val); } catch (_) {}
-  }
-
-  function getNetworkInfo() {
-    if (window.HadronAndroidNative && typeof window.HadronAndroidNative.getNetworkStatus === 'function') {
-      return window.HadronAndroidNative.getNetworkStatus();
-    }
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      return { mode: 'offline', label: 'Sin conexión' };
-    }
-    return { mode: 'wifi', label: 'En línea' };
-  }
-
-  function shouldSkipPhotosByPolicy() {
-    const policy = getPhotoPolicy();
-    if (policy !== 'wifi_only') return false;
-    const net = getNetworkInfo();
-    return net.mode === 'cellular';
-  }
+  let activePreview = null;
+  let lastKnownRemoteSeq = null;
+  let globalP2pPollTimer = null;
 
   function escHtml(s) {
     return String(s == null ? '' : s)
@@ -73,437 +23,530 @@
       window.showToast(msg, isErr ? 'error' : 'success');
       return;
     }
-    const statusEl = document.getElementById('syncStatusBanner');
-    if (statusEl) {
-      statusEl.classList.remove('hidden');
-      statusEl.textContent = msg;
+    if (window.HadronApp?.toast) {
+      window.HadronApp.toast(msg, isErr ? 'error' : 'success');
     }
   }
 
-  // =========================================================================
-  // 1. INYECCIÓN DE SUBPESTAÑAS DENTRO DE #sectionArchivos
-  // =========================================================================
   function mountSyncSubtab() {
     const secArchivos = document.getElementById('sectionArchivos');
-    if (!secArchivos || document.getElementById('archivosSubtabBar')) return;
+    if (!secArchivos || document.getElementById('archivosSyncPane')) return;
 
-    // Agrupar el contenido existente de #sectionArchivos dentro de #archivosMainPane
-    const existingChildren = Array.from(secArchivos.children).filter(
-      (el) => el.id !== 'hadronAndroidStorageCard'
-    );
+    const existingChildren = Array.from(secArchivos.children);
     const mainPane = document.createElement('div');
     mainPane.id = 'archivosMainPane';
     mainPane.className = 'space-y-2.5';
     existingChildren.forEach((child) => mainPane.appendChild(child));
 
-    // Barra de subpestañas (Archivos y Exportaciones | Sincronización)
-    const subBar = document.createElement('div');
-    subBar.id = 'archivosSubtabBar';
-    subBar.className = 'cu-card p-2 flex items-center justify-between gap-2 flex-wrap';
-    subBar.innerHTML = `
-      <div class="cu-segmented inline-flex items-center gap-1 p-1">
-        <button type="button" data-arch-subtab="files" class="arch-subtab-btn cu-seg-btn active px-3.5 py-1.5 text-xs font-semibold">
-          📂 Importación, Excel y Logs
-        </button>
-        <button type="button" data-arch-subtab="sync" class="arch-subtab-btn cu-seg-btn px-3.5 py-1.5 text-xs font-semibold">
-          🔄 Sincronización
-        </button>
-      </div>
-      <div class="flex items-center gap-2 text-[11px] text-[#98989d] px-1">
-        <span id="syncLastStamp"></span>
-      </div>
-    `;
-
-    // Panel de Sincronización Híbrida
     const syncPane = document.createElement('div');
     syncPane.id = 'archivosSyncPane';
     syncPane.className = 'hidden space-y-3';
-    syncPane.innerHTML = buildSyncPaneHtml();
+    syncPane.innerHTML =
+      `<div class="flex items-center justify-end px-1 text-[11px] text-[#98989d]"><span id="syncLastStamp"></span></div>` +
+      buildSyncPaneHtml();
 
-    secArchivos.appendChild(subBar);
     secArchivos.appendChild(mainPane);
     secArchivos.appendChild(syncPane);
 
-    // Switch de subpestañas
-    subBar.querySelectorAll('.arch-subtab-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const target = btn.getAttribute('data-arch-subtab');
-        subBar.querySelectorAll('.arch-subtab-btn').forEach((b) => {
-          b.classList.toggle('active', b.getAttribute('data-arch-subtab') === target);
-        });
-        mainPane.classList.toggle('hidden', target !== 'files');
-        syncPane.classList.toggle('hidden', target !== 'sync');
-        if (target === 'sync') refreshSyncUiState();
+    const switchArchSubtab = (target) => {
+      const mode = target === 'sync' ? 'sync' : 'files';
+      mainPane.classList.toggle('hidden', mode !== 'files');
+      syncPane.classList.toggle('hidden', mode !== 'sync');
+      document.querySelectorAll('[data-nav-arch-view]').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-nav-arch-view') === mode);
+      });
+      if (mode === 'sync') {
+        refreshSyncUiState();
+        refreshP2pStatus();
+      }
+      if (window.HadronMobileShell?.syncChrome) setTimeout(() => window.HadronMobileShell.syncChrome(), 20);
+    };
+    window._hadronSwitchArchivosSubtab = switchArchSubtab;
+
+    document.querySelectorAll('[data-nav-arch-view]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const mode = btn.getAttribute('data-nav-arch-view');
+        if (typeof window.switchMainTab === 'function') window.switchMainTab('archivos');
+        else document.querySelector('[data-main-tab="archivos"]')?.click();
+        switchArchSubtab(mode);
+        document.getElementById('navArchivosDropdown')?.classList.remove('open');
       });
     });
 
     wireSyncPaneEvents(syncPane);
     refreshSyncUiState();
+    startGlobalP2pWatcher();
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      try { window.lucide.createIcons(); } catch (_) {}
+    }
   }
 
   function buildSyncPaneHtml() {
     return `
-      <!-- Encabezado y Modo Híbrido -->
-      <div class="cu-card p-5 space-y-4">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-          <div class="space-y-1">
-            <div class="flex items-center gap-2">
-              <h2 class="text-base font-semibold text-white">Sincronización Híbrida On-Demand (PC ↔ Android)</h2>
-              <span class="text-[10px] font-mono-code px-2 py-0.5 rounded-full bg-[#0a84ff]/15 text-[#64d2ff] border border-[#0a84ff]/30">Push &amp; Pull</span>
+      <!-- BLOQUE 1: Sincronización Automática P2P (Wi-Fi e Internet) -->
+      <div id="hadronP2pSyncCard" class="cu-card p-5 space-y-4 border border-[#0a84ff]/25">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-[#0a84ff]/15 text-[#64d2ff] flex items-center justify-center shrink-0">
+              <i data-lucide="refresh-cw" class="w-4 h-4"></i>
             </div>
-            <p class="text-xs text-[#98989d] leading-relaxed">
-              Sincronizá tus dispositivos cuando lo necesites con <strong>vista previa de diferencias (Diff Preview)</strong> antes de aplicar cambios, evitando conflictos y protegiendo siempre los registros más nuevos.
-            </p>
-          </div>
-          <span class="hm-net-badge" data-hm-net-badge="1">En línea</span>
-        </div>
-
-        <!-- Selector de Modo Híbrido + Política de Fotos en Teléfono -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          <div class="cu-elevated p-3.5 space-y-2.5 border border-white/10">
-            <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Canal de intercambio (Modo Híbrido)</div>
-            <div class="grid grid-cols-2 gap-2">
-              <button type="button" data-sync-mode="cloud_zip" class="sync-mode-btn px-3 py-2.5 rounded-xl border text-left text-xs transition">
-                <div class="font-semibold text-white">☁️ Paquete / Nube</div>
-                <div class="text-[10.5px] text-[#98989d] mt-0.5">Drive, OneDrive, WhatsApp o pendrive</div>
-              </button>
-              <button type="button" data-sync-mode="lan_folder" class="sync-mode-btn px-3 py-2.5 rounded-xl border text-left text-xs transition">
-                <div class="font-semibold text-white">📡 Carpeta / LAN Wi-Fi</div>
-                <div class="text-[10.5px] text-[#98989d] mt-0.5">Syncthing, Drive Desktop o red local</div>
-              </button>
+            <div>
+              <h2 class="text-sm font-semibold text-white">Sincronización Automática (Wi-Fi e Internet)</h2>
+              <div class="text-[11px] text-[#98989d]">Directo entre tus dispositivos con cifrado de extremo a extremo, sin servidores de datos ni apps externas.</div>
             </div>
-            <p id="syncModeHint" class="text-[11px] text-[#aeaeb2] leading-relaxed"></p>
-          </div>
-
-          <div class="cu-elevated p-3.5 space-y-2.5 border border-white/10">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Descarga de fotos en teléfono</span>
-              <span class="text-[10px] text-[#30d158] font-medium">Datos livianos siempre activos</span>
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-              <button type="button" data-photo-policy="wifi_only" class="sync-policy-btn px-3 py-2.5 rounded-xl border text-left text-xs transition">
-                <div class="font-semibold text-white">📶 Solo Wi-Fi</div>
-                <div class="text-[10.5px] text-[#98989d] mt-0.5">Ahorra datos móviles en fotos</div>
-              </button>
-              <button type="button" data-photo-policy="wifi_and_cellular" class="sync-policy-btn px-3 py-2.5 rounded-xl border text-left text-xs transition">
-                <div class="font-semibold text-white">🌐 Wi-Fi + Datos</div>
-                <div class="text-[10.5px] text-[#98989d] mt-0.5">Descarga fotos también en 4G/5G</div>
-              </button>
-            </div>
-            <p class="text-[11px] text-[#aeaeb2] leading-relaxed">
-              Propiedades (texto y precios), Clientes, Consultas, Agenda, Tareas y Notas <code>.md</code> se sincronizan siempre con cualquier conexión.
-            </p>
-          </div>
-        </div>
-
-        <!-- Acciones Push & Pull -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <button id="btnSyncPush" type="button" class="cu-btn-primary py-3 px-4 text-xs font-semibold flex items-center justify-center gap-2 min-h-[48px]">
-            <span>⬆️</span><span>Push: Exportar paquete de sincronización (.ZIP)</span>
-          </button>
-          <button id="btnSyncPullPreview" type="button" class="cu-btn-green py-3 px-4 text-xs font-semibold flex items-center justify-center gap-2 min-h-[48px]">
-            <span>⬇️</span><span>Pull: Analizar paquete (.ZIP) con Diff Preview</span>
-          </button>
-        </div>
-
-        <div id="syncStatusBanner" class="hidden text-xs px-3.5 py-2.5 rounded-xl bg-[#0a84ff]/15 border border-[#0a84ff]/35 text-[#64d2ff]"></div>
-      </div>
-
-      <!-- Panel de Diff Preview (3 vías) — oculto hasta analizar un paquete entrante -->
-      <div id="syncDiffPreviewCard" class="hidden cu-card p-5 space-y-4 border border-[#0a84ff]/40">
-        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
-          <div>
-            <h3 class="text-sm font-bold text-white">Vista Previa de Sincronización (Diff Preview)</h3>
-            <div id="syncDiffMeta" class="text-[11px] text-[#98989d] font-mono-code mt-0.5"></div>
           </div>
           <div class="flex items-center gap-2">
-            <span id="syncShaBadge" class="text-[11px] font-semibold px-2.5 py-1 rounded-full"></span>
-            <button id="btnSyncCancelPreview" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs">Cancelar</button>
+            <span id="p2pStatusPill" class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/10 text-[#aeaeb2] border border-white/15 shrink-0">
+              Iniciando...
+            </span>
           </div>
         </div>
 
-        <div class="overflow-x-auto">
-          <table class="w-full text-xs text-left border-collapse">
-            <thead class="text-[#98989d] border-b border-white/10 text-[11px]">
-              <tr>
-                <th class="py-2 px-2">Sincronizar</th>
-                <th class="py-2 px-2 text-center">Local</th>
-                <th class="py-2 px-2 text-center">Entrante</th>
-                <th class="py-2 px-2 text-center text-[#30d158]">+ Nuevos</th>
-                <th class="py-2 px-2 text-center text-[#64d2ff]">↑ Entrante más nuevo</th>
-                <th class="py-2 px-2 text-center text-[#ff9f0a]">🛡️ Local protegido</th>
-              </tr>
-            </thead>
-            <tbody id="syncDiffTableBody" class="divide-y divide-white/5"></tbody>
-          </table>
-        </div>
-
-        <!-- Control de fotos y estrategia de resolución -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-white/10">
-          <label class="cu-elevated p-3 flex items-start gap-2.5 cursor-pointer border border-white/10">
-            <input id="chkSyncIncludePhotos" type="checkbox" class="accent-[#0a84ff] mt-0.5" checked />
-            <div class="text-xs">
-              <div class="font-semibold text-white">Incluir fotografías de propiedades (<span id="syncDiffPhotosLabel">0 fotos</span>)</div>
-              <div id="syncPhotosPolicyNote" class="text-[11px] text-[#98989d] mt-0.5"></div>
-            </div>
+        <div class="flex items-center justify-between gap-3 flex-wrap rounded-xl bg-white/[0.03] border border-white/10 px-3.5 py-2.5">
+          <label class="flex items-center gap-2.5 text-xs text-[#e5e5ea] cursor-pointer select-none">
+            <input id="p2pAutoSyncToggle" type="checkbox" checked class="accent-[#30d158] w-4 h-4" />
+            <span><strong>Sincronizar automáticamente</strong> al abrir HADRON y al guardar cambios</span>
           </label>
-
-          <div class="cu-elevated p-3 space-y-1.5 border border-white/10">
-            <label for="syncMergeStrategy" class="block text-[11px] font-semibold text-[#98989d]">Resolución de conflictos</label>
-            <select id="syncMergeStrategy" class="cu-input w-full px-2.5 py-1.5 text-xs">
-              <option value="smart_merge" selected>🛡️ Fusión Inteligente (gana el más reciente, protege datos locales más nuevos)</option>
-              <option value="merge">🔄 Fusión Estándar (sobrescribe coincidencias con el paquete entrante)</option>
-              <option value="replace">⚠️ Reemplazar completamente los módulos marcados</option>
-            </select>
-          </div>
+          <button id="btnP2pSyncNow" type="button" class="cu-btn-primary px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>Sincronizar ahora</span>
+          </button>
         </div>
 
-        <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
-          <button id="btnSyncApplyNow" type="button" class="cu-btn-primary px-5 py-2.5 text-xs font-bold min-h-[44px]">
-            ✅ Aplicar Sincronización seleccionada
+        <div id="p2pStatusMsg" class="hidden text-[11px] px-3 py-2 rounded-lg bg-black/35 border border-white/10 text-[#64d2ff]"></div>
+
+        <!-- Dispositivos vinculados -->
+        <div class="space-y-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Dispositivos vinculados</div>
+          <div id="p2pPeersList" class="space-y-2 text-xs text-[#98989d]"></div>
+        </div>
+
+        <!-- Vinculación en 1 paso -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-1">
+          <div class="cu-elevated p-4 space-y-3 border border-white/10 flex flex-col justify-between">
+            <div class="space-y-1">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">1. Generar código en este equipo</div>
+              <div class="text-[11px] text-[#aeaeb2]">Tocá el botón y pasá el código al otro dispositivo (PC o Android) para vincularlos de forma permanente.</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="p2pDeviceNameInput" type="text" placeholder="Nombre de este equipo" class="cu-input flex-1 px-2.5 py-1.5 text-xs" />
+              <button id="btnP2pCreateTicket" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-semibold shrink-0 inline-flex items-center gap-1.5">
+                <i data-lucide="key-round" class="w-3.5 h-3.5"></i><span>Generar código</span>
+              </button>
+            </div>
+            <div id="p2pTicketBox" class="hidden rounded-xl bg-black/40 border border-[#30d158]/35 p-3 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold text-[#30d158]">Código válido por 15 min</span>
+                <button id="btnP2pCopyTicket" type="button" class="cu-btn-primary px-2.5 py-1 text-[11px] font-semibold">Copiar código</button>
+              </div>
+              <textarea id="p2pTicketOutput" readonly rows="3" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-no-spellcheck="true" class="w-full bg-black/50 text-[#64d2ff] font-mono-code text-[10.5px] p-2 rounded-lg border border-white/10 resize-none focus:outline-none"></textarea>
+            </div>
+          </div>
+
+          <div class="cu-elevated p-4 space-y-3 border border-white/10 flex flex-col justify-between">
+            <div class="space-y-1">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">2. Vincular con otro equipo</div>
+              <div class="text-[11px] text-[#aeaeb2]">Pegá aquí el código generado en tu otro dispositivo. Solo se hace una vez.</div>
+            </div>
+            <textarea id="p2pTicketInput" rows="3" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-no-spellcheck="true" placeholder="Pegá aquí el código hadron-p2p:v1:..." class="cu-input w-full px-2.5 py-2 text-[11px] font-mono-code resize-none"></textarea>
+            <button id="btnP2pPairSubmit" type="button" class="cu-btn-green w-full py-2.5 px-4 text-xs font-semibold min-h-[40px] inline-flex items-center justify-center gap-2">
+              <i data-lucide="link" class="w-4 h-4"></i><span>Vincular y sincronizar</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- BLOQUE 2: Respaldo Manual Offline (.ZIP) -->
+      <details class="cu-card p-4 space-y-3">
+        <summary class="flex items-center justify-between gap-2 cursor-pointer list-none select-none">
+          <div class="flex items-center gap-2">
+            <div class="w-7 h-7 rounded-lg bg-white/10 text-[#aeaeb2] flex items-center justify-center shrink-0">
+              <i data-lucide="archive" class="w-3.5 h-3.5"></i>
+            </div>
+            <span class="text-xs font-semibold text-[#e5e5ea]">Respaldo manual offline (.ZIP)</span>
+          </div>
+          <span class="text-[11px] text-[#8e8e93]">Exportar / Restaurar archivo</span>
+        </summary>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
+          <button id="btnMigDownloadZip" type="button" class="cu-btn-secondary py-2.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 min-h-[42px]">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Exportar respaldo (.ZIP)</span>
           </button>
+          <button id="btnMigRestoreZip" type="button" class="cu-btn-secondary py-2.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 min-h-[42px]">
+            <i data-lucide="upload" class="w-4 h-4"></i>
+            <span>Importar / Restaurar (.ZIP)</span>
+          </button>
+        </div>
+      </details>
+
+      <!-- Diff Preview de 3 vías (para importación manual) -->
+      <div id="syncDiffPreviewCard" class="hidden cu-card p-5 border border-[#0a84ff]/35 space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h3 class="text-sm font-semibold text-white">Vista previa antes de aplicar (Diff de 3 vías)</h3>
+          <span id="syncPreviewMeta" class="text-[11px] font-mono-code text-[#64d2ff]"></span>
+        </div>
+        <div id="syncPreviewCounts" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
+        <div class="space-y-1.5">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Módulos a incluir</div>
+          <div id="syncModulesChecklist" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+          <label class="flex items-start gap-2 p-2.5 rounded-xl bg-white/[0.04] border border-white/10 cursor-pointer">
+            <input type="radio" name="syncApplyStrategy" value="smart_merge" checked class="mt-0.5 accent-[#30d158]" />
+            <span class="text-xs"><strong class="text-white">Fusión Inteligente</strong><br><span class="text-[10.5px] text-[#98989d]">Conserva siempre el registro más reciente.</span></span>
+          </label>
+          <label class="flex items-start gap-2 p-2.5 rounded-xl bg-white/[0.04] border border-white/10 cursor-pointer">
+            <input type="radio" name="syncApplyStrategy" value="replace" class="mt-0.5 accent-[#ff9f0a]" />
+            <span class="text-xs"><strong class="text-white">Reemplazar módulos</strong><br><span class="text-[10.5px] text-[#98989d]">Sobrescribe los módulos seleccionados.</span></span>
+          </label>
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-white/10 flex-wrap">
+          <button id="btnSyncCancelPreview" type="button" class="cu-btn-secondary px-4 py-2 text-xs font-semibold">Cancelar</button>
+          <button id="btnSyncApply" type="button" class="cu-btn-primary px-5 py-2 text-xs font-semibold">Aplicar sincronización</button>
         </div>
       </div>
     `;
   }
 
+  function setP2pMsg(msg, mode) {
+    const box = document.getElementById('p2pStatusMsg');
+    if (!box) return;
+    if (!msg) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+    if (mode === true || mode === 'error') {
+      box.style.color = '#ff6961';
+    } else if (mode === 'offline' || mode === 'warn') {
+      box.style.color = '#ff9f0a';
+    } else {
+      box.style.color = '#64d2ff';
+    }
+    box.textContent = msg;
+  }
+
   function refreshSyncUiState() {
-    const mode = getSyncMode();
-    const policy = getPhotoPolicy();
-
-    document.querySelectorAll('.sync-mode-btn').forEach((btn) => {
-      const active = btn.getAttribute('data-sync-mode') === mode;
-      btn.style.borderColor = active ? 'rgba(10, 132, 255, 0.7)' : 'rgba(255, 255, 255, 0.1)';
-      btn.style.background = active ? 'rgba(10, 132, 255, 0.16)' : 'rgba(255, 255, 255, 0.03)';
-    });
-
-    document.querySelectorAll('.sync-policy-btn').forEach((btn) => {
-      const active = btn.getAttribute('data-photo-policy') === policy;
-      btn.style.borderColor = active ? 'rgba(48, 209, 88, 0.65)' : 'rgba(255, 255, 255, 0.1)';
-      btn.style.background = active ? 'rgba(48, 209, 88, 0.14)' : 'rgba(255, 255, 255, 0.03)';
-    });
-
-    const hintEl = document.getElementById('syncModeHint');
-    if (hintEl) {
-      hintEl.textContent = mode === 'cloud_zip'
-        ? 'Flujo recomendado multi-red: tocá Push para generar un paquete .ZIP firmado (SHA-256), subilo a tu Drive/OneDrive o envialo a tu teléfono, y tocá Pull en el otro dispositivo para revisar la preview y fusionar.'
-        : 'Flujo red local / carpeta compartida: guardá el paquete .ZIP en tu carpeta sincronizada (Google Drive Desktop, OneDrive o Syncthing en tu Wi-Fi local) y ejecutá Pull con Diff Preview en el otro equipo.';
-    }
-
-    const stampEl = document.getElementById('syncLastStamp');
-    if (stampEl) {
-      try {
-        const last = localStorage.getItem(LS_LAST_SYNC);
-        stampEl.textContent = last ? `Última sincronización: ${last}` : 'Sin sincronizaciones previas';
-      } catch (_) {}
-    }
-
-    if (window.HadronAndroidNative && typeof window.HadronAndroidNative.updateNetworkBadges === 'function') {
-      window.HadronAndroidNative.updateNetworkBadges();
+    const stamp = document.getElementById('syncLastStamp');
+    if (stamp) {
+      let last = '';
+      try { last = localStorage.getItem(LS_LAST_SYNC) || ''; } catch (_) {}
+      stamp.textContent = last ? `Última sincronización: ${last}` : '';
     }
   }
 
-  function renderDiffPreview(data) {
-    activePreview = data;
-    const card = document.getElementById('syncDiffPreviewCard');
-    const metaEl = document.getElementById('syncDiffMeta');
-    const shaEl = document.getElementById('syncShaBadge');
-    const tbody = document.getElementById('syncDiffTableBody');
-    const photosLabel = document.getElementById('syncDiffPhotosLabel');
-    const chkPhotos = document.getElementById('chkSyncIncludePhotos');
-    const photoNote = document.getElementById('syncPhotosPolicyNote');
-    if (!card || !tbody) return;
-
-    const shaOk = data.sha256_valid !== false;
-    shaEl.textContent = shaOk ? 'SHA-256 Verificado ✓' : '⚠️ SHA-256 No coincide';
-    shaEl.className = shaOk
-      ? 'text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#30d158]/15 text-[#30d158] border border-[#30d158]/35'
-      : 'text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#ff453a]/15 text-[#ff453a] border border-[#ff453a]/35';
-
-    const expAt = data.exported_at ? ` · Exportado: ${data.exported_at}` : '';
-    metaEl.textContent = `${data.source || 'paquete.zip'} · Versión origen: v${data.source_version || '?'}${expAt}`;
-
-    const mods = Array.isArray(data.modules) ? data.modules : [];
-    tbody.innerHTML = mods.map((m) => {
-      const hasChanges = (m.new_items || 0) > 0 || (m.newer_incoming || 0) > 0;
+  function renderPairedPeers(peers, offlinePeers) {
+    const listEl = document.getElementById('p2pPeersList');
+    if (!listEl) return;
+    if (!Array.isArray(peers) || !peers.length) {
+      listEl.innerHTML = '<div class="rounded-xl bg-white/[0.03] border border-dashed border-white/15 px-3.5 py-3 text-[11.5px] text-[#8e8e93]">Todavía no hay dispositivos vinculados. Generá un código abajo y pegalo en tu otro equipo.</div>';
+      return;
+    }
+    const offlineSet = new Set(Array.isArray(offlinePeers) ? offlinePeers : []);
+    listEl.innerHTML = peers.map((p) => {
+      const isOffline = offlineSet.has(p.device_name);
+      const stateBadge = isOffline
+        ? '<span class="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-[#ff9f0a]/15 text-[#ff9f0a] border border-[#ff9f0a]/30">App cerrada / En espera</span>'
+        : '';
       return `
-        <tr class="hover:bg-white/[0.03]">
-          <td class="py-2.5 px-2">
-            <label class="inline-flex items-center gap-2 cursor-pointer font-medium text-white">
-              <input type="checkbox" class="sync-mod-chk accent-[#0a84ff]" value="${escHtml(m.key)}" ${hasChanges ? 'checked' : ''} />
-              <span>${escHtml(m.label)}</span>
-            </label>
-          </td>
-          <td class="py-2.5 px-2 text-center font-mono-code text-[#aeaeb2]">${m.local_count || 0}</td>
-          <td class="py-2.5 px-2 text-center font-mono-code text-[#d1d1d6]">${m.incoming_count || 0}</td>
-          <td class="py-2.5 px-2 text-center font-mono-code font-bold text-[#30d158]">+${m.new_items || 0}</td>
-          <td class="py-2.5 px-2 text-center font-mono-code font-bold text-[#64d2ff]">${m.newer_incoming || 0}</td>
-          <td class="py-2.5 px-2 text-center font-mono-code font-bold text-[#ff9f0a]">${m.protected_local || 0}</td>
-        </tr>
-      `;
+      <div class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-white/[0.04] border border-white/10">
+        <div class="min-w-0">
+          <div class="text-xs font-semibold text-white truncate flex items-center flex-wrap"><span>${escHtml(p.device_name || 'HADRON')}</span>${stateBadge}</div>
+          <div class="text-[10.5px] text-[#8e8e93] font-mono-code truncate">ID ${escHtml(String(p.endpoint_id || '').slice(0, 14))}… · ${p.last_sync_at ? `Sync: ${escHtml(p.last_sync_at)}` : `Vinculado: ${escHtml(p.added_at || 'Hoy')}`}</div>
+        </div>
+        <button type="button" class="p2p-unpair-btn cu-btn-danger px-2.5 py-1 text-[11px] font-semibold shrink-0" data-eid="${escHtml(p.endpoint_id)}">Desvincular</button>
+      </div>`;
     }).join('');
 
-    const photoCount = data.photo_count || 0;
-    const photoMb = data.photo_mb != null ? data.photo_mb : 0;
-    photosLabel.textContent = `${photoCount} fotos · ${photoMb} MB`;
+    listEl.querySelectorAll('.p2p-unpair-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const eid = btn.getAttribute('data-eid');
+        if (!eid) return;
+        btn.disabled = true;
+        try {
+          const res = await fetch('/api/p2p/unpair', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ endpointId: eid })
+          });
+          const data = await res.json();
+          if (data.status === 'ok') {
+            showToastMsg('Dispositivo desvinculado.');
+            refreshP2pStatus();
+          }
+        } catch (err) {
+          showToastMsg(`Error desvinculando: ${err}`, true);
+        }
+      });
+    });
+  }
 
-    const skipByWifi = shouldSkipPhotosByPolicy();
-    chkPhotos.checked = !skipByWifi && photoCount > 0;
-    photoNote.textContent = skipByWifi
-      ? 'Desactivado automáticamente porque estás con datos móviles y tu política es "Solo Wi-Fi". Podés tildarlo si querés descargarlas igual.'
-      : 'Se copiarán únicamente las fotografías incluidas en el paquete al aplicar Propiedades.';
+  async function refreshP2pStatus() {
+    try {
+      const res = await fetch('/api/p2p/status');
+      const data = await res.json();
+      if (!data) return;
 
-    card.classList.remove('hidden');
-    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const seq = Number(data.remote_update_seq || 0);
+      if (lastKnownRemoteSeq === null) {
+        lastKnownRemoteSeq = seq;
+      } else if (seq > lastKnownRemoteSeq) {
+        lastKnownRemoteSeq = seq;
+        const nowStr = data.last_sync_at || new Date().toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
+        try { localStorage.setItem(LS_LAST_SYNC, nowStr); } catch (_) {}
+        if (typeof window.HadronHotRefreshFromDisk === 'function') {
+          window.HadronHotRefreshFromDisk({ silent: true });
+        }
+        showToastMsg('Cartera actualizada automáticamente desde otro dispositivo ✓');
+      }
+
+      const pill = document.getElementById('p2pStatusPill');
+      if (pill) {
+        if (data.syncing) {
+          pill.textContent = 'Sincronizando...';
+          pill.className = 'text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#0a84ff]/20 text-[#64d2ff] border border-[#0a84ff]/40 shrink-0';
+        } else if (data.online) {
+          pill.textContent = 'En línea · P2P';
+          pill.className = 'text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#30d158]/15 text-[#30d158] border border-[#30d158]/35 shrink-0';
+        } else {
+          pill.textContent = 'Modo local / Conectando';
+          pill.className = 'text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/10 text-[#aeaeb2] border border-white/15 shrink-0';
+        }
+      }
+
+      const nameIn = document.getElementById('p2pDeviceNameInput');
+      if (nameIn && !nameIn.value && data.device_name) {
+        nameIn.value = data.device_name;
+      }
+      const toggle = document.getElementById('p2pAutoSyncToggle');
+      if (toggle && typeof data.auto_sync === 'boolean') {
+        toggle.checked = data.auto_sync;
+      }
+      if (data.last_sync_at) {
+        try { localStorage.setItem(LS_LAST_SYNC, data.last_sync_at); } catch (_) {}
+        refreshSyncUiState();
+      }
+      const offlinePeers = Array.isArray(data.offline_peers) ? data.offline_peers : [];
+      if (data.last_error) {
+        setP2pMsg(data.last_error, 'error');
+      } else if (offlinePeers.length) {
+        setP2pMsg(`${offlinePeers.join(', ')} no tiene HADRON abierto en este momento. Se sincronizará automáticamente al volver a abrirse.`, 'offline');
+      } else {
+        setP2pMsg('', false);
+      }
+      renderPairedPeers(data.paired_peers || [], offlinePeers);
+    } catch (_) {}
+  }
+
+  function startGlobalP2pWatcher() {
+    if (globalP2pPollTimer) return;
+    refreshP2pStatus();
+    globalP2pPollTimer = setInterval(refreshP2pStatus, 8000);
   }
 
   function wireSyncPaneEvents(syncPane) {
-    syncPane.querySelectorAll('.sync-mode-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        setSyncMode(btn.getAttribute('data-sync-mode'));
-        refreshSyncUiState();
-      });
+    syncPane.querySelector('#p2pAutoSyncToggle')?.addEventListener('change', async (e) => {
+      const enabled = Boolean(e.target && e.target.checked);
+      try {
+        await fetch('/api/p2p/auto-sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled })
+        });
+        showToastMsg(enabled ? 'Sincronización automática activada ✓' : 'Sincronización automática pausada');
+      } catch (_) {}
     });
 
-    syncPane.querySelectorAll('.sync-policy-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        setPhotoPolicy(btn.getAttribute('data-photo-policy'));
-        refreshSyncUiState();
-        if (activePreview) renderDiffPreview(activePreview);
-      });
+    syncPane.querySelector('#btnP2pCreateTicket')?.addEventListener('click', async () => {
+      const btn = syncPane.querySelector('#btnP2pCreateTicket');
+      const nameVal = (document.getElementById('p2pDeviceNameInput')?.value || '').trim();
+      if (btn) btn.disabled = true;
+      setP2pMsg('Generando código seguro P2P...', false);
+      try {
+        const res = await fetch('/api/p2p/ticket', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deviceName: nameVal || null })
+        });
+        const data = await res.json();
+        if (data.detail || data.status !== 'ok') {
+          setP2pMsg(data.detail || 'No se pudo generar el código', true);
+          return;
+        }
+        const box = document.getElementById('p2pTicketBox');
+        const out = document.getElementById('p2pTicketOutput');
+        if (out) out.value = data.ticket || '';
+        if (box) box.classList.remove('hidden');
+        setP2pMsg('Código listo. Copialo y pegalo en tu otro dispositivo con HADRON abierto.', false);
+      } catch (err) {
+        setP2pMsg(`Error generando código: ${err}`, true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     });
 
-    // PUSH: reutiliza el motor atómico SHA-256 de exportación de backup
-    syncPane.querySelector('#btnSyncPush').addEventListener('click', () => {
-      const optBtn = document.getElementById('btnOptBackupExport');
-      if (optBtn) {
-        optBtn.click();
+    syncPane.querySelector('#btnP2pCopyTicket')?.addEventListener('click', async () => {
+      const txt = document.getElementById('p2pTicketOutput')?.value || '';
+      if (!txt) return;
+      try {
+        await navigator.clipboard.writeText(txt);
+        showToastMsg('Código de vinculación copiado ✓');
+      } catch (_) {
+        const out = document.getElementById('p2pTicketOutput');
+        if (out) { out.select(); document.execCommand('copy'); }
+        showToastMsg('Código copiado ✓');
+      }
+    });
+
+    syncPane.querySelector('#btnP2pPairSubmit')?.addEventListener('click', async () => {
+      const input = document.getElementById('p2pTicketInput');
+      const ticket = (input?.value || '').trim();
+      if (!ticket) {
+        setP2pMsg('Pegá primero el código generado en tu otro dispositivo.', true);
+        return;
+      }
+      const btn = syncPane.querySelector('#btnP2pPairSubmit');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Vinculando y sincronizando...';
+      }
+      setP2pMsg('Estableciendo conexión cifrada P2P...', false);
+      try {
+        const res = await fetch('/api/p2p/pair', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticket })
+        });
+        const data = await res.json();
+        if (data.detail || data.status !== 'ok') {
+          setP2pMsg(data.detail || 'No se pudo vincular el dispositivo.', true);
+          return;
+        }
+        if (input) input.value = '';
+        const peerName = data.peer?.device_name || 'Dispositivo';
+        setP2pMsg(`Vinculado con ${peerName} ✓ ${data.initial_synced ? 'Sincronización inicial completada.' : ''}`, false);
+        showToastMsg(`Vinculado con ${peerName} ✓`);
+        refreshP2pStatus();
+        if (data.initial_synced && typeof window.HadronHotRefreshFromDisk === 'function') {
+          window.HadronHotRefreshFromDisk({ silent: true, force: true });
+        }
+      } catch (err) {
+        setP2pMsg(`Error al vincular: ${err}`, true);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = '<i data-lucide="link" class="w-4 h-4"></i><span>Vincular y sincronizar</span>';
+          if (window.lucide?.createIcons) try { window.lucide.createIcons(); } catch (_) {}
+        }
+      }
+    });
+
+    syncPane.querySelector('#btnP2pSyncNow')?.addEventListener('click', async () => {
+      const btn = syncPane.querySelector('#btnP2pSyncNow');
+      if (btn) btn.disabled = true;
+      setP2pMsg('Sincronizando con dispositivos vinculados...', false);
+      try {
+        if (typeof window.HadronSyncLocalMetaBeforeBackup === 'function') {
+          await window.HadronSyncLocalMetaBeforeBackup();
+        }
+        const res = await fetch('/api/p2p/sync-now', { method: 'POST' });
+        const data = await res.json();
+        if (data.detail) {
+          setP2pMsg(data.detail, true);
+          return;
+        }
+        if ((data.total_peers || 0) === 0) {
+          setP2pMsg('Vinculá al menos un dispositivo primero.', false);
+          return;
+        }
+        if ((data.synced_peers || 0) > 0) {
+          setP2pMsg(`Sincronizado con ${data.synced_peers} dispositivo(s) ✓`, false);
+          showToastMsg('Sincronización completada ✓');
+          refreshP2pStatus();
+          if (data.changed && typeof window.HadronHotRefreshFromDisk === 'function') {
+            window.HadronHotRefreshFromDisk({ silent: true, force: true });
+          }
+        } else if (Array.isArray(data.errors) && data.errors.length) {
+          setP2pMsg(data.errors[0], 'error');
+        } else if (Array.isArray(data.offline_peers) && data.offline_peers.length) {
+          setP2pMsg(`${data.offline_peers.join(', ')} tiene HADRON cerrado o sin conexión en este momento. Se sincronizará automáticamente cuando vuelva a estar activo.`, 'offline');
+        } else {
+          setP2pMsg('El otro equipo no tiene HADRON abierto en este momento.', 'offline');
+        }
+      } catch (err) {
+        setP2pMsg(`Error al sincronizar: ${err}`, true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    // Respaldo manual offline (.ZIP)
+    syncPane.querySelector('#btnMigDownloadZip')?.addEventListener('click', async () => {
+      if (typeof window.HadronExportBackupZip === 'function') {
+        window.HadronExportBackupZip();
       } else {
+        if (typeof window.HadronSyncLocalMetaBeforeBackup === 'function') {
+          await window.HadronSyncLocalMetaBeforeBackup();
+        }
         fetch('/api/backup/export', { method: 'POST' })
           .then((r) => r.json())
-          .then((d) => showToastMsg(d.filename ? `Paquete de sincronización creado: ${d.filename}` : 'Paquete generado ✓'))
-          .catch((e) => showToastMsg(`Error en Push: ${e}`, true));
+          .then((d) => showToastMsg(d.filename ? `Respaldo creado: ${d.filename}` : 'Respaldo generado ✓'))
+          .catch((e) => showToastMsg(`Error al generar respaldo: ${e}`, true));
       }
     });
 
-    // PULL PREVIEW: lee y compara sin modificar disco
-    syncPane.querySelector('#btnSyncPullPreview').addEventListener('click', async () => {
-      const banner = document.getElementById('syncStatusBanner');
-      if (banner) {
-        banner.classList.remove('hidden');
-        banner.textContent = 'Analizando paquete .ZIP entrante y comparando fechas contra tu base local...';
-      }
-      try {
-        const res = await fetch('/api/sync/preview', { method: 'POST' });
-        const data = await res.json();
-        if (data.status === 'cancelled') {
-          if (banner) banner.classList.add('hidden');
-          return;
-        }
-        if (data.detail || data.status !== 'ok') {
-          showToastMsg(data.detail || 'No se pudo analizar el paquete .ZIP', true);
-          return;
-        }
-        if (banner) banner.classList.add('hidden');
-        renderDiffPreview(data);
-      } catch (err) {
-        showToastMsg(`Error analizando paquete: ${err}`, true);
+    syncPane.querySelector('#btnMigRestoreZip')?.addEventListener('click', () => {
+      if (typeof window.HadronOpenSelectiveRestore === 'function') {
+        window.HadronOpenSelectiveRestore();
       }
     });
 
-    // Cancelar Preview
-    syncPane.querySelector('#btnSyncCancelPreview').addEventListener('click', () => {
+    syncPane.querySelector('#btnSyncCancelPreview')?.addEventListener('click', () => {
       activePreview = null;
-      const card = document.getElementById('syncDiffPreviewCard');
-      if (card) card.classList.add('hidden');
+      document.getElementById('syncDiffPreviewCard')?.classList.add('hidden');
     });
 
-    // Aplicar Sincronización tras Diff Preview
-    syncPane.querySelector('#btnSyncApplyNow').addEventListener('click', async () => {
+    syncPane.querySelector('#btnSyncApply')?.addEventListener('click', async () => {
       if (!activePreview) return;
-      const selectedModules = Array.from(document.querySelectorAll('.sync-mod-chk:checked')).map((el) => el.value);
+      const selectedModules = Array.from(syncPane.querySelectorAll('.sync-mod-chk:checked')).map((c) => c.value);
       if (!selectedModules.length) {
         showToastMsg('Seleccioná al menos un módulo para sincronizar.', true);
         return;
       }
-
-      const includePhotos = Boolean(document.getElementById('chkSyncIncludePhotos')?.checked);
-      if (!includePhotos) {
-        selectedModules.push('no_photos');
-      }
-
-      const strategy = document.getElementById('syncMergeStrategy')?.value || 'smart_merge';
-      const applyBtn = document.getElementById('btnSyncApplyNow');
-      if (applyBtn) {
-        applyBtn.disabled = true;
-        applyBtn.textContent = 'Aplicando fusión segura...';
-      }
-
+      const strategy = syncPane.querySelector('input[name="syncApplyStrategy"]:checked')?.value || 'smart_merge';
+      const applyBtn = syncPane.querySelector('#btnSyncApply');
+      if (applyBtn) { applyBtn.disabled = true; applyBtn.textContent = 'Aplicando...'; }
       try {
-        let resp;
-        if (activePreview._mobile_zip_base64) {
-          resp = await fetch('/api/sync/apply-bytes', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              filename: activePreview._mobile_filename || 'sync_package.zip',
-              zipBase64: activePreview._mobile_zip_base64,
-              modules: selectedModules,
-              mode: strategy
-            })
-          });
-        } else {
-          resp = await fetch('/api/sync/apply-zip', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              zipPath: activePreview.zip_path || '',
-              modules: selectedModules,
-              mode: strategy
-            })
-          });
-        }
+        const resp = await fetch('/api/sync/apply-zip', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ zipPath: activePreview.zip_path || '', modules: selectedModules, mode: strategy })
+        });
         const out = await resp.json();
         if (out.detail || out.status !== 'ok') {
-          showToastMsg(out.detail || 'Error al aplicar la sincronización', true);
+          showToastMsg(out.detail || 'Error al aplicar el respaldo', true);
           return;
         }
-        try {
-          const nowStr = new Date().toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
-          localStorage.setItem(LS_LAST_SYNC, nowStr);
-        } catch (_) {}
-
+        if (Array.isArray(out.spell_custom_dict) && window.HadronSpellcheck?.importCustomDict) {
+          window.HadronSpellcheck.importCustomDict(out.spell_custom_dict, true);
+        }
         activePreview = null;
         document.getElementById('syncDiffPreviewCard')?.classList.add('hidden');
-        refreshSyncUiState();
-        showToastMsg('Sincronización aplicada con éxito ✓ Recargando cartera...');
+        showToastMsg('Respaldo aplicado con éxito ✓ Recargando...');
         setTimeout(() => window.location.reload(), 900);
       } catch (err) {
-        showToastMsg(`Error aplicando sincronización: ${err}`, true);
+        showToastMsg(`Error aplicando respaldo: ${err}`, true);
       } finally {
-        if (applyBtn) {
-          applyBtn.disabled = false;
-          applyBtn.textContent = '✅ Aplicar Sincronización seleccionada';
-        }
+        if (applyBtn) { applyBtn.disabled = false; applyBtn.textContent = 'Aplicar sincronización'; }
       }
     });
   }
 
-  function initSyncHub() {
-    mountSyncSubtab();
-  }
+  window._hadronRefreshP2pStatus = refreshP2pStatus;
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initSyncHub);
+    document.addEventListener('DOMContentLoaded', mountSyncSubtab);
   } else {
-    initSyncHub();
+    mountSyncSubtab();
   }
-
-  window.HadronSyncHub = {
-    getPhotoPolicy,
-    setPhotoPolicy,
-    getSyncMode,
-    setSyncMode,
-    refresh: refreshSyncUiState
-  };
 })();

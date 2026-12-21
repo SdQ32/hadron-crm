@@ -23,6 +23,7 @@
 
   let activeDetailKind = null; // 'prop' | 'client' | 'inquiry' | null
   let isHandlingPopState = false;
+  let pendingReturnView = null; // { kind: 'client'|'inquiry', mode: 'table' }
 
   function isMobileViewport() {
     return document.documentElement.getAttribute('data-viewport') === 'mobile';
@@ -205,6 +206,20 @@
     DETAIL_CLASSES.forEach((cls) => document.body.classList.remove(cls));
     activeDetailKind = null;
 
+    // Si la ficha se abrió desde Base de Datos, restaurar la vista Base de Datos limpiamente
+    if (pendingReturnView) {
+      const ret = pendingReturnView;
+      pendingReturnView = null;
+      if (ret.kind === 'client' && ret.mode === 'table' && window.HadronClientsWorkspace?.setViewMode) {
+        window.HadronClientsWorkspace.setViewMode('table');
+      } else if (ret.kind === 'inquiry' && ret.mode === 'table' && window.HadronInquiriesWorkspace?.setViewMode) {
+        window.HadronInquiriesWorkspace.setViewMode('table');
+      }
+    }
+    if (window.HadronMobileShell?.syncChrome) {
+      setTimeout(() => window.HadronMobileShell.syncChrome(), 25);
+    }
+
     // Sincronizar historial si el usuario tocó el botón visual "← Volver"
     if (wasOpen && !fromPopState && window.history.state && window.history.state.hadronMobileDetail) {
       try {
@@ -267,35 +282,62 @@
   // 5. ENLACE CON WORKSPACES DE PROPIEDADES, CLIENTES Y CONSULTAS
   // =========================================================================
   function wireWorkspaces() {
-    // A. Envolver openClientTab para que abrir un cliente (desde tarjeta, tabla o link) abra el detalle móvil
+    // A. Envolver openClientTab para que abrir un cliente (desde tarjeta, tabla o link) abra el detalle móvil sin bloque negro
     if (window.HadronClientsWorkspace && typeof window.HadronClientsWorkspace.openClientTab === 'function' && !window.HadronClientsWorkspace.__hmWrapped) {
       const origOpenClient = window.HadronClientsWorkspace.openClientTab;
       window.HadronClientsWorkspace.__hmWrapped = true;
       window.HadronClientsWorkspace.openClientTab = function (clientId, switchToCards) {
-        const res = origOpenClient.apply(this, arguments);
+        const wasTable = isMobileViewport() && !document.getElementById('clientsTableWrap')?.classList.contains('hidden');
+        if (wasTable) pendingReturnView = { kind: 'client', mode: 'table' };
+        const forceCards = isMobileViewport() ? true : switchToCards;
+        const res = origOpenClient.call(this, clientId, forceCards);
         if (isMobileViewport()) {
           const cl = findClientById(clientId);
           openDetail('client', {
             title: (cl && cl.name) ? cl.name : 'Ficha de Cliente',
             phone: cl ? cl.phone : ''
           });
+          if (window.HadronMobileShell?.syncChrome) setTimeout(() => window.HadronMobileShell.syncChrome(), 25);
         }
         return res;
       };
     }
 
-    // B. Envolver openInquiryTab para que abrir una consulta abra el detalle móvil
+    // B. Envolver openInquiryTab para que abrir una consulta abra el detalle móvil sin bloque negro
     if (window.HadronInquiriesWorkspace && typeof window.HadronInquiriesWorkspace.openInquiryTab === 'function' && !window.HadronInquiriesWorkspace.__hmWrapped) {
       const origOpenInq = window.HadronInquiriesWorkspace.openInquiryTab;
       window.HadronInquiriesWorkspace.__hmWrapped = true;
       window.HadronInquiriesWorkspace.openInquiryTab = function (inqId, switchToCards) {
-        const res = origOpenInq.apply(this, arguments);
+        const wasTable = isMobileViewport() && !document.getElementById('inquiriesTableWrap')?.classList.contains('hidden');
+        if (wasTable) pendingReturnView = { kind: 'inquiry', mode: 'table' };
+        const forceCards = isMobileViewport() ? true : switchToCards;
+        const res = origOpenInq.call(this, inqId, forceCards);
         if (isMobileViewport()) {
           const inq = findInquiryById(inqId);
           openDetail('inquiry', {
             title: (inq && (inq.searchTitle || inq.name)) ? (inq.searchTitle || inq.name) : 'Detalle de Consulta',
             phone: inq ? inq.phone : ''
           });
+          if (window.HadronMobileShell?.syncChrome) setTimeout(() => window.HadronMobileShell.syncChrome(), 25);
+        }
+        return res;
+      };
+    }
+
+    // B2. Envolver HadronPropTabs.open para que interconexiones (desde Clientes/Consultas/Ctrl+K) abran la ficha en móvil
+    if (window.HadronPropTabs && typeof window.HadronPropTabs.open === 'function' && !window.HadronPropTabs.__hmWrapped) {
+      const origOpenProp = window.HadronPropTabs.open;
+      window.HadronPropTabs.__hmWrapped = true;
+      window.HadronPropTabs.open = function (propId, opts) {
+        const res = origOpenProp.apply(this, arguments);
+        if (isMobileViewport()) {
+          setTimeout(() => {
+            const list = (window.state && Array.isArray(window.state.properties)) ? window.state.properties : [];
+            const prop = list.find((p) => String(p.id) === String(propId));
+            const label = (prop && (prop.code || prop.address || prop.title)) || 'Ficha de Propiedad';
+            openDetail('prop', { title: String(label).trim(), phone: '' });
+            if (window.HadronMobileShell?.syncChrome) window.HadronMobileShell.syncChrome();
+          }, 40);
         }
         return res;
       };

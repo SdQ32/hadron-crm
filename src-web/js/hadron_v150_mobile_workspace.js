@@ -38,6 +38,7 @@
     const wasOpen = document.body.classList.contains('mobile-note-detail-open');
     document.body.classList.remove('mobile-note-detail-open');
     document.documentElement.style.setProperty('--hm-kb-offset', '0px');
+    if (window.HadronMobileShell?.syncChrome) setTimeout(() => window.HadronMobileShell.syncChrome(), 20);
     if (wasOpen && !fromPopState && window.history.state && window.history.state.hadronMobileOverlay === 'note') {
       try { window.history.back(); } catch (_) {}
     }
@@ -216,9 +217,12 @@
       notesList.addEventListener('click', (ev) => {
         if (!isMobileViewport()) return;
         if (ev.target && ev.target.closest && ev.target.closest('input[type="checkbox"]')) return;
-        const item = ev.target && ev.target.closest ? ev.target.closest('[data-note-id], button') : null;
+        const item = ev.target && ev.target.closest ? ev.target.closest('[data-open-note], [data-note-id], button') : null;
         if (item && notesList.contains(item)) {
-          setTimeout(() => openNoteDetail(), 45);
+          setTimeout(() => {
+            openNoteDetail();
+            if (window.HadronMobileShell?.syncChrome) window.HadronMobileShell.syncChrome();
+          }, 55);
         }
       }, true);
     }

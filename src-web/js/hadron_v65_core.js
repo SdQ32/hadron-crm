@@ -1001,15 +1001,21 @@
         document.getElementById('restoreReportStatus').innerHTML = hasErr
           ? `<span class="text-[#ff9f0a] font-semibold">Se detectaron ${errs.length} advertencia(s):</span><ul class="list-disc pl-4 mt-1 text-[#ff6961]">${errs.map(e => `<li>${this.app.esc(e)}</li>`).join('')}</ul>`
           : '<span class="text-[#30d158] font-semibold">Verificación completa: 0 errores detectados durante la restauración.</span>';
+        const arrLen = (k) => (Array.isArray(d[k]) ? d[k].length : 0);
+        const dictCnt = s.spell_custom_dict ?? arrLen('spell_custom_dict');
+        const notesCnt = s.notes ?? d.restored_notes ?? 0;
+        const cfgOk = (s.config_restored ?? d.config_restored) ? 'Restaurada ✓' : 'Sin cambios';
         document.getElementById('restoreReportCounts').innerHTML = `
-          <div>Propiedades: <strong class="text-white">${s.properties ?? d.count ?? 0}</strong></div>
+          <div>Propiedades: <strong class="text-white">${s.properties ?? d.count ?? arrLen('properties')}</strong></div>
           <div>Fotos HD: <strong class="text-white">${s.photos ?? d.photos_restored ?? 0}</strong></div>
-          <div>Clientes: <strong class="text-white">${s.clients ?? 0}</strong></div>
-          <div>Consultas: <strong class="text-white">${s.inquiries ?? 0}</strong></div>
-          <div>Agenda Semanal: <strong class="text-white">${s.weekly_activity ?? 0}</strong></div>
-          <div>Ventas: <strong class="text-white">${s.sold_records ?? 0}</strong></div>
-          <div>Tareas: <strong class="text-white">${s.tasks ?? 0}</strong></div>
-          <div>Objetivos / Speechs: <strong class="text-white">${(s.business_goals ?? 0)} / ${(s.speech_templates ?? 0)}</strong></div>`;
+          <div>Clientes: <strong class="text-white">${s.clients ?? arrLen('clients')}</strong></div>
+          <div>Consultas: <strong class="text-white">${s.inquiries ?? arrLen('inquiries')}</strong></div>
+          <div>Agenda Semanal: <strong class="text-white">${s.weekly_activity ?? arrLen('weekly_activity')}</strong></div>
+          <div>Ventas: <strong class="text-white">${s.sold_records ?? arrLen('sold_records')}</strong></div>
+          <div>Tareas: <strong class="text-white">${s.tasks ?? arrLen('tasks')}</strong></div>
+          <div>Notas (.md): <strong class="text-white">${notesCnt}</strong></div>
+          <div>Diccionario: <strong class="text-white">${dictCnt} palabras</strong></div>
+          <div>Inmobiliaria / Config: <strong class="text-[#30d158]">${cfgOk}</strong></div>`;
         const m = document.getElementById('restoreReportModal');
         m.classList.remove('hidden'); m.classList.add('flex');
       };

@@ -62,7 +62,7 @@ html[data-viewport="mobile"] header.cu-glass {
 
 /* En Android nativo, respetar siempre el recorte superior si safe-area-inset-top no lo reporta */
 html[data-viewport="mobile"][data-platform="android"] header.cu-glass {
-  padding-top: max(env(safe-area-inset-top, 0px), 28px) !important;
+  padding-top: var(--hadron-safe-top, max(env(safe-area-inset-top, 0px), 28px)) !important;
 }
 
 html[data-viewport="mobile"] header.cu-glass > div {
@@ -987,4 +987,795 @@ html[data-viewport="mobile"] .hm-fab-badge {
 
 html[data-viewport="mobile"] .hm-fab-badge:empty {
   display: none;
+}
+
+/* ============================================================================
+ * SPRINT 1 (v1.5.1-nightly.1) — AISLAMIENTO @media print (PDF EXPOSICIÓN / COMPARTIDO)
+ * Garantiza que la barra inferior móvil, pill superior, FAB y drawers NUNCA
+ * aparezcan al exportar o imprimir PDFs en Android ni en viewports < 1024px.
+ * ============================================================================ */
+@media print {
+  html[data-viewport="mobile"] #hadronMobileBottomNav,
+  html[data-viewport="mobile"] #hadronMobileTopPill,
+  html[data-viewport="mobile"] #mobileTasksFabBtn,
+  html[data-viewport="mobile"] #hadronMobileBottomSheet,
+  html[data-viewport="mobile"] #hadronMobileSheetBackdrop,
+  html[data-viewport="mobile"] #hadronAndroidStorageCard,
+  html[data-viewport="mobile"] #hmNoteVirtualToolbar,
+  html[data-viewport="mobile"] #mobileNoteBackBar,
+  html[data-viewport="mobile"] #mobileDetailBackBar,
+  html[data-viewport="mobile"] #hadronStatusHud,
+  html[data-viewport="mobile"] #loadingOverlay,
+  #hadronMobileBottomNav,
+  #hadronMobileTopPill,
+  #mobileTasksFabBtn,
+  #hadronMobileBottomSheet,
+  #hadronMobileSheetBackdrop,
+  #hmNoteVirtualToolbar {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    height: 0 !important;
+    overflow: hidden !important;
+  }
+
+  html[data-viewport="mobile"],
+  html[data-viewport="mobile"] body {
+    padding: 0 !important;
+    margin: 0 !important;
+    padding-bottom: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  html[data-viewport="mobile"] #printReportSheet {
+    display: block !important;
+    visibility: visible !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}
+
+/* ============================================================================
+ * SPRINT 2 (v1.5.1-nightly.2) — CORRECCIONES QUIRÚRGICAS SOLO ANDROID (< 1024px)
+ * Escritorio (>= 1024px) permanece 100% intacto.
+ * ============================================================================ */
+
+/* 1. Propiedades móvil: ocultar topbar heredada (Fichas/Base y contador suelto) */
+html[data-viewport="mobile"] #sectionPropiedades > .hadron-prop-topbar,
+html[data-viewport="mobile"] #sectionPropiedades .hadron-prop-actions {
+  display: none !important;
+}
+
+html[data-viewport="mobile"] #workspaceSplit.hidden,
+html[data-viewport="mobile"] #workspaceTable.hidden,
+html[data-viewport="mobile"] #clientsWorkspaceSplit.hidden,
+html[data-viewport="mobile"] #clientsTableWrap.hidden,
+html[data-viewport="mobile"] #inquiriesWorkspaceSplit.hidden,
+html[data-viewport="mobile"] #inquiriesTableWrap.hidden {
+  display: none !important;
+}
+
+/* 2. Crear nuevo cliente: botones de rol alineados y con salto de línea limpio */
+html[data-viewport="mobile"] #clAddRolesWrap,
+html[data-viewport="mobile"] #clfRolesWrap {
+  grid-column: 1 / -1 !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+
+html[data-viewport="mobile"] #clAddRolesWrap > label,
+html[data-viewport="mobile"] #clfRolesWrap > label {
+  flex: 0 1 auto !important;
+  white-space: nowrap !important;
+  max-width: 100% !important;
+}
+
+/* 3. Evitar bloque negro debajo de fichas de Clientes / Consultas en móvil */
+html[data-viewport="mobile"] body.mobile-client-detail-open #clientsTableWrap,
+html[data-viewport="mobile"] body.mobile-inquiry-detail-open #inquiriesTableWrap {
+  display: none !important;
+}
+
+/* 4. Calendario móvil a ancho completo sin padding lateral desperdiciado */
+html[data-viewport="mobile"] main {
+  padding-left: 8px !important;
+  padding-right: 8px !important;
+}
+
+html[data-viewport="mobile"] #sectionCalendario:not(.hidden) {
+  width: 100% !important;
+  max-width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+html[data-viewport="mobile"] #workspaceCalendar,
+html[data-viewport="mobile"] #calendarMainPane,
+html[data-viewport="mobile"] .hadron-cal-split,
+html[data-viewport="mobile"] .hadron-cal-month-box {
+  width: 100% !important;
+  max-width: 100% !important;
+  border-radius: 14px !important;
+}
+
+html[data-viewport="mobile"] #calendarMainPane {
+  padding: 8px 6px !important;
+}
+
+/* 5. Barras de progreso de Proyecto de Negocios sin scroll interno */
+html[data-viewport="mobile"] #railGoalsBody {
+  overflow: visible !important;
+  max-height: none !important;
+}
+
+/* ============================================================================
+ * SPRINT 7 (v1.5.1-nightly.7) — AGENDA SEMANAL ESTILO GOOGLE CALENDAR EN ANDROID
+ * + GRÁFICOS RESPONSIVOS SIN DESFASE (Escritorio >= 1024px intacto)
+ * ============================================================================ */
+#mobileGcalAgenda {
+  display: none;
+}
+
+html[data-viewport="mobile"] #mobileGcalAgenda {
+  display: block !important;
+}
+
+html[data-viewport="mobile"] #sectionAgenda #wkBoardColsGrid {
+  display: none !important;
+}
+
+html[data-viewport="mobile"] #sectionAgenda #wkChartsView,
+html[data-viewport="mobile"] #sectionAgenda #wkChartsView svg {
+  max-width: 100% !important;
+  overflow-x: hidden !important;
+}
+
+html[data-viewport="mobile"] .hm-gcal-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+html[data-viewport="mobile"] .hm-gcal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 2px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e5e5ea;
+  min-height: 58px;
+}
+
+html[data-viewport="mobile"] .hm-gcal-day.is-today {
+  border-color: rgba(48, 209, 88, 0.45);
+  background: rgba(48, 209, 88, 0.12);
+}
+
+html[data-viewport="mobile"] .hm-gcal-day.is-selected {
+  border-color: rgba(10, 132, 255, 0.75);
+  background: rgba(10, 132, 255, 0.24);
+  color: #ffffff;
+}
+
+html[data-viewport="mobile"] .hm-gcal-dn {
+  font-size: 10px;
+  text-transform: uppercase;
+  color: #98989d;
+}
+
+html[data-viewport="mobile"] .hm-gcal-day.is-selected .hm-gcal-dn {
+  color: #64d2ff;
+  font-weight: 700;
+}
+
+html[data-viewport="mobile"] .hm-gcal-num {
+  font-size: 14px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html[data-viewport="mobile"] .hm-gcal-dot {
+  min-height: 14px;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #30d158;
+}
+
+html[data-viewport="mobile"] .hm-gcal-item {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-left: 4px solid #64d2ff;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+
+/* ============================================================================
+ * v1.5.1-nightly.12 — VIEWPORT ANDROID DEFINITIVO (FICHAS, NOTAS Y CALENDARIO)
+ * Encapsulado bajo html[data-viewport="mobile"] (cero impacto en Desktop >= 1024px)
+ * ============================================================================ */
+
+html[data-viewport="mobile"],
+html[data-viewport="mobile"] body {
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow-x: clip !important;
+}
+
+html[data-viewport="mobile"] header.cu-glass {
+  width: 100% !important;
+  max-width: 100% !important;
+  left: 0;
+  right: 0;
+}
+
+html[data-viewport="mobile"] #hadronAppShell {
+  width: 100% !important;
+  max-width: 100% !important;
+  padding-left: 6px !important;
+  padding-right: 6px !important;
+  overflow-x: clip !important;
+}
+
+/* 1. FICHAS: eliminar doble scrollbar y bloque negro de mitad de pantalla */
+html[data-viewport="mobile"] body.mobile-prop-detail-open,
+html[data-viewport="mobile"] body.mobile-client-detail-open,
+html[data-viewport="mobile"] body.mobile-inquiry-detail-open,
+html[data-viewport="mobile"] body.mobile-note-detail-open,
+html[data-viewport="mobile"] body.mobile-tasks-sheet-open {
+  overflow: hidden !important;
+  height: var(--hadron-vh, 100dvh) !important;
+  max-height: var(--hadron-vh, 100dvh) !important;
+  padding-bottom: 0 !important;
+}
+
+/* Evitar que animaciones o transforms en ancestros rompan position:fixed de las fichas */
+html[data-viewport="mobile"] #workspaceSplit,
+html[data-viewport="mobile"] #clientsWorkspaceSplit,
+html[data-viewport="mobile"] #inquiriesWorkspaceSplit,
+html[data-viewport="mobile"] #sectionPropiedades,
+html[data-viewport="mobile"] #sectionCrm,
+html[data-viewport="mobile"] #sectionNotas,
+html[data-viewport="mobile"] #sectionNotas > div {
+  transform: none !important;
+  animation: none !important;
+  will-change: auto !important;
+  max-width: 100% !important;
+}
+
+/* Una sola barra de scroll en listas Master (sin max-h interno compitiendo con body) */
+html[data-viewport="mobile"] #propertyList,
+html[data-viewport="mobile"] #clientsCardList,
+html[data-viewport="mobile"] #inquiriesCardList {
+  max-height: none !important;
+  overflow-y: visible !important;
+}
+
+/* Inspector a pantalla completa real usando --hadron-vh sin desborde horizontal */
+html[data-viewport="mobile"] body.mobile-prop-detail-open .hadron-prop-inspector,
+html[data-viewport="mobile"] body.mobile-client-detail-open #clientsWorkspaceSplit > section,
+html[data-viewport="mobile"] body.mobile-inquiry-detail-open #inquiriesWorkspaceSplit > section {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: var(--hadron-vh, 100dvh) !important;
+  max-height: var(--hadron-vh, 100dvh) !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  z-index: 50 !important;
+}
+
+/* 2. NOTAS: contención estricta al ancho real del teléfono (cero pinch-zoom ni píldora corta) */
+html[data-viewport="mobile"] #sectionNotas,
+html[data-viewport="mobile"] #sectionNotas > div,
+html[data-viewport="mobile"] #notesSidebarAside,
+html[data-viewport="mobile"] #notesEditorWrap,
+html[data-viewport="mobile"] #noteLiveLines,
+html[data-viewport="mobile"] #noteRenderedCanvas,
+html[data-viewport="mobile"] #noteEditPane,
+html[data-viewport="mobile"] #noteBodyInput,
+html[data-viewport="mobile"] #noteTitleInput {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+}
+
+html[data-viewport="mobile"] body.mobile-note-detail-open #sectionNotas > div > div.flex-1 {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: var(--hadron-vh, 100dvh) !important;
+  max-height: var(--hadron-vh, 100dvh) !important;
+  z-index: 50 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+
+html[data-viewport="mobile"] #notesEditorWrap > div {
+  padding-left: 14px !important;
+  padding-right: 14px !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+html[data-viewport="mobile"] #noteLiveLines pre,
+html[data-viewport="mobile"] #noteLiveLines table,
+html[data-viewport="mobile"] #noteRenderedCanvas pre,
+html[data-viewport="mobile"] #noteRenderedCanvas table {
+  display: block;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+}
+
+html[data-viewport="mobile"] #noteLiveLines img,
+html[data-viewport="mobile"] #noteRenderedCanvas img {
+  max-width: 100% !important;
+  height: auto !important;
+}
+
+/* 3. CALENDARIO MÓVIL: pantalla completa estática con marco oscuro fino (cero scroll de página) */
+html[data-viewport="mobile"] body.hadron-view-calendario {
+  padding-bottom: calc(64px + var(--hadron-safe-bottom, env(safe-area-inset-bottom, 0px))) !important;
+}
+
+html[data-viewport="mobile"] body.hadron-view-calendario #hadronAppShell {
+  padding: 6px !important;
+  height: var(--hadron-usable-h, calc(100dvh - 126px)) !important;
+  max-height: var(--hadron-usable-h, calc(100dvh - 126px)) !important;
+  overflow: hidden !important;
+}
+
+html[data-viewport="mobile"] body.hadron-view-calendario #sectionCalendario:not(.hidden) {
+  height: 100% !important;
+  max-height: 100% !important;
+  overflow: hidden !important;
+}
+
+html[data-viewport="mobile"] body.hadron-view-calendario #workspaceCalendar {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  overflow: hidden !important;
+}
+
+html[data-viewport="mobile"] body.hadron-view-calendario #calendarMainPane {
+  flex: 1 1 58% !important;
+  min-height: 0 !important;
+  max-height: 62% !important;
+  padding: 6px !important;
+  gap: 4px !important;
+  overflow: hidden !important;
+}
+
+html[data-viewport="mobile"] body.hadron-view-calendario #calendarGridBody.hadron-cal-grid-flat {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  gap: 3px !important;
+  grid-auto-rows: minmax(0, 1fr) !important;
+}
+
+html[data-viewport="mobile"] body.hadron-view-calendario .hadron-cal-day-cell {
+  min-height: 0 !important;
+  height: 100% !important;
+  padding: 2px !important;
+  border-radius: 7px !important;
+}
+
+html[data-viewport="mobile"] body.hadron-view-calendario #calendarChronoAside {
+  flex: 1 1 42% !important;
+  min-height: 0 !important;
+  max-height: 42% !important;
+  padding: 8px !important;
+  overflow: hidden !important;
+}
+
+/* Ajuste fino para pantallas compactas (<= 360px) */
+html[data-viewport="mobile"][data-screen-class="compact"] #hadronMobileTopPill {
+  font-size: 12px;
+  padding: 0 10px;
+  height: 36px;
+}
+html[data-viewport="mobile"][data-screen-class="compact"] .hm-tab-label {
+  font-size: 9.5px;
+}
+
+/* ========================================================================= */
+/* HADRON v1.5.1-nightly.14 — T-05 Viewport Estático Global, T-06 Fichas     */
+/* estilo Base de Datos y T-07 Agenda Semanal Móvil (Tira fija 7 días)       */
+/* ========================================================================= */
+
+/* T-05: Viewport estático en TODAS las vistas móviles (bloques con scroll interno) */
+html[data-viewport="mobile"],
+html[data-viewport="mobile"] body {
+  height: var(--hadron-vh, 100dvh) !important;
+  max-height: var(--hadron-vh, 100dvh) !important;
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+html[data-viewport="mobile"] #hadronAppShell {
+  height: var(--hadron-usable-h, calc(100dvh - 126px)) !important;
+  max-height: var(--hadron-usable-h, calc(100dvh - 126px)) !important;
+  overflow: hidden !important;
+  padding: 6px !important;
+}
+
+html[data-viewport="mobile"] #hadronAppShell > main {
+  height: 100% !important;
+  max-height: 100% !important;
+  overflow: hidden !important;
+}
+
+html[data-viewport="mobile"] #hadronAppShell > main > section:not(.hidden) {
+  height: 100% !important;
+  max-height: 100% !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 18px !important;
+}
+
+/* T-06: Estética de formularios tipo "Base de Datos / Ficha de Inspección" en Android */
+html[data-viewport="mobile"] #propDetailPane,
+html[data-viewport="mobile"] #clientDetailPane,
+html[data-viewport="mobile"] #inquiryDetailPane,
+html[data-viewport="mobile"] #formProp,
+html[data-viewport="mobile"] #formClient,
+html[data-viewport="mobile"] #formInquiry,
+html[data-viewport="mobile"] #formAddWeekAction {
+  --hm-field-bg: rgba(255, 255, 255, 0.025);
+  --hm-field-line: rgba(255, 255, 255, 0.09);
+}
+
+html[data-viewport="mobile"] #propDetailPane .cu-card,
+html[data-viewport="mobile"] #clientDetailPane .cu-card,
+html[data-viewport="mobile"] #inquiryDetailPane .cu-card,
+html[data-viewport="mobile"] #formProp .cu-elevated,
+html[data-viewport="mobile"] #formClient .cu-elevated,
+html[data-viewport="mobile"] #formInquiry .cu-elevated {
+  background: rgba(28, 28, 32, 0.88) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 16px !important;
+  box-shadow: none !important;
+}
+
+html[data-viewport="mobile"] #propDetailPane label,
+html[data-viewport="mobile"] #clientDetailPane label,
+html[data-viewport="mobile"] #inquiryDetailPane label,
+html[data-viewport="mobile"] #formProp label,
+html[data-viewport="mobile"] #formClient label,
+html[data-viewport="mobile"] #formInquiry label,
+html[data-viewport="mobile"] #formAddWeekAction label {
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.04em !important;
+  text-transform: uppercase !important;
+  color: #8e8e93 !important;
+  margin-bottom: 3px !important;
+}
+
+html[data-viewport="mobile"] #propDetailPane .cu-input,
+html[data-viewport="mobile"] #clientDetailPane .cu-input,
+html[data-viewport="mobile"] #inquiryDetailPane .cu-input,
+html[data-viewport="mobile"] #formProp .cu-input,
+html[data-viewport="mobile"] #formClient .cu-input,
+html[data-viewport="mobile"] #formInquiry .cu-input,
+html[data-viewport="mobile"] #formAddWeekAction .cu-input {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid var(--hm-field-line, rgba(255, 255, 255, 0.1)) !important;
+  border-radius: 0 !important;
+  padding: 8px 2px !important;
+  font-size: 14.5px !important;
+  font-weight: 500 !important;
+  color: #f5f5f7 !important;
+  min-height: 40px !important;
+}
+
+html[data-viewport="mobile"] #propDetailPane textarea.cu-input,
+html[data-viewport="mobile"] #clientDetailPane textarea.cu-input,
+html[data-viewport="mobile"] #inquiryDetailPane textarea.cu-input,
+html[data-viewport="mobile"] #formProp textarea.cu-input,
+html[data-viewport="mobile"] #formClient textarea.cu-input,
+html[data-viewport="mobile"] #formInquiry textarea.cu-input,
+html[data-viewport="mobile"] #formAddWeekAction textarea.cu-input {
+  background: var(--hm-field-bg, rgba(255, 255, 255, 0.03)) !important;
+  border: 1px solid var(--hm-field-line, rgba(255, 255, 255, 0.08)) !important;
+  border-radius: 12px !important;
+  padding: 10px 12px !important;
+  line-height: 1.45 !important;
+}
+
+html[data-viewport="mobile"] #propDetailPane .cu-input:focus,
+html[data-viewport="mobile"] #clientDetailPane .cu-input:focus,
+html[data-viewport="mobile"] #inquiryDetailPane .cu-input:focus,
+html[data-viewport="mobile"] #formProp .cu-input:focus,
+html[data-viewport="mobile"] #formClient .cu-input:focus,
+html[data-viewport="mobile"] #formInquiry .cu-input:focus,
+html[data-viewport="mobile"] #formAddWeekAction .cu-input:focus {
+  border-bottom-color: #0a84ff !important;
+  background: rgba(10, 132, 255, 0.06) !important;
+  box-shadow: none !important;
+}
+
+/* T-07: Agenda Semanal Móvil — Tira fija de 7 días + Feed diario independiente */
+html[data-viewport="mobile"] #sectionAgenda:not(.hidden) {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+}
+
+html[data-viewport="mobile"] #sectionAgenda #wkBoardColsGrid,
+html[data-viewport="mobile"] #sectionAgenda > .cu-card:first-child {
+  display: none !important;
+}
+
+html[data-viewport="mobile"] #mobileGcalAgenda {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  overflow: hidden !important;
+  gap: 8px !important;
+}
+
+html[data-viewport="mobile"] .hm-wk-sticky-top {
+  flex: 0 0 auto;
+  background: rgba(22, 22, 26, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 16px;
+  padding: 10px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+html[data-viewport="mobile"] .hm-wk-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+html[data-viewport="mobile"] .hm-wk-nav-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f5f5f7;
+  font-size: 16px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+html[data-viewport="mobile"] .hm-gcal-strip {
+  display: grid !important;
+  grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+}
+
+html[data-viewport="mobile"] .hm-gcal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 2px;
+  border-radius: 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+html[data-viewport="mobile"] .hm-gcal-day.is-today:not(.is-selected) {
+  border-color: rgba(10, 132, 255, 0.45);
+  background: rgba(10, 132, 255, 0.09);
+}
+
+html[data-viewport="mobile"] .hm-gcal-day.is-selected {
+  background: #0a84ff !important;
+  border-color: #64d2ff !important;
+  box-shadow: 0 4px 14px rgba(10, 132, 255, 0.35);
+}
+
+html[data-viewport="mobile"] .hm-gcal-dn {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #8e8e93;
+  line-height: 1;
+}
+
+html[data-viewport="mobile"] .hm-gcal-day.is-selected .hm-gcal-dn {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+html[data-viewport="mobile"] .hm-gcal-num {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f5f5f7;
+  line-height: 1.1;
+}
+
+html[data-viewport="mobile"] .hm-gcal-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 6px;
+}
+
+html[data-viewport="mobile"] .hm-gcal-microdot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+html[data-viewport="mobile"] .hm-wk-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+html[data-viewport="mobile"] .hm-wk-filter-row::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-viewport="mobile"] .hm-wk-chip {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #aeaeb2;
+}
+
+html[data-viewport="mobile"] .hm-wk-chip.active {
+  background: rgba(10, 132, 255, 0.22);
+  border-color: rgba(10, 132, 255, 0.55);
+  color: #ffffff;
+}
+
+html[data-viewport="mobile"] .hm-wk-feed-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 2px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+html[data-viewport="mobile"] .hm-gcal-item {
+  background: rgba(28, 28, 32, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-left-width: 3.5px;
+  border-radius: 12px;
+  padding: 11px 12px;
+}
+
+/* ========================================================================= */
+/* HADRON v1.5.1 Estable — Edge-to-Edge Móvil + Roles Limpios + Agenda Fecha */
+/* Aplica únicamente bajo html[data-viewport="mobile"] (Desktop intacto)     */
+/* ========================================================================= */
+
+/* 1. Aprovechar el 100% del ancho útil sobre el fondo negro (sin márgenes laterales desperdiciados) */
+html[data-viewport="mobile"] #hadronAppShell,
+html[data-viewport="mobile"] body.hadron-view-calendario #hadronAppShell {
+  padding: 0 !important;
+}
+
+html[data-viewport="mobile"] #hadronAppShell > main,
+html[data-viewport="mobile"] main {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+html[data-viewport="mobile"] #hadronAppShell > main > section:not(.hidden) {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  border-radius: 0 !important;
+}
+
+html[data-viewport="mobile"] #sectionPropiedades .cu-card,
+html[data-viewport="mobile"] #sectionCrm .cu-card,
+html[data-viewport="mobile"] #sectionAgenda .cu-card,
+html[data-viewport="mobile"] #sectionCalendario .cu-card,
+html[data-viewport="mobile"] #sectionNotas .cu-card,
+html[data-viewport="mobile"] #sectionArchivos .cu-card,
+html[data-viewport="mobile"] #workspaceSplit,
+html[data-viewport="mobile"] #workspaceTable,
+html[data-viewport="mobile"] #clientsWorkspaceSplit,
+html[data-viewport="mobile"] #clientsTableWrap,
+html[data-viewport="mobile"] #inquiriesWorkspaceSplit,
+html[data-viewport="mobile"] #inquiriesTableWrap,
+html[data-viewport="mobile"] #workspaceCalendar,
+html[data-viewport="mobile"] #calendarMainPane,
+html[data-viewport="mobile"] #calendarChronoAside,
+html[data-viewport="mobile"] #hadronP2pSyncCard,
+html[data-viewport="mobile"] .hm-wk-sticky-top {
+  width: 100% !important;
+  max-width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  border-radius: 0 !important;
+  border-left: none !important;
+  border-right: none !important;
+}
+
+html[data-viewport="mobile"] #formAddClient {
+  border-radius: 0 !important;
+  border-left: none !important;
+  border-right: none !important;
+  padding: 12px !important;
+}
+
+/* 2. Ocultar tira semanal visual en móvil (se usa el selector de fecha calendario) */
+html[data-viewport="mobile"] .hm-gcal-strip {
+  display: none !important;
+}
+
+/* 3. Selector de roles en Crear Nuevo Cliente idéntico a Fichas (sin superposición) */
+html[data-viewport="mobile"] #clAddRolesWrap {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 6px !important;
+  grid-column: 1 / -1 !important;
+}
+
+html[data-viewport="mobile"] #clAddRolesWrap > div {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 6px !important;
+}
+
+html[data-viewport="mobile"] #clAddRolesWrap > div > label {
+  display: inline-flex !important;
+  align-items: center !important;
+  white-space: nowrap !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+  font-size: 12px !important;
+  margin-bottom: 0 !important;
 }
