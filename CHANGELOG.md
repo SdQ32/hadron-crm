@@ -1,3 +1,20 @@
+## [1.5.1] - 2026-12-21 (Versión Estable)
+### Sincronización P2P definitiva, Tombstones de borrado y UX Móvil
+- **Sincronización de tareas y borrados propagados (`storage.rs`, `backups.rs`, `p2p_sync.rs`, `hadron_v7_tasks_events.js`):**
+  - Sellado automático de `updatedAt` al completar/desmarcar tareas o editar cualquier registro CRM/propiedad para que `smart_merge` replique los cambios al instante en el otro dispositivo.
+  - Registro automático de **tombstones** (`tombstones` en SQLite/P2P) al eliminar clientes, consultas, propiedades, tareas o acciones semanales: los elementos eliminados ya no resucitan al sincronizar y la eliminación se propaga de forma segura entre PC y Android.
+- **Conexión P2P estable y sin reinicios (`p2p_sync.rs`, `backups.rs`, `hadron_core_app.js`, `hadron_v150_sync_hub.js`):**
+  - Cierre limpio de streams QUIC (`send_reply_and_wait`) que elimina `read error: connection lost` al vincular o sincronizar desde Windows hacia Android.
+  - Hash canónico P2P independiente de la ruta local (`workspace_dir`) + refresco en caliente en memoria (`HadronHotRefreshFromDisk`) sin `window.location.reload()`.
+  - Diferenciación clara entre **dispositivo con app cerrada / sin red** (aviso ámbar *"App cerrada / En espera"*) y **errores reales de sincronización** (rojo).
+- **Corrector ortográfico y estabilidad (`hadron_spellcheck.js`, `hadron_v150_sync_hub.js`):**
+  - Corregido `ReferenceError: updateCustomDictCount is not defined` → `updateDictCountBadge`.
+  - Desactivado el corrector ortográfico (nativo y propio) en los campos de código P2P (`#p2pTicketInput` / `#p2pTicketOutput`).
+- **Ajustes UX Desktop/Móvil (`hadron_v140_clients_workspace.js`, `hadron_v5_modules.js`, `hadron_mobile.css`):**
+  - Selector de roles en *Crear nuevo cliente* unificado con el formato de píldoras de las fichas (sin superposición).
+  - Agenda semanal en móvil: se oculta la tira visual de 7 días y se incorpora un selector directo de fecha calendario (`input[type="date"]`) con botón `+ Sumar acción` y feed del día.
+  - Bloques de contenido móvil a ancho completo (*edge-to-edge*) sobre el fondo oscuro para aprovechar el 100 % de la pantalla (Escritorio `>= 1024px` 100 % intacto).
+
 ## [1.5.1-nightly.14] - 2026-12-18
 ### Agregado y Mejorado (Sprints A y B)
 - **Sincronización automática P2P con Iroh (`p2p_sync.rs` + `hadron_v150_sync_hub.js`):** Motor QUIC cifrado de extremo a extremo (TLS 1.3) que funciona tanto en la misma Wi-Fi como por Internet/4G sin apps externas ni servidores de datos. Emparejamiento de 1 paso mediante código `hadron-p2p:v1:...`, intercambio bidireccional seguro sobre fusión inteligente de 3 vías (`smart_merge`), auto-sincronización al iniciar y al guardar cambios, y protección de claves privadas en `HadronConfig::sanitized_for_backup()`.

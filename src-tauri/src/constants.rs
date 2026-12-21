@@ -4,7 +4,7 @@
 //! y convenciones de carpetas para evitar "números mágicos" dispersos en el código.
 
 /// Versión actual del aplicativo (SemVer + canal nightly cuando aplica).
-pub const APP_VERSION: &str = "1.5.1-nightly.14";
+pub const APP_VERSION: &str = "1.5.1";
 
 /// Devuelve `true` cuando la compilación corresponde al canal Nightly (`-nightly`).
 pub fn is_nightly_build() -> bool {
@@ -66,7 +66,7 @@ pub const BACKUP_FORMAT_VERSION: &str = "hadron_full_state_v4";
 pub const DEFAULT_BASE_URL: &str = "";
 
 /// Colecciones CRM persistidas en la tabla `crm_collections` de SQLite.
-pub const DEFAULT_CRM_KEYS: [&str; 8] = [
+pub const DEFAULT_CRM_KEYS: [&str; 9] = [
     "clients",
     "inquiries",
     "weekly_activity",
@@ -75,6 +75,7 @@ pub const DEFAULT_CRM_KEYS: [&str; 8] = [
     "tasks",
     "business_goals",
     "spell_custom_dict",
+    "tombstones",
 ];
 
 /// Subcarpetas estándar creadas dentro del workspace del usuario.

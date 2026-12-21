@@ -719,13 +719,16 @@
 
     const wrap = document.createElement('div');
     wrap.id = 'clAddRolesWrap';
-    wrap.className = 'sm:col-span-2 md:col-span-3 flex flex-wrap items-center gap-1.5';
-    wrap.innerHTML = `<span class="text-[10px] uppercase tracking-wider text-[#98989d] w-full">Roles del cliente (multi-selección)</span>` +
+    wrap.className = 'col-span-full w-full flex flex-col gap-1.5 py-0.5';
+    wrap.innerHTML =
+      `<label class="block text-[10px] font-semibold uppercase tracking-wider text-[#98989d]">Roles del cliente (podés seleccionar varios)</label>` +
+      `<div class="flex flex-wrap gap-1.5">` +
       ALL_ROLES.map((role, idx) => `
-        <label class="inline-flex items-center gap-1.5 px-2 py-1 rounded-full border text-[11px] cursor-pointer transition ${idx === 0 ? 'bg-[#0a84ff]/25 border-[#0a84ff]/60 text-white font-semibold' : 'bg-white/5 border-white/10 text-[#aeaeb2] hover:bg-white/10'}">
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs cursor-pointer transition ${idx === 0 ? 'bg-[#0a84ff]/25 border-[#0a84ff]/60 text-white font-semibold' : 'bg-white/5 border-white/10 text-[#aeaeb2] hover:bg-white/10'}">
           <input type="checkbox" class="cu-check-circle cl-add-role-chk" value="${esc(role)}" ${idx === 0 ? 'checked' : ''} />
           <span>${esc(role)}</span>
-        </label>`).join('');
+        </label>`).join('') +
+      `</div>`;
     sel.insertAdjacentElement('afterend', wrap);
 
     const syncHiddenSelect = () => {
@@ -734,7 +737,7 @@
       wrap.querySelectorAll('.cl-add-role-chk').forEach(chk => {
         const lbl = chk.closest('label');
         if (lbl) {
-          lbl.className = `inline-flex items-center gap-1.5 px-2 py-1 rounded-full border text-[11px] cursor-pointer transition ${chk.checked ? 'bg-[#0a84ff]/25 border-[#0a84ff]/60 text-white font-semibold' : 'bg-white/5 border-white/10 text-[#aeaeb2] hover:bg-white/10'}`;
+          lbl.className = `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs cursor-pointer transition ${chk.checked ? 'bg-[#0a84ff]/25 border-[#0a84ff]/60 text-white font-semibold' : 'bg-white/5 border-white/10 text-[#aeaeb2] hover:bg-white/10'}`;
         }
       });
     };

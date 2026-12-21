@@ -1690,6 +1690,92 @@ html[data-viewport="mobile"] .hm-gcal-item {
   background: rgba(28, 28, 32, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-left-width: 3.5px;
-  border-radius: 14px;
+  border-radius: 12px;
   padding: 11px 12px;
+}
+
+/* ========================================================================= */
+/* HADRON v1.5.1 Estable — Edge-to-Edge Móvil + Roles Limpios + Agenda Fecha */
+/* Aplica únicamente bajo html[data-viewport="mobile"] (Desktop intacto)     */
+/* ========================================================================= */
+
+/* 1. Aprovechar el 100% del ancho útil sobre el fondo negro (sin márgenes laterales desperdiciados) */
+html[data-viewport="mobile"] #hadronAppShell,
+html[data-viewport="mobile"] body.hadron-view-calendario #hadronAppShell {
+  padding: 0 !important;
+}
+
+html[data-viewport="mobile"] #hadronAppShell > main,
+html[data-viewport="mobile"] main {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+html[data-viewport="mobile"] #hadronAppShell > main > section:not(.hidden) {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  border-radius: 0 !important;
+}
+
+html[data-viewport="mobile"] #sectionPropiedades .cu-card,
+html[data-viewport="mobile"] #sectionCrm .cu-card,
+html[data-viewport="mobile"] #sectionAgenda .cu-card,
+html[data-viewport="mobile"] #sectionCalendario .cu-card,
+html[data-viewport="mobile"] #sectionNotas .cu-card,
+html[data-viewport="mobile"] #sectionArchivos .cu-card,
+html[data-viewport="mobile"] #workspaceSplit,
+html[data-viewport="mobile"] #workspaceTable,
+html[data-viewport="mobile"] #clientsWorkspaceSplit,
+html[data-viewport="mobile"] #clientsTableWrap,
+html[data-viewport="mobile"] #inquiriesWorkspaceSplit,
+html[data-viewport="mobile"] #inquiriesTableWrap,
+html[data-viewport="mobile"] #workspaceCalendar,
+html[data-viewport="mobile"] #calendarMainPane,
+html[data-viewport="mobile"] #calendarChronoAside,
+html[data-viewport="mobile"] #hadronP2pSyncCard,
+html[data-viewport="mobile"] .hm-wk-sticky-top {
+  width: 100% !important;
+  max-width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  border-radius: 0 !important;
+  border-left: none !important;
+  border-right: none !important;
+}
+
+html[data-viewport="mobile"] #formAddClient {
+  border-radius: 0 !important;
+  border-left: none !important;
+  border-right: none !important;
+  padding: 12px !important;
+}
+
+/* 2. Ocultar tira semanal visual en móvil (se usa el selector de fecha calendario) */
+html[data-viewport="mobile"] .hm-gcal-strip {
+  display: none !important;
+}
+
+/* 3. Selector de roles en Crear Nuevo Cliente idéntico a Fichas (sin superposición) */
+html[data-viewport="mobile"] #clAddRolesWrap {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 6px !important;
+  grid-column: 1 / -1 !important;
+}
+
+html[data-viewport="mobile"] #clAddRolesWrap > div {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 6px !important;
+}
+
+html[data-viewport="mobile"] #clAddRolesWrap > div > label {
+  display: inline-flex !important;
+  align-items: center !important;
+  white-space: nowrap !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+  font-size: 12px !important;
+  margin-bottom: 0 !important;
 }

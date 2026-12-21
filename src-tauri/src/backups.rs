@@ -614,6 +614,7 @@ pub fn restore_selective_backup_bytes(
             "weekly_activity" | "agenda_semanal" | "agenda" => Some("weekly_activity"),
             "notes" | "notas" => Some("notes"),
             "spell_custom_dict" | "diccionario" | "dictionary" => Some("spell_custom_dict"),
+            "tombstones" | "eliminados" => Some("tombstones"),
             "config" | "configuracion" | "inmobiliaria" => Some("config"),
             _ => None,
         };
@@ -770,8 +771,53 @@ pub fn restore_selective_backup_bytes(
     }
 
     if let Some(live_obj) = live_db.as_object_mut() {
+        let smart_merge = mode.trim().eq_ignore_ascii_case("smart_merge");
+        let mut tombstone_map: std::collections::HashMap<(String, String), String> =
+            std::collections::HashMap::new();
+        if !replace_mode {
+            let mut collect_tombs = |arr_opt: Option<&Vec<Value>>| {
+                if let Some(arr) = arr_opt {
+                    for t in arr {
+                        let col = t.get("collection").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        let iid = t.get("item_id").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        let del = t.get("deleted_at").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        if !col.is_empty() && !iid.is_empty() && !del.is_empty() {
+                            let k = (col.to_string(), iid.to_string());
+                            let newer = tombstone_map
+                                .get(&k)
+                                .map(|old| del > old.as_str())
+                                .unwrap_or(true);
+                            if newer {
+                                tombstone_map.insert(k, del.to_string());
+                            }
+                        }
+                    }
+                }
+            };
+            collect_tombs(live_obj.get("tombstones").and_then(|v| v.as_array()));
+            collect_tombs(backup_db.get("tombstones").and_then(|v| v.as_array()));
+            let mut merged_tombs: Vec<Value> = tombstone_map
+                .iter()
+                .map(|((col, iid), del)| {
+                    json!({
+                        "id": format!("{col}:{iid}"),
+                        "collection": col,
+                        "item_id": iid,
+                        "deleted_at": del
+                    })
+                })
+                .collect();
+            merged_tombs.sort_by(|a, b| {
+                let da = a.get("deleted_at").and_then(|v| v.as_str()).unwrap_or("");
+                let db = b.get("deleted_at").and_then(|v| v.as_str()).unwrap_or("");
+                db.cmp(da)
+            });
+            merged_tombs.truncate(2000);
+            live_obj.insert("tombstones".to_string(), Value::Array(merged_tombs));
+        }
+
         for key in &target_keys {
-            if *key == "notes" || *key == "config" {
+            if *key == "notes" || *key == "config" || *key == "tombstones" {
                 continue;
             }
             let incoming = backup_db
@@ -787,7 +833,6 @@ pub fn restore_selective_backup_bytes(
                 db_changes += cnt;
                 total_changes += cnt;
             } else {
-                let smart_merge = mode.trim().eq_ignore_ascii_case("smart_merge");
                 let extract_ts = |v: &Value| -> String {
                     v.get("updated_at")
                         .or_else(|| v.get("updatedAt"))
@@ -812,8 +857,37 @@ pub fn restore_selective_backup_bytes(
                     .cloned()
                     .unwrap_or_default();
                 let mut merged_added_or_updated = 0usize;
+
+                // Aplicar tombstones remotos/locales a la lista local (propagar borrados)
+                if smart_merge && !tombstone_map.is_empty() {
+                    let before_len = current.len();
+                    current.retain(|local_item| {
+                        if let Some(lid) = extract_key(local_item) {
+                            if let Some(del_at) = tombstone_map.get(&((*key).to_string(), lid)) {
+                                let local_ts = extract_ts(local_item);
+                                if local_ts.is_empty() || del_at.as_str() >= local_ts.as_str() {
+                                    return false;
+                                }
+                            }
+                        }
+                        true
+                    });
+                    if current.len() < before_len {
+                        merged_added_or_updated += before_len - current.len();
+                    }
+                }
+
                 for item in incoming {
                     if let Some(id_str) = extract_key(&item) {
+                        // Evitar resucitar elementos eliminados posteriormente
+                        if smart_merge {
+                            if let Some(del_at) = tombstone_map.get(&((*key).to_string(), id_str.clone())) {
+                                let inc_ts = extract_ts(&item);
+                                if inc_ts.is_empty() || del_at.as_str() >= inc_ts.as_str() {
+                                    continue;
+                                }
+                            }
+                        }
                         if let Some(pos) = current
                             .iter()
                             .position(|x| extract_key(x).as_deref() == Some(id_str.as_str()))

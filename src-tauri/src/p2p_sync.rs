@@ -31,7 +31,7 @@ const PAIRING_CODE_TTL_SECS: u64 = 15 * 60;
 const AUTO_SYNC_INTERVAL_SECS: u64 = 90;
 const LOCAL_CHANGE_DEBOUNCE_SECS: u64 = 8;
 
-const ALL_P2P_MODULES: [&str; 8] = [
+const ALL_P2P_MODULES: [&str; 9] = [
     "properties",
     "clients",
     "inquiries",
@@ -40,6 +40,7 @@ const ALL_P2P_MODULES: [&str; 8] = [
     "sold_records",
     "notes",
     "spell_custom_dict",
+    "tombstones",
 ];
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -96,6 +97,7 @@ struct P2pState {
     pairing_expires_at: Option<Instant>,
     last_sync_at: Option<String>,
     last_error: Option<String>,
+    last_offline_peers: Vec<String>,
     last_remote_update_seq: u64,
     last_synced_db_hash: Option<String>,
     dirty_since: Option<Instant>,
@@ -117,6 +119,7 @@ impl Default for P2pState {
             pairing_expires_at: None,
             last_sync_at: None,
             last_error: None,
+            last_offline_peers: Vec::new(),
             last_remote_update_seq: 0,
             last_synced_db_hash: None,
             dirty_since: None,
@@ -696,6 +699,18 @@ async fn sync_with_single_peer(
     Ok(applied_remote || reply_hdr.applied)
 }
 
+fn is_peer_offline_error(err: &str) -> bool {
+    let low = err.to_lowercase();
+    low.contains("tiempo de espera agotado")
+        || low.contains("no se pudo conectar")
+        || low.contains("timed out")
+        || low.contains("connection lost")
+        || low.contains("unreachable")
+        || low.contains("no route")
+        || low.contains("refused")
+        || low.contains("closed")
+}
+
 async fn run_sync_all_peers(ep: &Endpoint, app: &tauri::AppHandle) -> Result<Value, String> {
     let already_syncing = {
         let mut g = p2p_state().lock().map_err(|_| "Estado P2P bloqueado".to_string())?;
@@ -714,6 +729,7 @@ async fn run_sync_all_peers(ep: &Endpoint, app: &tauri::AppHandle) -> Result<Val
     let peers = cfg.p2p_paired_peers.unwrap_or_default();
     let mut synced = 0usize;
     let mut changed = false;
+    let mut offline_peers: Vec<String> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
 
     for peer in &peers {
@@ -725,25 +741,31 @@ async fn run_sync_all_peers(ep: &Endpoint, app: &tauri::AppHandle) -> Result<Val
                 }
             }
             Err(err) => {
-                errors.push(format!("{}: {}", peer.device_name, err));
+                if is_peer_offline_error(&err) {
+                    offline_peers.push(peer.device_name.clone());
+                } else {
+                    errors.push(format!("{}: {}", peer.device_name, err));
+                }
             }
         }
     }
 
     if let Ok(mut g) = p2p_state().lock() {
         g.syncing = false;
-        if synced > 0 {
-            g.last_error = None;
-        } else if !errors.is_empty() {
+        g.last_offline_peers = offline_peers.clone();
+        if !errors.is_empty() {
             g.last_error = Some(errors[0].clone());
+        } else {
+            g.last_error = None;
         }
     }
 
     Ok(json!({
-        "status": if synced > 0 || peers.is_empty() { "ok" } else { "partial" },
+        "status": if synced > 0 || peers.is_empty() { "ok" } else if errors.is_empty() { "offline" } else { "partial" },
         "synced_peers": synced,
         "total_peers": peers.len(),
         "changed": changed,
+        "offline_peers": offline_peers,
         "errors": errors,
     }))
 }
@@ -907,6 +929,7 @@ pub fn get_p2p_status(app: &tauri::AppHandle) -> Value {
                 "auto_sync": auto_sync,
                 "last_sync_at": g.last_sync_at,
                 "last_error": g.last_error,
+                "offline_peers": g.last_offline_peers,
                 "remote_update_seq": g.last_remote_update_seq,
                 "paired_peers": peers,
             }),

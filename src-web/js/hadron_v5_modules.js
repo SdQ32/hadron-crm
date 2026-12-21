@@ -1063,46 +1063,35 @@
 
         gcal.innerHTML = `
           <div class="hm-wk-sticky-top">
-            <div class="hm-wk-nav-row">
-              <div class="flex items-center gap-1.5">
-                <button type="button" id="btnGcalPrevWeek" class="hm-wk-nav-btn" aria-label="Semana anterior">‹</button>
-                <button type="button" id="btnGcalToday" class="px-2.5 h-8 rounded-xl bg-white/[0.07] border border-white/10 text-[11px] font-semibold text-white">Hoy</button>
-                <button type="button" id="btnGcalNextWeek" class="hm-wk-nav-btn" aria-label="Semana siguiente">›</button>
-              </div>
-              <div class="text-[11.5px] font-semibold text-[#d1d1d6] truncate">${esc(info.weekLabel || '')}</div>
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-bold text-white">Agenda · Elegir fecha</div>
+              <button type="button" id="btnGcalToday" class="px-2.5 h-8 rounded-lg bg-white/[0.07] border border-white/10 text-[11px] font-semibold text-white">Hoy</button>
             </div>
-            <div class="hm-gcal-strip">${stripHtml}</div>
+            <div class="flex items-center gap-2">
+              <input type="date" id="mobileWkDatePicker" value="${esc(activeMeta.iso)}" class="cu-input flex-1 px-3 py-2 text-xs font-mono-code" />
+              <button type="button" id="btnGcalAddForDay" class="cu-btn-primary px-3.5 py-2 text-xs font-semibold rounded-xl shrink-0">+ Sumar acción</button>
+            </div>
             <div class="hm-wk-filter-row">${filtersHtml}</div>
           </div>
-          <div class="flex items-center justify-between gap-2 px-1 shrink-0">
+          <div class="flex items-center justify-between gap-2 px-2 shrink-0">
             <div class="text-xs font-bold text-white">${activeMeta.dn} ${activeMeta.num}/${activeMeta.month} <span class="text-[#64d2ff] font-semibold">· ${allDayActs.length + dayInqs.length}</span></div>
-            <button type="button" id="btnGcalAddForDay" class="cu-btn-primary px-3.5 py-2 text-xs font-semibold rounded-xl">+ Acción</button>
+            <div class="text-[11px] text-[#8e8e93] truncate">${esc(info.weekLabel || '')}</div>
           </div>
           <div class="hm-wk-feed-scroll">${feedHtml}</div>
         `;
 
-        const shiftWeekBy = (deltaDays) => {
-          const base = dateInp?.value ? new Date(dateInp.value + 'T12:00:00') : new Date();
-          base.setDate(base.getDate() + deltaDays);
-          const nextIso = localIsoDate(base);
-          if (dateInp) dateInp.value = nextIso;
-          if (window.HadronV65) window.HadronV65.agendaSelectedDay = nextIso;
+        gcal.querySelector('#mobileWkDatePicker')?.addEventListener('change', (e) => {
+          const picked = String(e.target.value || '').slice(0, 10);
+          if (!picked) return;
+          if (dateInp) dateInp.value = picked;
+          if (window.HadronV65) window.HadronV65.agendaSelectedDay = picked;
           this.renderWeeklyAgenda();
-        };
-
-        gcal.querySelector('#btnGcalPrevWeek')?.addEventListener('click', () => shiftWeekBy(-7));
-        gcal.querySelector('#btnGcalNextWeek')?.addEventListener('click', () => shiftWeekBy(7));
+        });
         gcal.querySelector('#btnGcalToday')?.addEventListener('click', () => {
           const t = localIsoDate(new Date());
           if (dateInp) dateInp.value = t;
           if (window.HadronV65) window.HadronV65.agendaSelectedDay = t;
           this.renderWeeklyAgenda();
-        });
-        gcal.querySelectorAll('[data-gcal-day]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            if (window.HadronV65) window.HadronV65.agendaSelectedDay = btn.dataset.gcalDay;
-            this.renderWeeklyAgenda();
-          });
         });
         gcal.querySelectorAll('[data-gcal-filter]').forEach(btn => {
           btn.addEventListener('click', () => {
@@ -1111,8 +1100,9 @@
           });
         });
         gcal.querySelector('#btnGcalAddForDay')?.addEventListener('click', () => {
+          const picked = gcal.querySelector('#mobileWkDatePicker')?.value || activeMeta.iso;
           if (typeof window.HadronOpenWeekActionModal === 'function') {
-            window.HadronOpenWeekActionModal(activeMeta.iso, `${activeMeta.dn} ${activeMeta.num}/${activeMeta.month}`);
+            window.HadronOpenWeekActionModal(picked, `${activeMeta.dn} ${activeMeta.num}/${activeMeta.month}`);
           }
         });
         gcal.querySelectorAll('[data-gcal-del]').forEach(btn => {

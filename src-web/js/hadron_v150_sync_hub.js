@@ -208,7 +208,7 @@
     `;
   }
 
-  function setP2pMsg(msg, isErr) {
+  function setP2pMsg(msg, mode) {
     const box = document.getElementById('p2pStatusMsg');
     if (!box) return;
     if (!msg) {
@@ -216,7 +216,13 @@
       return;
     }
     box.classList.remove('hidden');
-    box.style.color = isErr ? '#ff6961' : '#64d2ff';
+    if (mode === true || mode === 'error') {
+      box.style.color = '#ff6961';
+    } else if (mode === 'offline' || mode === 'warn') {
+      box.style.color = '#ff9f0a';
+    } else {
+      box.style.color = '#64d2ff';
+    }
     box.textContent = msg;
   }
 
@@ -229,22 +235,28 @@
     }
   }
 
-  function renderPairedPeers(peers) {
+  function renderPairedPeers(peers, offlinePeers) {
     const listEl = document.getElementById('p2pPeersList');
     if (!listEl) return;
     if (!Array.isArray(peers) || !peers.length) {
       listEl.innerHTML = '<div class="rounded-xl bg-white/[0.03] border border-dashed border-white/15 px-3.5 py-3 text-[11.5px] text-[#8e8e93]">Todavía no hay dispositivos vinculados. Generá un código abajo y pegalo en tu otro equipo.</div>';
       return;
     }
-    listEl.innerHTML = peers.map((p) => `
+    const offlineSet = new Set(Array.isArray(offlinePeers) ? offlinePeers : []);
+    listEl.innerHTML = peers.map((p) => {
+      const isOffline = offlineSet.has(p.device_name);
+      const stateBadge = isOffline
+        ? '<span class="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-[#ff9f0a]/15 text-[#ff9f0a] border border-[#ff9f0a]/30">App cerrada / En espera</span>'
+        : '';
+      return `
       <div class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-white/[0.04] border border-white/10">
         <div class="min-w-0">
-          <div class="text-xs font-semibold text-white truncate">${escHtml(p.device_name || 'HADRON')}</div>
+          <div class="text-xs font-semibold text-white truncate flex items-center flex-wrap"><span>${escHtml(p.device_name || 'HADRON')}</span>${stateBadge}</div>
           <div class="text-[10.5px] text-[#8e8e93] font-mono-code truncate">ID ${escHtml(String(p.endpoint_id || '').slice(0, 14))}… · ${p.last_sync_at ? `Sync: ${escHtml(p.last_sync_at)}` : `Vinculado: ${escHtml(p.added_at || 'Hoy')}`}</div>
         </div>
         <button type="button" class="p2p-unpair-btn cu-btn-danger px-2.5 py-1 text-[11px] font-semibold shrink-0" data-eid="${escHtml(p.endpoint_id)}">Desvincular</button>
-      </div>
-    `).join('');
+      </div>`;
+    }).join('');
 
     listEl.querySelectorAll('.p2p-unpair-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -314,10 +326,15 @@
         try { localStorage.setItem(LS_LAST_SYNC, data.last_sync_at); } catch (_) {}
         refreshSyncUiState();
       }
+      const offlinePeers = Array.isArray(data.offline_peers) ? data.offline_peers : [];
       if (data.last_error) {
-        setP2pMsg(data.last_error, true);
+        setP2pMsg(data.last_error, 'error');
+      } else if (offlinePeers.length) {
+        setP2pMsg(`${offlinePeers.join(', ')} no tiene HADRON abierto en este momento. Se sincronizará automáticamente al volver a abrirse.`, 'offline');
+      } else {
+        setP2pMsg('', false);
       }
-      renderPairedPeers(data.paired_peers || []);
+      renderPairedPeers(data.paired_peers || [], offlinePeers);
     } catch (_) {}
   }
 
@@ -449,9 +466,12 @@
           if (data.changed && typeof window.HadronHotRefreshFromDisk === 'function') {
             window.HadronHotRefreshFromDisk({ silent: true, force: true });
           }
+        } else if (Array.isArray(data.errors) && data.errors.length) {
+          setP2pMsg(data.errors[0], 'error');
+        } else if (Array.isArray(data.offline_peers) && data.offline_peers.length) {
+          setP2pMsg(`${data.offline_peers.join(', ')} tiene HADRON cerrado o sin conexión en este momento. Se sincronizará automáticamente cuando vuelva a estar activo.`, 'offline');
         } else {
-          const firstErr = Array.isArray(data.errors) && data.errors[0] ? data.errors[0] : 'El otro equipo no está abierto o sin red.';
-          setP2pMsg(firstErr, true);
+          setP2pMsg('El otro equipo no tiene HADRON abierto en este momento.', 'offline');
         }
       } catch (err) {
         setP2pMsg(`Error al sincronizar: ${err}`, true);
