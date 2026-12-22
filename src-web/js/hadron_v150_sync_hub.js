@@ -188,7 +188,8 @@
         </summary>
         <div class="pt-2 space-y-2">
           <div class="flex items-center gap-2">
-            <input id="migBackupPasswordInput" type="password" autocomplete="new-password" placeholder="Contraseña opcional para cifrar el .ZIP (vacío = sin cifrar)" class="cu-input flex-1 text-xs py-2 px-3" />
+            <span class="text-[11px] text-[#98989d] shrink-0">Clave opcional (.ZIP):</span>
+            <input id="migBackupPasswordInput" type="password" autocomplete="new-password" placeholder="Vacío = sin cifrar" class="cu-input w-48 sm:w-56 text-xs py-1.5 px-2.5" />
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button id="btnMigDownloadZip" type="button" class="cu-btn-secondary py-2.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 min-h-[42px]">
@@ -400,6 +401,13 @@
     const video = document.getElementById('p2pQrVideo');
     if (!box || !video) return;
     try {
+      if (window.HadronAndroidBridge && typeof window.HadronAndroidBridge.hasCameraPermission === 'function') {
+        if (!window.HadronAndroidBridge.hasCameraPermission()) {
+          window.HadronAndroidBridge.requestCameraPermission();
+          setP2pMsg('Aceptá el permiso de cámara en Android y volvé a tocar Escanear QR.', 'warn');
+          return;
+        }
+      }
       qrScanStream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' } },
         audio: false

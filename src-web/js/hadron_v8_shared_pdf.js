@@ -540,11 +540,24 @@
     // Motor PDF binario real (application/pdf) en Windows, macOS, Linux y Android
     if (typeof window !== 'undefined' && window.__TAURI__ && prop && (prop.code || prop.id)) {
       try {
+        let mapImageBase64 = '';
+        if (window.HadronSIG && typeof window.HadronSIG.renderStaticMapDataUrl === 'function' && prop.latitude && prop.longitude) {
+          try {
+            mapImageBase64 = await window.HadronSIG.renderStaticMapDataUrl(
+              prop.latitude,
+              prop.longitude,
+              prop.address || prop.location || ''
+            );
+          } catch (_) {}
+        }
         const key = encodeURIComponent(prop.code || prop.id);
         const resp = await fetch(`/api/export/pdf-commercial/${key}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ includeBroker: cfg.includeBroker })
+          body: JSON.stringify({
+            includeBroker: cfg.includeBroker,
+            mapImageBase64: mapImageBase64 || null
+          })
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok || data.status !== 'ok') {

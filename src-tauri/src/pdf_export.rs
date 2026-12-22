@@ -1,22 +1,19 @@
 //! Motor de generación de archivos PDF binarios reales (`application/pdf`, PDF 1.4)
-//! para HADRON CRM (Windows, macOS, Linux y Android).
+//! para exportación multiplataforma (Windows, macOS, Linux y Android).
 //!
-//! Soporta exactamente los **2 formatos oficiales** del sistema:
-//! 1. **PDF Comercial / Compartido (`commercial`)**: ficha unificada para colegas y clientes,
-//!    con portada, 4 KPIs dinámicos según tipología/operación, especificaciones, descripción
-//!    comercial multipágina, galería fotográfica (6 fotos/pág.) y pie normativo Ley 13.154.
+//! Soporta exactamente los **2 formatos oficiales**:
+//! 1. **PDF Comercial / Compartido (`commercial`)**: ficha editorial unificada para colegas
+//!    y clientes, sincronizada con el tema activo de la interfaz, 4 KPIs dinámicos según
+//!    tipología/operación, especificaciones deduplicadas, servicios en chips, mapa de ubicación,
+//!    descripción con soporte Markdown (negritas, cursivas y viñetas) y galería adaptativa
+//!    (vertical/horizontal) filtrada por categoría "General".
 //! 2. **PDF Exposición de Seguimiento (`exposure`)**: informe de 2 páginas para propietarios
-//!    con KPIs de exposición, tablas de visitas/canales, gráficos vectoriales nativos y
-//!    análisis de conversión y tasación.
-//!
-//! Integra plantillas gráficas creadas en **Affinity (by Canva)** desde `<workspace>/plantillas/`:
-//! - `brand_theme.json`
-//! - `encabezado_ficha.png`
-//! - `pie_institucional.png`
-//! - `marca_agua.png`
+//!    con jerarquía visual clara, control cronológico de visitas, distribución por canal con
+//!    íconos vectoriales y gráficas estilizadas con degradados.
 
+use crate::backups::decode_base64;
 use crate::security::sanitize_commercial_field;
-use crate::storage::{HadronConfig, WorkspaceStorage, APP_VERSION};
+use crate::storage::{HadronConfig, WorkspaceStorage};
 use chrono::{Local, NaiveDate};
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
@@ -24,6 +21,7 @@ use image::{DynamicImage, GenericImageView, RgbImage};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashSet;
 use std::fmt::Write as FmtWrite;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,6 +30,7 @@ const PAGE_W: f32 = 595.28;
 const PAGE_H: f32 = 841.89;
 const MARGIN: f32 = 34.0;
 const CONTENT_W: f32 = PAGE_W - (MARGIN * 2.0);
+const BEZIER_K: f32 = 0.55228475;
 
 #[derive(Debug, Clone, Copy)]
 struct Rgb {
@@ -59,13 +58,25 @@ impl Rgb {
         }
     }
 
-    #[allow(dead_code)]
-    fn to_u8_tuple(self) -> (u8, u8, u8) {
-        (
-            (self.r * 255.0).round().clamp(0.0, 255.0) as u8,
-            (self.g * 255.0).round().clamp(0.0, 255.0) as u8,
-            (self.b * 255.0).round().clamp(0.0, 255.0) as u8,
-        )
+    fn mix(self, other: Rgb, t: f32) -> Rgb {
+        let k = t.clamp(0.0, 1.0);
+        Rgb {
+            r: self.r * (1.0 - k) + other.r * k,
+            g: self.g * (1.0 - k) + other.g * k,
+            b: self.b * (1.0 - k) + other.b * k,
+        }
+    }
+
+    fn luma(self) -> f32 {
+        0.2126 * self.r + 0.7152 * self.g + 0.0722 * self.b
+    }
+
+    fn darken(self, amount: f32) -> Rgb {
+        self.mix(Rgb { r: 0.06, g: 0.08, b: 0.12 }, amount)
+    }
+
+    fn lighten(self, amount: f32) -> Rgb {
+        self.mix(Rgb { r: 1.0, g: 1.0, b: 1.0 }, amount)
     }
 }
 
@@ -79,22 +90,16 @@ fn default_secondary_hex() -> String {
     "#248A3D".to_string()
 }
 fn default_danger_hex() -> String {
-    "#FF3B30".to_string()
+    "#E5484D".to_string()
 }
 fn default_surface_hex() -> String {
-    "#F5F5F7".to_string()
+    "#F5F6FA".to_string()
 }
 fn default_text_hex() -> String {
-    "#1C1C1E".to_string()
+    "#1B1D24".to_string()
 }
 fn default_muted_hex() -> String {
-    "#6E6E73".to_string()
-}
-fn default_watermark_opacity() -> f32 {
-    0.08
-}
-fn default_true() -> bool {
-    true
+    "#636875".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -113,14 +118,6 @@ pub struct BrandTheme {
     pub text_hex: String,
     #[serde(default = "default_muted_hex")]
     pub muted_hex: String,
-    #[serde(default = "default_watermark_opacity")]
-    pub watermark_opacity: f32,
-    #[serde(default = "default_true")]
-    pub use_header_png: bool,
-    #[serde(default = "default_true")]
-    pub use_footer_png: bool,
-    #[serde(default = "default_true")]
-    pub use_watermark_png: bool,
 }
 
 impl Default for BrandTheme {
@@ -133,37 +130,77 @@ impl Default for BrandTheme {
             surface_hex: default_surface_hex(),
             text_hex: default_text_hex(),
             muted_hex: default_muted_hex(),
-            watermark_opacity: default_watermark_opacity(),
-            use_header_png: true,
-            use_footer_png: true,
-            use_watermark_png: true,
         }
     }
 }
 
 struct Palette {
     primary: Rgb,
+    primary_hi: Rgb,
     accent: Rgb,
+    accent_soft: Rgb,
+    accent_on_dark: Rgb,
     secondary: Rgb,
+    secondary_soft: Rgb,
     danger: Rgb,
     surface: Rgb,
     text: Rgb,
     muted: Rgb,
     border: Rgb,
+    grid: Rgb,
     white: Rgb,
 }
 
 impl Palette {
     fn from_theme(t: &BrandTheme) -> Self {
+        let raw_primary = Rgb::from_hex(&t.primary_hex, Rgb { r: 0.11, g: 0.12, b: 0.15 });
+        let raw_accent = Rgb::from_hex(&t.accent_hex, Rgb { r: 0.04, g: 0.52, b: 1.0 });
+        let raw_secondary = Rgb::from_hex(&t.secondary_hex, Rgb { r: 0.14, g: 0.54, b: 0.24 });
+        let raw_danger = Rgb::from_hex(&t.danger_hex, Rgb { r: 0.90, g: 0.28, b: 0.30 });
+
+        // Garantiza un encabezado con contraste impecable para texto blanco en impresión,
+        // respetando el matiz cromático del tema activo del usuario.
+        let primary = if raw_primary.luma() > 0.32 {
+            raw_accent.darken(0.68)
+        } else {
+            raw_primary.mix(raw_accent.darken(0.70), 0.22)
+        };
+        let primary_hi = primary.lighten(0.12);
+
+        // Acento legible sobre fondo blanco
+        let accent = if raw_accent.luma() > 0.65 {
+            raw_accent.darken(0.28)
+        } else {
+            raw_accent
+        };
+        let accent_soft = accent.lighten(0.89);
+        let accent_on_dark = raw_accent.lighten(0.38);
+
+        let secondary = if raw_secondary.luma() > 0.65 {
+            raw_secondary.darken(0.25)
+        } else {
+            raw_secondary
+        };
+        let secondary_soft = secondary.lighten(0.89);
+
+        let surface = accent.lighten(0.955);
+        let border = accent.lighten(0.84).mix(Rgb { r: 0.85, g: 0.86, b: 0.89 }, 0.65);
+        let grid = Rgb { r: 0.92, g: 0.93, b: 0.95 };
+
         Self {
-            primary: Rgb::from_hex(&t.primary_hex, Rgb { r: 0.11, g: 0.11, b: 0.12 }),
-            accent: Rgb::from_hex(&t.accent_hex, Rgb { r: 0.04, g: 0.52, b: 1.0 }),
-            secondary: Rgb::from_hex(&t.secondary_hex, Rgb { r: 0.14, g: 0.54, b: 0.24 }),
-            danger: Rgb::from_hex(&t.danger_hex, Rgb { r: 1.0, g: 0.23, b: 0.19 }),
-            surface: Rgb::from_hex(&t.surface_hex, Rgb { r: 0.96, g: 0.96, b: 0.97 }),
-            text: Rgb::from_hex(&t.text_hex, Rgb { r: 0.11, g: 0.11, b: 0.12 }),
-            muted: Rgb::from_hex(&t.muted_hex, Rgb { r: 0.43, g: 0.43, b: 0.45 }),
-            border: Rgb { r: 0.82, g: 0.82, b: 0.84 },
+            primary,
+            primary_hi,
+            accent,
+            accent_soft,
+            accent_on_dark,
+            secondary,
+            secondary_soft,
+            danger: raw_danger,
+            surface,
+            text: Rgb::from_hex(&t.text_hex, Rgb { r: 0.11, g: 0.12, b: 0.15 }),
+            muted: Rgb::from_hex(&t.muted_hex, Rgb { r: 0.39, g: 0.41, b: 0.46 }),
+            border,
+            grid,
             white: Rgb { r: 1.0, g: 1.0, b: 1.0 },
         }
     }
@@ -196,15 +233,13 @@ struct EmbeddedImage {
 struct PdfDoc {
     pages: Vec<String>,
     images: Vec<EmbeddedImage>,
-    watermark_opacity: f32,
 }
 
 impl PdfDoc {
-    fn new(watermark_opacity: f32) -> Self {
+    fn new() -> Self {
         Self {
             pages: Vec::new(),
             images: Vec::new(),
-            watermark_opacity: watermark_opacity.clamp(0.03, 0.35),
         }
     }
 
@@ -220,18 +255,14 @@ impl PdfDoc {
         name
     }
 
-    fn add_image_from_file(
+    fn encode_dynamic_image(
         &mut self,
-        path: &Path,
+        img: DynamicImage,
         max_w: u32,
         max_h: u32,
         bg: (u8, u8, u8),
         quality: u8,
     ) -> Option<(String, u32, u32)> {
-        if !path.is_file() {
-            return None;
-        }
-        let img = image::open(path).ok()?;
         let (ow, oh) = img.dimensions();
         if ow == 0 || oh == 0 {
             return None;
@@ -268,6 +299,33 @@ impl PdfDoc {
         Some((name, w, h))
     }
 
+    fn add_image_from_file(
+        &mut self,
+        path: &Path,
+        max_w: u32,
+        max_h: u32,
+        bg: (u8, u8, u8),
+        quality: u8,
+    ) -> Option<(String, u32, u32)> {
+        if !path.is_file() {
+            return None;
+        }
+        let img = image::open(path).ok()?;
+        self.encode_dynamic_image(img, max_w, max_h, bg, quality)
+    }
+
+    fn add_image_from_bytes(
+        &mut self,
+        raw: &[u8],
+        max_w: u32,
+        max_h: u32,
+        bg: (u8, u8, u8),
+        quality: u8,
+    ) -> Option<(String, u32, u32)> {
+        let img = image::load_from_memory(raw).ok()?;
+        self.encode_dynamic_image(img, max_w, max_h, bg, quality)
+    }
+
     fn push_page(&mut self, stream: String) {
         self.pages.push(stream);
     }
@@ -276,19 +334,11 @@ impl PdfDoc {
         let mut out: Vec<u8> = Vec::with_capacity(64 * 1024);
         out.extend_from_slice(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
 
-        // Object numbering:
-        // 1: Catalog
-        // 2: Pages
-        // 3: Font F1 (Helvetica / WinAnsiEncoding)
-        // 4: Font F2 (Helvetica-Bold / WinAnsiEncoding)
-        // 5: Font F3 (Helvetica-Oblique / WinAnsiEncoding)
-        // 6: ExtGState GS1 (watermark opacity)
-        // 7..(7 + imgs): Image XObjects
-        // next..: pairs of (Page object, Content stream object)
-        let img_start_id = 7usize;
+        // 1: Catalog, 2: Pages, 3: F1 Helvetica, 4: F2 Helvetica-Bold, 5: F3 Helvetica-Oblique
+        let img_start_id = 6usize;
         let page_start_id = img_start_id + self.images.len();
 
-        let mut offsets: Vec<usize> = vec![0]; // 1-indexed via offsets[id]
+        let mut offsets: Vec<usize> = vec![0];
 
         let write_obj = |buf: &mut Vec<u8>, offs: &mut Vec<usize>, id: usize, body: &[u8]| {
             while offs.len() <= id {
@@ -301,10 +351,8 @@ impl PdfDoc {
             buf.extend_from_slice(b"\nendobj\n");
         };
 
-        // 1: Catalog
         write_obj(&mut out, &mut offsets, 1, b"<< /Type /Catalog /Pages 2 0 R >>");
 
-        // 2: Pages
         let mut kids = String::new();
         for i in 0..self.pages.len() {
             let pid = page_start_id + i * 2;
@@ -316,7 +364,6 @@ impl PdfDoc {
         );
         write_obj(&mut out, &mut offsets, 2, pages_body.as_bytes());
 
-        // 3..5: Standard 14 Fonts with WinAnsiEncoding (full Spanish charset)
         write_obj(
             &mut out,
             &mut offsets,
@@ -336,14 +383,6 @@ impl PdfDoc {
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>",
         );
 
-        // 6: ExtGState for subtle watermark
-        let gs_body = format!(
-            "<< /Type /ExtGState /ca {:.3} /CA {:.3} >>",
-            self.watermark_opacity, self.watermark_opacity
-        );
-        write_obj(&mut out, &mut offsets, 6, gs_body.as_bytes());
-
-        // 7..: Image XObjects
         let mut xobj_entries = String::new();
         for (idx, img) in self.images.iter().enumerate() {
             let oid = img_start_id + idx;
@@ -361,7 +400,6 @@ impl PdfDoc {
             write_obj(&mut out, &mut offsets, oid, &body);
         }
 
-        // Pages + Content Streams
         for (i, stream) in self.pages.iter().enumerate() {
             let page_id = page_start_id + i * 2;
             let content_id = page_id + 1;
@@ -371,7 +409,7 @@ impl PdfDoc {
                 format!(" /XObject << {xobj_entries}>>")
             };
             let page_body = format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_W:.2} {PAGE_H:.2}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> /ExtGState << /GS1 6 0 R >>{xobj_dict} >> /Contents {content_id} 0 R >>"
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_W:.2} {PAGE_H:.2}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >>{xobj_dict} >> /Contents {content_id} 0 R >>"
             );
             write_obj(&mut out, &mut offsets, page_id, page_body.as_bytes());
 
@@ -386,7 +424,7 @@ impl PdfDoc {
 
         let total_objs = offsets.len();
         let xref_pos = out.len();
-        let _ = writeln_bytes(&mut out, &format!("xref\n0 {total_objs}"));
+        writeln_bytes(&mut out, &format!("xref\n0 {total_objs}"));
         out.extend_from_slice(b"0000000000 65535 f \n");
         for off in offsets.iter().skip(1) {
             let line = format!("{off:010} 00000 n \n");
@@ -405,7 +443,6 @@ fn writeln_bytes(out: &mut Vec<u8>, s: &str) {
     out.push(b'\n');
 }
 
-/// Convierte coordenadas top-down (y=0 arriba) a PDF bottom-up (y=0 abajo).
 fn pdf_y(y_top: f32) -> f32 {
     PAGE_H - y_top
 }
@@ -417,12 +454,60 @@ struct PageCanvas {
 impl PageCanvas {
     fn new() -> Self {
         Self {
-            buf: String::with_capacity(8192),
+            buf: String::with_capacity(12288),
         }
     }
 
     fn finish(self) -> String {
         self.buf
+    }
+
+    fn append_rounded_rect_path(&mut self, x: f32, y_top: f32, w: f32, h: f32, radius: f32) {
+        let r = radius.min(w * 0.5).min(h * 0.5).max(0.0);
+        let y_bot = pdf_y(y_top + h);
+        let y_hi = y_bot + h;
+        let x2 = x + w;
+        if r <= 0.1 {
+            let _ = write!(self.buf, "{x:.2} {y_bot:.2} {w:.2} {h:.2} re ");
+            return;
+        }
+        let c = r * BEZIER_K;
+        let _ = write!(
+            self.buf,
+            "{:.2} {:.2} m {:.2} {:.2} l {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c {:.2} {:.2} l {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c {:.2} {:.2} l {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c {:.2} {:.2} l {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c h ",
+            x + r, y_bot,
+            x2 - r, y_bot,
+            x2 - r + c, y_bot, x2, y_bot + r - c, x2, y_bot + r,
+            x2, y_hi - r,
+            x2, y_hi - r + c, x2 - r + c, y_hi, x2 - r, y_hi,
+            x + r, y_hi,
+            x + r - c, y_hi, x, y_hi - r + c, x, y_hi - r,
+            x, y_bot + r,
+            x, y_bot + r - c, x + r - c, y_bot, x + r, y_bot,
+        );
+    }
+
+    fn append_rounded_top_rect_path(&mut self, x: f32, y_top: f32, w: f32, h: f32, radius: f32) {
+        let r = radius.min(w * 0.5).min(h).max(0.0);
+        let y_bot = pdf_y(y_top + h);
+        let y_hi = y_bot + h;
+        let x2 = x + w;
+        if r <= 0.1 {
+            let _ = write!(self.buf, "{x:.2} {y_bot:.2} {w:.2} {h:.2} re ");
+            return;
+        }
+        let c = r * BEZIER_K;
+        let _ = write!(
+            self.buf,
+            "{:.2} {:.2} m {:.2} {:.2} l {:.2} {:.2} l {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c {:.2} {:.2} l {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c {:.2} {:.2} l h ",
+            x, y_bot,
+            x2, y_bot,
+            x2, y_hi - r,
+            x2, y_hi - r + c, x2 - r + c, y_hi, x2 - r, y_hi,
+            x + r, y_hi,
+            x + r - c, y_hi, x, y_hi - r + c, x, y_hi - r,
+            x, y_bot,
+        );
     }
 
     fn fill_rect(&mut self, x: f32, y_top: f32, w: f32, h: f32, color: Rgb) {
@@ -434,18 +519,116 @@ impl PageCanvas {
         );
     }
 
-    fn stroke_rect(&mut self, x: f32, y_top: f32, w: f32, h: f32, color: Rgb, line_w: f32) {
+    fn fill_rounded_rect(&mut self, x: f32, y_top: f32, w: f32, h: f32, r: f32, color: Rgb) {
+        let _ = write!(self.buf, "q {:.3} {:.3} {:.3} rg ", color.r, color.g, color.b);
+        self.append_rounded_rect_path(x, y_top, w, h, r);
+        let _ = writeln!(self.buf, "f Q");
+    }
+
+    fn stroke_rounded_rect(&mut self, x: f32, y_top: f32, w: f32, h: f32, r: f32, color: Rgb, line_w: f32) {
+        let _ = write!(
+            self.buf,
+            "q {:.2} w {:.3} {:.3} {:.3} RG ",
+            line_w, color.r, color.g, color.b
+        );
+        self.append_rounded_rect_path(x, y_top, w, h, r);
+        let _ = writeln!(self.buf, "S Q");
+    }
+
+    fn rounded_card(&mut self, x: f32, y_top: f32, w: f32, h: f32, r: f32, fill: Rgb, border: Rgb) {
+        self.fill_rounded_rect(x, y_top, w, h, r, fill);
+        self.stroke_rounded_rect(x, y_top, w, h, r, border, 0.7);
+    }
+
+    fn fill_gradient_header(&mut self, x: f32, y_top: f32, w: f32, h: f32, r: f32, left_col: Rgb, right_col: Rgb) {
+        let _ = write!(self.buf, "q ");
+        self.append_rounded_rect_path(x, y_top, w, h, r);
+        let _ = write!(self.buf, "W n ");
+        let steps = 16usize;
+        let step_w = w / (steps as f32) + 0.6;
         let y_bot = pdf_y(y_top + h);
+        for i in 0..steps {
+            let t = (i as f32) / ((steps - 1) as f32);
+            let col = left_col.mix(right_col, t);
+            let sx = x + (i as f32) * (w / (steps as f32));
+            let _ = write!(
+                self.buf,
+                "{:.3} {:.3} {:.3} rg {:.2} {:.2} {:.2} {:.2} re f ",
+                col.r, col.g, col.b, sx, y_bot, step_w, h
+            );
+        }
+        let _ = writeln!(self.buf, "Q");
+    }
+
+    fn fill_gradient_bar(&mut self, x: f32, y_top: f32, w: f32, h: f32, r: f32, top_col: Rgb, bot_col: Rgb) {
+        if h <= 0.4 || w <= 0.4 {
+            return;
+        }
+        let _ = write!(self.buf, "q ");
+        self.append_rounded_top_rect_path(x, y_top, w, h, r);
+        let _ = write!(self.buf, "W n ");
+        let steps = 10usize;
+        let slice_h = h / (steps as f32) + 0.5;
+        for i in 0..steps {
+            let t = (i as f32) / ((steps - 1) as f32);
+            let col = top_col.mix(bot_col, t);
+            let sy_top = y_top + (i as f32) * (h / (steps as f32));
+            let sy_bot = pdf_y(sy_top + slice_h);
+            let _ = write!(
+                self.buf,
+                "{:.3} {:.3} {:.3} rg {:.2} {:.2} {:.2} {:.2} re f ",
+                col.r, col.g, col.b, x, sy_bot, w, slice_h
+            );
+        }
+        let _ = writeln!(self.buf, "Q");
+    }
+
+    fn fill_circle(&mut self, cx: f32, cy_top: f32, r: f32, color: Rgb) {
+        let cy = pdf_y(cy_top);
+        let c = r * BEZIER_K;
         let _ = writeln!(
             self.buf,
-            "q {:.2} w {:.3} {:.3} {:.3} RG {:.2} {:.2} {:.2} {:.2} re S Q",
-            line_w, color.r, color.g, color.b, x, y_bot, w, h
+            "q {:.3} {:.3} {:.3} rg {:.2} {:.2} m {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c {:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c f Q",
+            color.r, color.g, color.b,
+            cx, cy + r,
+            cx + c, cy + r, cx + r, cy + c, cx + r, cy,
+            cx + r, cy - c, cx + c, cy - r, cx, cy - r,
+            cx - c, cy - r, cx - r, cy - c, cx - r, cy,
+            cx - r, cy + c, cx - c, cy + r, cx, cy + r,
         );
     }
 
-    fn card(&mut self, x: f32, y_top: f32, w: f32, h: f32, fill: Rgb, border: Rgb) {
-        self.fill_rect(x, y_top, w, h, fill);
-        self.stroke_rect(x, y_top, w, h, border, 0.75);
+    fn draw_map_pin(&mut self, cx: f32, cy_top: f32, r: f32, color: Rgb, inner: Rgb) {
+        // Círculo superior + punta triangular inferior
+        self.fill_circle(cx, cy_top, r, color);
+        let cy = pdf_y(cy_top);
+        let tip_y = cy - r * 1.9;
+        let _ = writeln!(
+            self.buf,
+            "q {:.3} {:.3} {:.3} rg {:.2} {:.2} m {:.2} {:.2} l {:.2} {:.2} l h f Q",
+            color.r, color.g, color.b,
+            cx - r * 0.72, cy - r * 0.45,
+            cx + r * 0.72, cy - r * 0.45,
+            cx, tip_y
+        );
+        self.fill_circle(cx, cy_top, r * 0.38, inner);
+    }
+
+    fn draw_channel_badge(&mut self, x: f32, cy_top: f32, key: &str, pal: &Palette) {
+        let (bg, glyph) = match key {
+            "red_coincidencias" => (Rgb { r: 0.08, g: 0.48, b: 0.92 }, "RC"),
+            "red_agentes" => (Rgb { r: 0.36, g: 0.34, b: 0.88 }, "RA"),
+            "otras_inmob" => (Rgb { r: 0.58, g: 0.28, b: 0.80 }, "OI"),
+            "redes_email" => (Rgb { r: 0.88, g: 0.26, b: 0.48 }, "@"),
+            "web" => (Rgb { r: 0.06, g: 0.62, b: 0.66 }, "W"),
+            "cartel" => (Rgb { r: 0.90, g: 0.56, b: 0.08 }, "C"),
+            "propios" => (Rgb { r: 0.16, g: 0.64, b: 0.34 }, "P"),
+            _ => (pal.accent, "•"),
+        };
+        let r = 6.2;
+        self.fill_circle(x + r, cy_top, r, bg);
+        let fs = if glyph.len() > 1 { 5.4 } else { 6.6 };
+        self.text_center_unclamped(x + r, cy_top - fs * 0.56, glyph, "F2", fs, pal.white);
     }
 
     fn hline(&mut self, x1: f32, x2: f32, y_top: f32, color: Rgb, line_w: f32) {
@@ -457,7 +640,16 @@ impl PageCanvas {
         );
     }
 
-    fn draw_image_fit(
+    fn dashed_hline(&mut self, x1: f32, x2: f32, y_top: f32, color: Rgb, line_w: f32) {
+        let y = pdf_y(y_top);
+        let _ = writeln!(
+            self.buf,
+            "q [2 3] 0 d {:.2} w {:.3} {:.3} {:.3} RG {:.2} {:.2} m {:.2} {:.2} l S Q",
+            line_w, color.r, color.g, color.b, x1, y, x2, y
+        );
+    }
+
+    fn draw_image_rounded_cover(
         &mut self,
         img_name: &str,
         img_w: u32,
@@ -466,30 +658,37 @@ impl PageCanvas {
         box_y_top: f32,
         box_w: f32,
         box_h: f32,
-        watermark: bool,
+        radius: f32,
+        border: Rgb,
     ) {
         if img_w == 0 || img_h == 0 || box_w <= 0.0 || box_h <= 0.0 {
             return;
         }
-        let scale = (box_w / (img_w as f32)).min(box_h / (img_h as f32));
-        let draw_w = (img_w as f32) * scale;
-        let draw_h = (img_h as f32) * scale;
+        // Escalado "cover" suave (o "fit" si la relación es muy extrema para no recortar demasiado)
+        let iw = img_w as f32;
+        let ih = img_h as f32;
+        let img_ratio = iw / ih;
+        let box_ratio = box_w / box_h;
+        let ratio_diff = (img_ratio / box_ratio).max(box_ratio / img_ratio);
+        let scale = if ratio_diff <= 1.55 {
+            (box_w / iw).max(box_h / ih)
+        } else {
+            (box_w / iw).min(box_h / ih)
+        };
+        let draw_w = iw * scale;
+        let draw_h = ih * scale;
         let dx = box_x + (box_w - draw_w) * 0.5;
         let dy_top = box_y_top + (box_h - draw_h) * 0.5;
         let dy_bot = pdf_y(dy_top + draw_h);
-        if watermark {
-            let _ = writeln!(
-                self.buf,
-                "q /GS1 gs {:.2} 0 0 {:.2} {:.2} {:.2} cm /{img_name} Do Q",
-                draw_w, draw_h, dx, dy_bot
-            );
-        } else {
-            let _ = writeln!(
-                self.buf,
-                "q {:.2} 0 0 {:.2} {:.2} {:.2} cm /{img_name} Do Q",
-                draw_w, draw_h, dx, dy_bot
-            );
-        }
+
+        let _ = write!(self.buf, "q ");
+        self.append_rounded_rect_path(box_x, box_y_top, box_w, box_h, radius);
+        let _ = writeln!(
+            self.buf,
+            "W n {:.2} 0 0 {:.2} {:.2} {:.2} cm /{img_name} Do Q",
+            draw_w, draw_h, dx, dy_bot
+        );
+        self.stroke_rounded_rect(box_x, box_y_top, box_w, box_h, radius, border, 0.65);
     }
 
     fn text(&mut self, x: f32, y_top: f32, text: &str, font: &str, size: f32, color: Rgb) {
@@ -510,6 +709,11 @@ impl PageCanvas {
     fn text_center(&mut self, center_x: f32, y_top: f32, text: &str, font: &str, size: f32, color: Rgb) {
         let w = estimate_text_width(text, size, font == "F2");
         self.text((center_x - w * 0.5).max(MARGIN), y_top, text, font, size, color);
+    }
+
+    fn text_center_unclamped(&mut self, center_x: f32, y_top: f32, text: &str, font: &str, size: f32, color: Rgb) {
+        let w = estimate_text_width(text, size, font == "F2");
+        self.text(center_x - w * 0.5, y_top, text, font, size, color);
     }
 
     fn text_wrapped(
@@ -540,6 +744,13 @@ impl PageCanvas {
         };
         (cy, overflow)
     }
+
+    fn draw_section_heading(&mut self, x: f32, y_top: f32, title: &str, pal: &Palette) -> f32 {
+        self.fill_rounded_rect(x, y_top + 1.0, 3.2, 10.5, 1.5, pal.accent);
+        self.text(x + 8.5, y_top, title, "F2", 9.0, pal.primary);
+        self.hline(x, PAGE_W - MARGIN, y_top + 14.0, pal.border, 0.65);
+        y_top + 19.5
+    }
 }
 
 fn estimate_text_width(text: &str, size: f32, bold: bool) -> f32 {
@@ -557,6 +768,14 @@ fn estimate_text_width(text: &str, size: f32, bold: bool) -> f32 {
         w += factor * size;
     }
     w
+}
+
+fn fit_font_size(text: &str, max_w: f32, preferred: f32, min_size: f32, bold: bool) -> f32 {
+    let mut sz = preferred;
+    while sz > min_size && estimate_text_width(text, sz, bold) > max_w {
+        sz -= 0.5;
+    }
+    sz.max(min_size)
 }
 
 fn wrap_text(text: &str, max_w: f32, size: f32, bold: bool) -> Vec<String> {
@@ -634,7 +853,7 @@ fn pdf_winansi_literal(input: &str) -> String {
             '™' => 0x99,
             '›' => 0x9B,
             '\u{00A0}'..='\u{00FF}' => ch as u8,
-            _ => b'?',
+            _ => b' ',
         };
         match byte {
             b'(' => out.push_str(r"\("),
@@ -649,6 +868,226 @@ fn pdf_winansi_literal(input: &str) -> String {
     out.push(')');
     out
 }
+
+// =========================================================================
+// MOTOR MARKDOWN LIGERO PARA DESCRIPCIONES COMERCIALES (NEGRITAS / CURSIVAS / VIÑETAS)
+// =========================================================================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SpanStyle {
+    Regular,
+    Bold,
+    Italic,
+}
+
+#[derive(Debug, Clone)]
+struct StyledWord {
+    text: String,
+    style: SpanStyle,
+}
+
+#[derive(Debug, Clone)]
+enum StyledLine {
+    Spacer,
+    Heading(String),
+    Body {
+        bullet: bool,
+        first_bullet_line: bool,
+        words: Vec<StyledWord>,
+    },
+}
+
+fn parse_inline_markdown_words(raw: &str) -> Vec<StyledWord> {
+    let mut out = Vec::new();
+    let chars: Vec<char> = raw.chars().collect();
+    let n = chars.len();
+    let mut i = 0usize;
+    let mut style = SpanStyle::Regular;
+    let mut cur = String::new();
+
+    let flush = |buf: &mut String, st: SpanStyle, target: &mut Vec<StyledWord>| {
+        for tok in buf.split_whitespace() {
+            if !tok.is_empty() {
+                target.push(StyledWord {
+                    text: tok.to_string(),
+                    style: st,
+                });
+            }
+        }
+        buf.clear();
+    };
+
+    while i < n {
+        // **bold** o __bold__
+        if i + 1 < n
+            && ((chars[i] == '*' && chars[i + 1] == '*')
+                || (chars[i] == '_' && chars[i + 1] == '_'))
+        {
+            flush(&mut cur, style, &mut out);
+            style = if style == SpanStyle::Bold {
+                SpanStyle::Regular
+            } else {
+                SpanStyle::Bold
+            };
+            i += 2;
+            continue;
+        }
+        // *italic* (evitando asterisco suelto seguido de espacio)
+        if chars[i] == '*'
+            && (style == SpanStyle::Italic || (i + 1 < n && !chars[i + 1].is_whitespace()))
+        {
+            flush(&mut cur, style, &mut out);
+            style = if style == SpanStyle::Italic {
+                SpanStyle::Regular
+            } else {
+                SpanStyle::Italic
+            };
+            i += 1;
+            continue;
+        }
+        cur.push(chars[i]);
+        i += 1;
+    }
+    flush(&mut cur, style, &mut out);
+    out
+}
+
+fn layout_markdown_lines(raw: &str, max_w: f32, font_size: f32) -> Vec<StyledLine> {
+    let mut result: Vec<StyledLine> = Vec::new();
+    let normalized = raw.replace("\r\n", "\n");
+    for raw_line in normalized.split('\n') {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            if !matches!(result.last(), Some(StyledLine::Spacer) | None) {
+                result.push(StyledLine::Spacer);
+            }
+            continue;
+        }
+
+        // Encabezados Markdown (#, ##, ###)
+        if trimmed.starts_with('#') {
+            let h = trimmed.trim_start_matches('#').trim().replace("**", "");
+            if !h.is_empty() {
+                for wl in wrap_text(&h, max_w, font_size + 0.6, true) {
+                    if !wl.is_empty() {
+                        result.push(StyledLine::Heading(wl));
+                    }
+                }
+            }
+            continue;
+        }
+
+        // Viñetas (- , * , • )
+        let (is_bullet, content_str) = if let Some(rest) = trimmed.strip_prefix("- ") {
+            (true, rest.trim())
+        } else if let Some(rest) = trimmed.strip_prefix("* ") {
+            (true, rest.trim())
+        } else if let Some(rest) = trimmed.strip_prefix("• ") {
+            (true, rest.trim())
+        } else if let Some(rest) = trimmed.strip_prefix("· ") {
+            (true, rest.trim())
+        } else {
+            (false, trimmed)
+        };
+
+        let words = parse_inline_markdown_words(content_str);
+        if words.is_empty() {
+            continue;
+        }
+        let line_max_w = if is_bullet { max_w - 13.0 } else { max_w };
+        let space_w = estimate_text_width(" ", font_size, false);
+        let mut cur_words: Vec<StyledWord> = Vec::new();
+        let mut cur_w = 0.0f32;
+        let mut first = true;
+
+        for w in words {
+            let ww = estimate_text_width(&w.text, font_size, w.style == SpanStyle::Bold);
+            let needed = if cur_words.is_empty() { ww } else { space_w + ww };
+            if cur_w + needed <= line_max_w || cur_words.is_empty() {
+                cur_w += needed;
+                cur_words.push(w);
+            } else {
+                result.push(StyledLine::Body {
+                    bullet: is_bullet,
+                    first_bullet_line: first,
+                    words: cur_words,
+                });
+                first = false;
+                cur_w = ww;
+                cur_words = vec![w];
+            }
+        }
+        if !cur_words.is_empty() {
+            result.push(StyledLine::Body {
+                bullet: is_bullet,
+                first_bullet_line: first,
+                words: cur_words,
+            });
+        }
+    }
+    result
+}
+
+fn draw_styled_lines(
+    canvas: &mut PageCanvas,
+    x: f32,
+    y_start: f32,
+    max_y: f32,
+    lines: &[StyledLine],
+    font_size: f32,
+    line_h: f32,
+    pal: &Palette,
+) -> (f32, usize) {
+    let mut y = y_start;
+    let mut consumed = 0usize;
+    let space_w = estimate_text_width(" ", font_size, false);
+
+    for item in lines {
+        let step_h = match item {
+            StyledLine::Spacer => line_h * 0.55,
+            StyledLine::Heading(_) => line_h + 2.0,
+            StyledLine::Body { .. } => line_h,
+        };
+        if y + step_h > max_y {
+            break;
+        }
+        match item {
+            StyledLine::Spacer => {}
+            StyledLine::Heading(h) => {
+                canvas.text(x, y, h, "F2", font_size + 0.5, pal.primary);
+            }
+            StyledLine::Body {
+                bullet,
+                first_bullet_line,
+                words,
+            } => {
+                let mut cx = if *bullet { x + 12.0 } else { x };
+                if *bullet && *first_bullet_line {
+                    canvas.fill_circle(x + 4.0, y + font_size * 0.52, 2.0, pal.accent);
+                }
+                for (wi, w) in words.iter().enumerate() {
+                    if wi > 0 {
+                        cx += space_w;
+                    }
+                    let (font, col) = match w.style {
+                        SpanStyle::Regular => ("F1", pal.text),
+                        SpanStyle::Bold => ("F2", pal.primary),
+                        SpanStyle::Italic => ("F3", pal.muted),
+                    };
+                    canvas.text(cx, y, &w.text, font, font_size, col);
+                    cx += estimate_text_width(&w.text, font_size, w.style == SpanStyle::Bold);
+                }
+            }
+        }
+        y += step_h;
+        consumed += 1;
+    }
+    (y, consumed)
+}
+
+// =========================================================================
+// HELPERS DE DATOS Y FORMATO
+// =========================================================================
 
 fn str_field(v: &Value, key: &str) -> String {
     v.get(key)
@@ -674,6 +1113,12 @@ fn num_field(v: &Value, key: &str) -> f64 {
     v.get(key)
         .and_then(|x| x.as_f64().or_else(|| x.as_str().and_then(|s| s.parse().ok())))
         .unwrap_or(0.0)
+}
+
+fn opt_coord(v: &Value, key: &str) -> Option<f64> {
+    v.get(key)
+        .and_then(|x| x.as_f64().or_else(|| x.as_str().and_then(|s| s.trim().parse().ok())))
+        .filter(|n| n.is_finite() && n.abs() > 0.0001)
 }
 
 fn bool_field(v: &Value, key: &str) -> bool {
@@ -762,38 +1207,24 @@ fn sanitize_pdf_filename(raw: &str, fallback: &str) -> String {
     }
 }
 
-/// Crea `plantillas/` con `brand_theme.json` y guía para Affinity (by Canva) si aún no existen,
-/// y devuelve el tema cargado.
-pub fn ensure_and_load_brand_theme(workspace_root: &Path) -> (PathBuf, BrandTheme) {
-    let dir = workspace_root.join("plantillas");
-    let _ = fs::create_dir_all(&dir);
-    let theme_path = dir.join("brand_theme.json");
-    if !theme_path.exists() {
-        let def = BrandTheme::default();
-        if let Ok(pretty) = serde_json::to_string_pretty(&def) {
-            let _ = fs::write(&theme_path, pretty);
-        }
-    }
-    let readme_path = dir.join("LEEME_AFFINITY.txt");
-    if !readme_path.exists() {
-        let guide = concat!(
-            "PLANTILLAS GRÁFICAS HADRON CRM — AFFINITY (BY CANVA)\n",
-            "====================================================\n\n",
-            "Podés personalizar tus PDFs comerciales y de exposición guardando estos PNG en esta carpeta:\n",
-            "  1. encabezado_ficha.png   -> Banner superior (recomendado: 2480 x 320 px, 300 DPI)\n",
-            "  2. pie_institucional.png  -> Pie institucional (recomendado: 2480 x 220 px, 300 DPI)\n",
-            "  3. marca_agua.png         -> Logo centrado sutil (recomendado: 1200 x 1200 px, PNG)\n\n",
-            "También podés editar los colores institucionales y la opacidad de marca de agua en:\n",
-            "  - brand_theme.json\n\n",
-            "Si algún PNG no existe, HADRON usa automáticamente su diseño limpio Cupertino.\n"
-        );
-        let _ = fs::write(&readme_path, guide);
-    }
-    let theme = fs::read_to_string(&theme_path)
-        .ok()
-        .and_then(|s| serde_json::from_str::<BrandTheme>(&s).ok())
-        .unwrap_or_default();
-    (dir, theme)
+fn normalize_key(s: &str) -> String {
+    s.trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' => 'a',
+            'é' | 'è' | 'ë' => 'e',
+            'í' | 'ì' | 'ï' => 'i',
+            'ó' | 'ò' | 'ö' => 'o',
+            'ú' | 'ù' | 'ü' => 'u',
+            'ñ' => 'n',
+            _ => c,
+        })
+        .filter(|c| c.is_ascii_alphanumeric() || c.is_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -838,12 +1269,12 @@ fn regex_capture_first(haystack: &str, pattern: &str) -> Option<String> {
 }
 
 fn extract_feature_kv(prop: &Value, keys: &[&str]) -> Option<String> {
-    let sources = [str_field(prop, "features"), str_field(prop, "surfaces")];
+    let sources = [str_field(prop, "surfaces"), str_field(prop, "features")];
     for raw in &sources {
         for line in raw.split(|c| c == '\n' || c == '·' || c == '|') {
             let clean = line.trim().trim_start_matches(|c: char| c == '-' || c == '•' || c == '*');
             if let Some((k, v)) = clean.split_once(':') {
-                let kl = k.trim().to_lowercase();
+                let kl = normalize_key(k);
                 if keys.iter().any(|needle| kl.contains(needle)) {
                     let val = v.trim();
                     if !val.is_empty() && val != "—" && val != "-" {
@@ -856,21 +1287,46 @@ fn extract_feature_kv(prop: &Value, keys: &[&str]) -> Option<String> {
     None
 }
 
+fn looks_like_dimensions(val: &str) -> bool {
+    let lower = val.to_lowercase();
+    Regex::new(r"\d[\d.,]*\s*[x×]\s*\d[\d.,]*")
+        .map(|re| re.is_match(&lower))
+        .unwrap_or(false)
+}
+
+fn normalize_m2_display(raw: &str) -> String {
+    let t = raw.trim().replace("m2", "m²").replace("M2", "m²");
+    if t.ends_with("m²") || t.contains("ha") || t.contains("Ha") {
+        t
+    } else if t.chars().any(|c| c.is_ascii_digit()) {
+        format!("{t} m²")
+    } else {
+        t
+    }
+}
+
+fn extract_services_list(prop: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let raw = str_field(prop, "services");
+    for part in raw.split(|c| c == ',' || c == '·' || c == '\n' || c == '|' || c == ';') {
+        let clean = part.trim().trim_start_matches(|c: char| c == '-' || c == '•' || c == '*').trim();
+        if clean.len() < 2 || clean == "—" || clean == "-" {
+            continue;
+        }
+        let k = normalize_key(clean);
+        if seen.insert(k) {
+            out.push(clean.to_string());
+        }
+    }
+    out
+}
+
 /// Calcula los **4 KPIs dinámicos** del PDF comercial según tipología y operación.
-/// - Terrenos / Campos / Islas: nunca muestran dormitorios, baños ni cochera.
-/// - Cocheras / Garages: nunca muestran dormitorios ni baños.
-/// - Locales / Oficinas / Galpones: nunca muestran dormitorios; cochera solo si aplica.
-/// - Residencial (Casa / Depto / PH / Quinta): prioriza Superficie, Dormitorios/Ambientes,
-///   Baños y 4° indicador dinámico según operación (Expensas en Alquiler, Cochera si aplica,
-///   Apto Crédito en Venta o Sup. Cubierta).
 pub fn compute_dynamic_kpis(prop: &Value) -> [KpiCard; 4] {
     let prop_type = {
         let t = str_field(prop, "propertyType");
-        if t.is_empty() {
-            str_field(prop, "type")
-        } else {
-            t
-        }
+        if t.is_empty() { str_field(prop, "type") } else { t }
     };
     let op_type = str_field(prop, "operationType");
     let op_lower = op_type.to_lowercase();
@@ -885,21 +1341,31 @@ pub fn compute_dynamic_kpis(prop: &Value) -> [KpiCard; 4] {
         str_field(prop, "description")
     );
 
-    let sup_total = extract_feature_kv(prop, &["sup. total", "superficie total", "terreno", "lote"])
-        .or_else(|| regex_capture_first(&combined, r"(?i)(?:sup(?:erficie)?\.?\s*total|terreno)[:\s]+(\d[\d.,]*\s*m(?:2|²))"))
-        .or_else(|| regex_capture_first(&combined, r"(?i)(\d[\d.,]*\s*m(?:2|²))"));
+    // Superficie total estrictamente en m² (nunca confundir con medidas "10 x 30 m")
+    let sup_total = extract_feature_kv(prop, &["sup total", "superficie total", "sup. total", "superficie"])
+        .filter(|v| !looks_like_dimensions(v))
+        .or_else(|| {
+            extract_feature_kv(prop, &["terreno", "lote"])
+                .filter(|v| !looks_like_dimensions(v) && (v.to_lowercase().contains('m') || v.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',' || c == ' ')))
+        })
+        .or_else(|| regex_capture_first(&combined, r"(?i)(?:sup(?:erficie)?\.?\s*total|terreno|lote)[:\s]+(\d[\d.,]*\s*m(?:2|²))"))
+        .or_else(|| regex_capture_first(&combined, r"(?i)(\d[\d.,]*\s*m(?:2|²))"))
+        .map(|s| normalize_m2_display(&s));
 
-    let sup_cub = extract_feature_kv(prop, &["sup. cubierta", "superficie cubierta", "cubierta"])
-        .or_else(|| regex_capture_first(&combined, r"(?i)cubierta[:\s]+(\d[\d.,]*\s*m(?:2|²))"));
+    let sup_cub = extract_feature_kv(prop, &["sup cubierta", "superficie cubierta", "cubierta"])
+        .filter(|v| !looks_like_dimensions(v))
+        .or_else(|| regex_capture_first(&combined, r"(?i)cubierta[:\s]+(\d[\d.,]*\s*m(?:2|²))"))
+        .map(|s| normalize_m2_display(&s));
 
     let medidas = extract_feature_kv(prop, &["medidas", "frente", "dimensiones"])
-        .or_else(|| regex_capture_first(&combined, r"(?i)(\d[\d.,]*\s*x\s*\d[\d.,]*\s*m?)"));
+        .or_else(|| extract_feature_kv(prop, &["terreno", "lote"]).filter(|v| looks_like_dimensions(v)))
+        .or_else(|| regex_capture_first(&combined, r"(?i)(\d[\d.,]*\s*[x×]\s*\d[\d.,]*\s*m?)"));
 
     let dorms = extract_feature_kv(prop, &["dormitorio", "habitaci"])
         .or_else(|| regex_capture_first(&combined, r"(?i)\b(\d+)\s*dorm(?:itorio)?s?\b"))
         .or_else(|| {
             if combined.to_lowercase().contains("monoambiente") {
-                Some("Monoambiente".to_string())
+                Some("Monoamb.".to_string())
             } else {
                 None
             }
@@ -908,7 +1374,7 @@ pub fn compute_dynamic_kpis(prop: &Value) -> [KpiCard; 4] {
     let ambientes = extract_feature_kv(prop, &["ambiente"])
         .or_else(|| regex_capture_first(&combined, r"(?i)\b(\d+)\s*amb(?:iente)?s?\b"));
 
-    let banos = extract_feature_kv(prop, &["baño", "bano", "toilette"])
+    let banos = extract_feature_kv(prop, &["bano", "toilette"])
         .or_else(|| regex_capture_first(&combined, r"(?i)\b(\d+)\s*ba[ñn]os?\b"));
 
     let cochera_raw = extract_feature_kv(prop, &["cochera", "garage", "garaje", "estacionamiento"])
@@ -929,11 +1395,8 @@ pub fn compute_dynamic_kpis(prop: &Value) -> [KpiCard; 4] {
     let apt_credit = bool_field(prop, "aptCredit");
     let accepts_swap = bool_field(prop, "acceptsSwap");
     let location = str_field(prop, "location").trim().to_string();
-    let services_raw = str_field(prop, "services").trim().to_string();
-    let services_count = services_raw
-        .split(|c| c == ',' || c == '·' || c == '\n' || c == '|')
-        .filter(|s| !s.trim().is_empty())
-        .count();
+    let services_list = extract_services_list(prop);
+    let services_count = services_list.len();
 
     match group {
         TypologyGroup::Land => {
@@ -943,36 +1406,40 @@ pub fn compute_dynamic_kpis(prop: &Value) -> [KpiCard; 4] {
                 sub: if prop_type.is_empty() { "Terreno".to_string() } else { prop_type },
             };
             let k2 = KpiCard {
-                label: if medidas.is_some() { "MEDIDAS" } else { "UBICACIÓN" }.to_string(),
+                label: if medidas.is_some() { "MEDIDAS" } else { "LOCALIDAD" }.to_string(),
                 value: medidas.unwrap_or_else(|| {
                     if location.is_empty() { "Consultar".to_string() } else { location.clone() }
                 }),
-                sub: "Frente / Zona".to_string(),
+                sub: "Frente x Fondo".to_string(),
             };
             let k3 = KpiCard {
                 label: "SERVICIOS".to_string(),
-                value: if services_count > 0 {
-                    format!("{services_count} disponibles")
+                value: if services_count >= 4 {
+                    format!("{services_count} servicios")
+                } else if services_count > 0 {
+                    format!("{services_count} disp.")
                 } else {
                     "Consultar".to_string()
                 },
                 sub: if services_count > 0 {
-                    truncate_to_width(&services_raw.replace('\n', ", "), 110.0, 7.5, false)
+                    "Ver detalle abajo".to_string()
                 } else {
                     "Infraestructura".to_string()
                 },
             };
-            let cond = if apt_credit {
-                ("Apto Crédito", "Hipotecario")
+            let (cond_val, cond_sub) = if apt_credit {
+                ("Apto Crédito", "Financiación")
             } else if accepts_swap {
                 ("Permuta", "Evalúa propuestas")
+            } else if !op_type.is_empty() {
+                (op_type.as_str(), "Operación activa")
             } else {
-                (if op_type.is_empty() { "Venta" } else { &op_type }, "Operación")
+                ("Disponible", "Comercialización")
             };
             let k4 = KpiCard {
                 label: "CONDICIÓN".to_string(),
-                value: cond.0.to_string(),
-                sub: cond.1.to_string(),
+                value: cond_val.to_string(),
+                sub: cond_sub.to_string(),
             };
             [k1, k2, k3, k4]
         }
@@ -1001,9 +1468,9 @@ pub fn compute_dynamic_kpis(prop: &Value) -> [KpiCard; 4] {
                 }
             };
             let k4 = KpiCard {
-                label: "UBICACIÓN".to_string(),
+                label: "ZONA".to_string(),
                 value: if location.is_empty() { "Consultar".to_string() } else { location },
-                sub: "Zona".to_string(),
+                sub: "Ubicación".to_string(),
             };
             [k1, k2, k3, k4]
         }
@@ -1040,9 +1507,9 @@ pub fn compute_dynamic_kpis(prop: &Value) -> [KpiCard; 4] {
                 }
             } else {
                 KpiCard {
-                    label: "UBICACIÓN".to_string(),
+                    label: "ZONA".to_string(),
                     value: if location.is_empty() { "Consultar".to_string() } else { location },
-                    sub: "Zona comercial".to_string(),
+                    sub: "Ubicación".to_string(),
                 }
             };
             let k4 = if is_rent && !expenses.is_empty() && k3.label != "EXPENSAS" {
@@ -1131,28 +1598,62 @@ fn sanitize_commercial_text_counted(raw: &str, total_redacted: &mut usize) -> St
 
 fn extract_commercial_specs(prop: &Value) -> Vec<(String, String)> {
     let mut specs: Vec<(String, String)> = Vec::new();
-    let mut push_if = |label: &str, val: String| {
+    let mut seen_keys: HashSet<String> = HashSet::new();
+
+    let mut push_unique = |label: &str, val: String| {
         let v = val.trim().to_string();
-        if !v.is_empty() && v != "—" && v != "-" {
-            specs.push((label.to_string(), v));
+        if v.is_empty() || v == "—" || v == "-" {
+            return;
         }
+        let norm = normalize_key(label);
+        if norm.is_empty() || !seen_keys.insert(norm) {
+            return;
+        }
+        specs.push((label.to_string(), v));
     };
+
     let ptype = {
         let t = str_field(prop, "propertyType");
         if t.is_empty() { str_field(prop, "type") } else { t }
     };
-    push_if("Tipología", ptype);
-    push_if("Operación", str_field(prop, "operationType"));
-    push_if("Ubicación", str_field(prop, "location"));
-    if bool_field(prop, "aptCredit") {
-        push_if("Apto Crédito", "Sí — Hipotecario".to_string());
-    }
-    if bool_field(prop, "acceptsSwap") {
-        push_if("Permuta", "Sí — Evalúa permuta".to_string());
-    }
-    push_if("Expensas", str_field(prop, "expenses"));
+    push_unique("Tipología", ptype);
+    push_unique("Operación", str_field(prop, "operationType"));
 
-    let forbidden = Regex::new(r"(?i)c[oó]digo|raiz|propietario|due[ñn]o|escritura|papeles|comisi[oó]n").ok();
+    // Dirección completa + localidad (nunca solo la localidad)
+    let addr = str_field(prop, "address").trim().to_string();
+    let loc = str_field(prop, "location").trim().to_string();
+    let full_ub = match (addr.is_empty(), loc.is_empty()) {
+        (false, false) => {
+            if addr.to_lowercase().contains(&loc.to_lowercase()) {
+                addr
+            } else {
+                format!("{addr} · {loc}")
+            }
+        }
+        (false, true) => addr,
+        (true, false) => loc,
+        (true, true) => String::new(),
+    };
+    push_unique("Ubicación", full_ub);
+
+    // Apto Crédito: se resuelve una sola vez y bloquea duplicados contradictorios desde `features`
+    let has_apt_field = prop.get("aptCredit").is_some();
+    if bool_field(prop, "aptCredit") {
+        push_unique("Apto Crédito", "Sí — Hipotecario".to_string());
+    } else if has_apt_field {
+        seen_keys.insert("apto credito".to_string());
+    }
+
+    if bool_field(prop, "acceptsSwap") {
+        push_unique("Permuta", "Sí — Evalúa permuta".to_string());
+    }
+    push_unique("Expensas", str_field(prop, "expenses"));
+
+    let forbidden = Regex::new(
+        r"(?i)c[oó]digo|raiz|propietario|due[ñn]o|escritura|papeles|comisi[oó]n|servicio",
+    )
+    .ok();
+
     for line in str_field(prop, "features").split(|c| c == '\n' || c == '·' || c == '|') {
         let clean = line.trim().trim_start_matches(|c: char| c == '-' || c == '•' || c == '*');
         if clean.is_empty() {
@@ -1165,16 +1666,23 @@ fn extract_commercial_specs(prop: &Value) -> Vec<(String, String)> {
                 if forbidden.as_ref().map(|re| re.is_match(kt)).unwrap_or(false) {
                     continue;
                 }
-                push_if(kt, vt.to_string());
+                let norm = normalize_key(kt);
+                if norm.contains("credito") && seen_keys.contains("apto credito") {
+                    continue;
+                }
+                if norm == "direccion" || norm == "localidad" || norm == "ubicacion" {
+                    continue;
+                }
+                push_unique(kt, vt.to_string());
             }
         }
     }
-    let serv = str_field(prop, "services").replace('\n', " · ");
-    push_if("Servicios", serv);
-    specs.truncate(12);
+    specs.truncate(10);
     specs
 }
 
+/// Filtra fotos priorizando estrictamente la categoría `"General"`, excluyendo diseños,
+/// planos, documentos o placas institucionales.
 fn collect_clean_photo_paths(workspace_root: &Path, prop: &Value) -> Vec<PathBuf> {
     let folder = str_field(prop, "folderName");
     if folder.is_empty() {
@@ -1185,35 +1693,56 @@ fn collect_clean_photo_paths(workspace_root: &Path, prop: &Value) -> Vec<PathBuf
         Some(arr) => arr,
         None => return Vec::new(),
     };
-    let inst_re = Regex::new(r"(?i)institucional|inmobiliaria|brochure|membrete|flyer|banner|logo").ok();
-    let mut clean: Vec<PathBuf> = Vec::new();
-    let mut fallback: Vec<PathBuf> = Vec::new();
+    let inst_re =
+        Regex::new(r"(?i)institucional|inmobiliaria|brochure|membrete|flyer|banner|logo").ok();
+
+    let mut general_photos: Vec<PathBuf> = Vec::new();
+    let mut uncategorized_photos: Vec<PathBuf> = Vec::new();
 
     for ph in photos {
-        let included = ph.get("included").and_then(|v| v.as_bool()).unwrap_or(false);
+        let included = ph.get("included").and_then(|v| v.as_bool()).unwrap_or(true);
         let file = str_field(ph, "file");
         if !included || file.is_empty() {
             continue;
         }
-        let full = base_dir.join(&file);
-        if !full.is_file() {
-            continue;
-        }
-        let is_inst = ph.get("isInstitutional").and_then(|v| v.as_bool()).unwrap_or(false)
+        let full = {
+            let p1 = base_dir.join(&file);
+            if p1.is_file() {
+                p1
+            } else {
+                let p2 = base_dir.join("fotos").join(&file);
+                if p2.is_file() {
+                    p2
+                } else {
+                    continue;
+                }
+            }
+        };
+        let is_inst = ph
+            .get("isInstitutional")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
             || inst_re
                 .as_ref()
                 .map(|re| re.is_match(&str_field(ph, "name")) || re.is_match(&file))
                 .unwrap_or(false);
         if is_inst {
-            fallback.push(full);
-        } else {
-            clean.push(full);
+            continue;
         }
+
+        let cat = normalize_key(&str_field(ph, "category"));
+        if cat == "general" {
+            general_photos.push(full);
+        } else if cat.is_empty() {
+            uncategorized_photos.push(full);
+        }
+        // Categorías como "disenos", "planos", "documentos", "privado" quedan excluidas
     }
-    if clean.is_empty() {
-        fallback
+
+    if !general_photos.is_empty() {
+        general_photos
     } else {
-        clean
+        uncategorized_photos
     }
 }
 
@@ -1229,81 +1758,161 @@ fn find_property_by_code<'a>(db: &'a Value, code: &str) -> Option<&'a Value> {
 fn draw_footer(
     canvas: &mut PageCanvas,
     pal: &Palette,
-    footer_img: Option<&(String, u32, u32)>,
     left_title: &str,
     left_sub: &str,
     legal_note: &str,
     page_num: usize,
     total_pages: usize,
 ) {
-    let y_top = PAGE_H - 60.0;
-    if let Some((name, w, h)) = footer_img {
-        canvas.draw_image_fit(name, *w, *h, MARGIN, y_top - 4.0, CONTENT_W - 84.0, 42.0, false);
-        canvas.text_right(
-            PAGE_W - MARGIN,
-            y_top + 14.0,
-            &format!("Página {page_num} de {total_pages}"),
-            "F2",
-            8.5,
-            pal.muted,
-        );
-        return;
-    }
-    canvas.hline(MARGIN, PAGE_W - MARGIN, y_top, pal.border, 0.75);
-    canvas.text(MARGIN, y_top + 6.0, left_title, "F2", 8.5, pal.text);
+    let y_top = PAGE_H - 54.0;
+    canvas.hline(MARGIN, PAGE_W - MARGIN, y_top, pal.border, 0.65);
+    canvas.text(MARGIN, y_top + 6.0, left_title, "F2", 8.2, pal.primary);
     if !left_sub.is_empty() {
-        canvas.text(MARGIN, y_top + 17.0, left_sub, "F1", 7.8, pal.muted);
+        canvas.text(MARGIN, y_top + 16.5, left_sub, "F1", 7.4, pal.muted);
     }
     if !legal_note.is_empty() {
-        let note = truncate_to_width(legal_note, CONTENT_W - 95.0, 6.8, false);
-        canvas.text(MARGIN, y_top + 28.0, &note, "F3", 6.8, pal.muted);
+        let note_y = if left_sub.is_empty() { y_top + 17.5 } else { y_top + 27.0 };
+        let note = truncate_to_width(legal_note, CONTENT_W - 95.0, 6.9, false);
+        canvas.text(MARGIN, note_y, &note, "F3", 6.9, pal.muted);
     }
-    canvas.text_right(
-        PAGE_W - MARGIN,
-        y_top + 10.0,
-        &format!("Página {page_num} de {total_pages}"),
+    // Pill de paginación sutil
+    let pg_txt = format!("Página {page_num} de {total_pages}");
+    let pw = estimate_text_width(&pg_txt, 7.6, true) + 14.0;
+    canvas.fill_rounded_rect(PAGE_W - MARGIN - pw, y_top + 8.0, pw, 15.0, 7.5, pal.surface);
+    canvas.text_center_unclamped(
+        PAGE_W - MARGIN - pw * 0.5,
+        y_top + 11.2,
+        &pg_txt,
         "F2",
-        8.5,
+        7.6,
         pal.muted,
     );
 }
 
-fn draw_watermark_if_any(canvas: &mut PageCanvas, wm: Option<&(String, u32, u32)>) {
-    if let Some((name, w, h)) = wm {
-        canvas.draw_image_fit(name, *w, *h, (PAGE_W - 260.0) * 0.5, 290.0, 260.0, 260.0, true);
-    }
+fn draw_compact_continuation_header(
+    canvas: &mut PageCanvas,
+    pal: &Palette,
+    title: &str,
+    price_txt: &str,
+) {
+    canvas.fill_gradient_header(MARGIN, MARGIN, CONTENT_W, 38.0, 10.0, pal.primary, pal.primary_hi);
+    let price_sz = fit_font_size(price_txt, 175.0, 10.5, 8.0, true);
+    let price_w = estimate_text_width(price_txt, price_sz, true);
+    let title_max_w = (CONTENT_W - price_w - 36.0).max(160.0);
+    canvas.text(
+        MARGIN + 14.0,
+        MARGIN + 12.5,
+        &truncate_to_width(title, title_max_w, 10.5, true),
+        "F2",
+        10.5,
+        pal.white,
+    );
+    canvas.text_right(
+        PAGE_W - MARGIN - 14.0,
+        MARGIN + 13.0,
+        price_txt,
+        "F2",
+        price_sz,
+        pal.accent_on_dark,
+    );
 }
 
-/// Genera el **PDF Comercial / Compartido** binario (`application/pdf`).
+// =========================================================================
+// PLANIFICADOR ADAPTATIVO DE GALERÍA (HORIZONTAL 2 COLS vs VERTICAL 3 COLS)
+// =========================================================================
+
+struct GalleryRow {
+    items: Vec<(String, u32, u32)>,
+    height: f32,
+}
+
+fn build_adaptive_gallery_pages(imgs: &[(String, u32, u32)]) -> Vec<Vec<GalleryRow>> {
+    let mut landscapes: Vec<(String, u32, u32)> = Vec::new();
+    let mut portraits: Vec<(String, u32, u32)> = Vec::new();
+    for im in imgs {
+        if im.2 > im.1 {
+            portraits.push(im.clone());
+        } else {
+            landscapes.push(im.clone());
+        }
+    }
+
+    let mut rows: Vec<GalleryRow> = Vec::new();
+    let mut li = 0usize;
+    while li < landscapes.len() {
+        let rem = landscapes.len() - li;
+        if rem == 1 {
+            rows.push(GalleryRow {
+                items: vec![landscapes[li].clone()],
+                height: 225.0,
+            });
+            li += 1;
+        } else {
+            rows.push(GalleryRow {
+                items: vec![landscapes[li].clone(), landscapes[li + 1].clone()],
+                height: 186.0,
+            });
+            li += 2;
+        }
+    }
+
+    let mut pi = 0usize;
+    while pi < portraits.len() {
+        let take = (portraits.len() - pi).min(3);
+        rows.push(GalleryRow {
+            items: portraits[pi..pi + take].to_vec(),
+            height: 215.0,
+        });
+        pi += take;
+    }
+
+    // Agrupar filas en páginas sin superar el alto útil (685 pt)
+    let max_page_h = 685.0f32;
+    let row_gap = 12.0f32;
+    let mut pages: Vec<Vec<GalleryRow>> = Vec::new();
+    let mut cur_page: Vec<GalleryRow> = Vec::new();
+    let mut used_h = 0.0f32;
+
+    for row in rows {
+        let add_h = if cur_page.is_empty() {
+            row.height
+        } else {
+            row_gap + row.height
+        };
+        if !cur_page.is_empty() && used_h + add_h > max_page_h {
+            pages.push(cur_page);
+            cur_page = vec![row];
+            used_h = cur_page[0].height;
+        } else {
+            used_h += add_h;
+            cur_page.push(row);
+        }
+    }
+    if !cur_page.is_empty() {
+        pages.push(cur_page);
+    }
+    pages
+}
+
+// =========================================================================
+// 1. PDF COMERCIAL / COMPARTIDO
+// =========================================================================
+
 pub fn export_commercial_pdf(
     st: &WorkspaceStorage,
     cfg: &HadronConfig,
     code: &str,
     include_broker_override: Option<bool>,
+    theme_override: Option<BrandTheme>,
+    map_image_b64: Option<String>,
 ) -> Result<PdfExportResult, String> {
     let db = st.load_database()?;
     let prop = find_property_by_code(&db, code)
         .ok_or_else(|| format!("No se encontró la propiedad '{code}'."))?;
 
-    let (tpl_dir, theme) = ensure_and_load_brand_theme(&st.root);
+    let theme = theme_override.unwrap_or_default();
     let pal = Palette::from_theme(&theme);
-    let mut doc = PdfDoc::new(theme.watermark_opacity);
-
-    let header_img = if theme.use_header_png {
-        doc.add_image_from_file(&tpl_dir.join("encabezado_ficha.png"), 1600, 360, (255, 255, 255), 88)
-    } else {
-        None
-    };
-    let footer_img = if theme.use_footer_png {
-        doc.add_image_from_file(&tpl_dir.join("pie_institucional.png"), 1600, 260, (255, 255, 255), 88)
-    } else {
-        None
-    };
-    let wm_img = if theme.use_watermark_png {
-        doc.add_image_from_file(&tpl_dir.join("marca_agua.png"), 900, 900, (255, 255, 255), 82)
-    } else {
-        None
-    };
+    let mut doc = PdfDoc::new();
 
     let mut redacted_leaks = 0usize;
     let address = {
@@ -1335,11 +1944,34 @@ pub fn export_commercial_pdf(
             if clean_v.is_empty() { None } else { Some((k, clean_v)) }
         })
         .collect();
+
+    let services: Vec<String> = extract_services_list(prop)
+        .into_iter()
+        .filter_map(|s| {
+            let clean_s = sanitize_commercial_text_counted(&s, &mut redacted_leaks);
+            if clean_s.is_empty() { None } else { Some(clean_s) }
+        })
+        .collect();
+
     let raw_desc = {
         let pt = str_field(prop, "postText");
         if !pt.trim().is_empty() { pt } else { str_field(prop, "description") }
     };
     let desc = sanitize_commercial_text_counted(&raw_desc, &mut redacted_leaks);
+
+    let lat_opt = opt_coord(prop, "latitude").or_else(|| opt_coord(prop, "lat"));
+    let lng_opt = opt_coord(prop, "longitude").or_else(|| opt_coord(prop, "lng"));
+
+    // Mapa estático enviado desde el SIG de la app (si existe)
+    let map_img = map_image_b64.and_then(|b64| {
+        let clean = b64
+            .split_once(',')
+            .map(|(_, rest)| rest)
+            .unwrap_or(b64.as_str())
+            .trim();
+        let bytes = decode_base64(clean).ok()?;
+        doc.add_image_from_bytes(&bytes, 1100, 420, (245, 246, 250), 84)
+    });
 
     let include_broker = include_broker_override
         .unwrap_or_else(|| cfg.pdf_include_broker.unwrap_or(true));
@@ -1348,22 +1980,22 @@ pub fn export_commercial_pdf(
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or("Ficha Comercial Compartida")
+            .unwrap_or("Ficha Comercial")
             .to_string()
     } else {
-        "Ficha Comercial Compartida".to_string()
+        "Ficha Comercial".to_string()
     };
     let broker_cred = if include_broker {
         cfg.broker_credential.clone().unwrap_or_default()
     } else {
         String::new()
     };
-    let legal_note = "Información comercial veraz (Ley Prov. 13.154). Medidas, superficies y expensas aproximadas sujetas a verificación documental.";
+    let legal_note = "Datos de referencia (Ley Prov. 13.154); medidas, superficies y valores sujetos a verificación documental.";
 
     let photo_paths = collect_clean_photo_paths(&st.root, prop);
     let hero_img = photo_paths
         .first()
-        .and_then(|p| doc.add_image_from_file(p, 1280, 820, (245, 245, 247), 85));
+        .and_then(|p| doc.add_image_from_file(p, 1280, 820, (245, 246, 250), 86));
 
     let gallery_paths: Vec<&PathBuf> = if photo_paths.len() > 1 {
         photo_paths.iter().skip(1).collect()
@@ -1372,182 +2004,446 @@ pub fn export_commercial_pdf(
     };
     let mut gallery_imgs: Vec<(String, u32, u32)> = Vec::new();
     for gp in gallery_paths.iter().take(24) {
-        if let Some(im) = doc.add_image_from_file(gp, 720, 540, (245, 245, 247), 82) {
+        if let Some(im) = doc.add_image_from_file(gp, 760, 680, (245, 246, 250), 83) {
             gallery_imgs.push(im);
         }
     }
 
-    // Pre-cálculo de páginas para paginación exacta
+    // ================= PÁGINA 1 =================
     let mut p1 = PageCanvas::new();
-    draw_watermark_if_any(&mut p1, wm_img.as_ref());
-
     let mut y = MARGIN;
-    if let Some((hname, hw, hh)) = &header_img {
-        p1.draw_image_fit(hname, *hw, *hh, MARGIN, y, CONTENT_W, 64.0, false);
-        y += 70.0;
-    }
 
-    // Bloque título + precio
-    let hdr_h = 66.0;
-    p1.fill_rect(MARGIN, y, CONTENT_W, hdr_h, pal.primary);
-    p1.fill_rect(MARGIN + 14.0, y + 10.0, 170.0, 14.0, pal.accent);
+    // Encabezado editorial con bordes redondeados y precio auto-escalado (nunca "...")
+    let hdr_h = 72.0;
+    p1.fill_gradient_header(MARGIN, y, CONTENT_W, hdr_h, 12.0, pal.primary, pal.primary_hi);
+
+    // Pill de tipología / operación
+    let pill_txt = type_pill.to_uppercase();
+    let pill_w = (estimate_text_width(&pill_txt, 7.2, true) + 18.0).clamp(72.0, 200.0);
+    p1.fill_rounded_rect(MARGIN + 16.0, y + 11.0, pill_w, 15.0, 7.5, pal.accent);
     p1.text(
-        MARGIN + 20.0,
-        y + 12.5,
-        &truncate_to_width(&type_pill.to_uppercase(), 158.0, 7.5, true),
+        MARGIN + 25.0,
+        y + 14.0,
+        &truncate_to_width(&pill_txt, pill_w - 16.0, 7.2, true),
         "F2",
-        7.5,
+        7.2,
         pal.white,
     );
-    p1.text(
-        MARGIN + 14.0,
-        y + 28.0,
-        &truncate_to_width(&address, CONTENT_W - 190.0, 15.0, true),
+
+    // Bloque de valor a la derecha con ancho generoso y fuente adaptativa
+    let price_box_max_w = 215.0;
+    let price_sz = fit_font_size(&price_txt, price_box_max_w - 16.0, 15.0, 9.0, true);
+    let price_actual_w = estimate_text_width(&price_txt, price_sz, true);
+    let price_pill_w = (price_actual_w + 24.0).clamp(115.0, price_box_max_w);
+    let price_pill_x = PAGE_W - MARGIN - 14.0 - price_pill_w;
+    p1.fill_rounded_rect(
+        price_pill_x,
+        y + 13.0,
+        price_pill_w,
+        46.0,
+        9.0,
+        pal.primary.darken(0.28),
+    );
+    p1.text_right(
+        PAGE_W - MARGIN - 24.0,
+        y + 20.0,
+        "VALOR",
         "F2",
-        15.0,
+        6.8,
+        pal.accent_on_dark,
+    );
+    p1.text_right(
+        PAGE_W - MARGIN - 24.0,
+        y + 33.0 + (15.0 - price_sz) * 0.25,
+        &price_txt,
+        "F2",
+        price_sz,
+        pal.white,
+    );
+
+    // Dirección y localidad a la izquierda
+    let left_text_w = (price_pill_x - (MARGIN + 26.0)).max(180.0);
+    let addr_sz = fit_font_size(&address, left_text_w, 14.5, 11.0, true);
+    p1.text(
+        MARGIN + 16.0,
+        y + 31.0,
+        &truncate_to_width(&address, left_text_w, addr_sz, true),
+        "F2",
+        addr_sz,
         pal.white,
     );
     if !location.is_empty() {
         p1.text(
-            MARGIN + 14.0,
-            y + 48.0,
-            &truncate_to_width(&location, CONTENT_W - 190.0, 9.0, false),
+            MARGIN + 16.0,
+            y + 51.0,
+            &truncate_to_width(&location, left_text_w, 8.8, false),
             "F1",
-            9.0,
-            Rgb { r: 0.82, g: 0.82, b: 0.86 },
+            8.8,
+            Rgb { r: 0.84, g: 0.86, b: 0.90 },
         );
     }
-    p1.text_right(PAGE_W - MARGIN - 14.0, y + 14.0, "VALOR", "F2", 7.5, Rgb { r: 0.40, g: 0.82, b: 1.0 });
-    p1.text_right(
-        PAGE_W - MARGIN - 14.0,
-        y + 28.0,
-        &truncate_to_width(&price_txt, 165.0, 14.0, true),
-        "F2",
-        14.0,
-        pal.white,
-    );
-    y += hdr_h + 10.0;
+    y += hdr_h + 12.0;
 
-    // Foto principal
-    let hero_h = if header_img.is_some() { 185.0 } else { 215.0 };
-    p1.card(MARGIN, y, CONTENT_W, hero_h, pal.surface, pal.border);
+    // Foto principal con marco redondeado (altura adaptada si la foto es vertical)
+    let hero_h = match &hero_img {
+        Some((_, iw, ih)) if *ih > *iw => 210.0,
+        _ => 195.0,
+    };
     if let Some((iname, iw, ih)) = &hero_img {
-        p1.draw_image_fit(iname, *iw, *ih, MARGIN + 4.0, y + 4.0, CONTENT_W - 8.0, hero_h - 8.0, false);
+        if *ih > *iw {
+            // Foto principal vertical: centrada con fondo suave editorial
+            p1.rounded_card(MARGIN, y, CONTENT_W, hero_h, 10.0, pal.surface, pal.border);
+            let target_w = (hero_h - 12.0) * ((*iw as f32) / (*ih as f32));
+            let dx = MARGIN + (CONTENT_W - target_w) * 0.5;
+            p1.draw_image_rounded_cover(
+                iname,
+                *iw,
+                *ih,
+                dx,
+                y + 6.0,
+                target_w,
+                hero_h - 12.0,
+                8.0,
+                pal.border,
+            );
+        } else {
+            p1.draw_image_rounded_cover(
+                iname,
+                *iw,
+                *ih,
+                MARGIN,
+                y,
+                CONTENT_W,
+                hero_h,
+                10.0,
+                pal.border,
+            );
+        }
     } else {
-        p1.text_center(PAGE_W * 0.5, y + hero_h * 0.46, "Sin fotografía principal cargada", "F3", 10.0, pal.muted);
+        p1.rounded_card(MARGIN, y, CONTENT_W, 130.0, 10.0, pal.surface, pal.border);
+        p1.text_center(
+            PAGE_W * 0.5,
+            y + 58.0,
+            "Sin fotografía principal cargada en categoría General",
+            "F3",
+            9.5,
+            pal.muted,
+        );
     }
-    y += hero_h + 10.0;
+    y += if hero_img.is_some() { hero_h + 12.0 } else { 142.0 };
 
-    // 4 KPIs dinámicos según tipología/operación
-    let gap = 8.0;
+    // 4 KPIs dinámicos en tarjetas redondeadas modernas
+    let gap = 9.0;
     let kpi_w = (CONTENT_W - gap * 3.0) / 4.0;
-    let kpi_h = 52.0;
+    let kpi_h = 54.0;
     for (idx, kpi) in kpis.iter().enumerate() {
         let kx = MARGIN + (idx as f32) * (kpi_w + gap);
-        p1.card(kx, y, kpi_w, kpi_h, pal.surface, pal.border);
-        p1.fill_rect(kx, y, kpi_w, 3.0, pal.accent);
-        p1.text(kx + 8.0, y + 8.0, &truncate_to_width(&kpi.label, kpi_w - 14.0, 7.0, true), "F2", 7.0, pal.muted);
-        p1.text(kx + 8.0, y + 20.0, &truncate_to_width(&kpi.value, kpi_w - 14.0, 11.5, true), "F2", 11.5, pal.text);
-        p1.text(kx + 8.0, y + 36.0, &truncate_to_width(&kpi.sub, kpi_w - 14.0, 7.2, false), "F1", 7.2, pal.muted);
+        p1.rounded_card(kx, y, kpi_w, kpi_h, 9.0, pal.surface, pal.border);
+        p1.fill_rounded_rect(kx + 10.0, y + 7.0, 20.0, 2.8, 1.4, pal.accent);
+        p1.text(
+            kx + 10.0,
+            y + 13.0,
+            &truncate_to_width(&kpi.label, kpi_w - 18.0, 6.8, true),
+            "F2",
+            6.8,
+            pal.muted,
+        );
+        let val_sz = fit_font_size(&kpi.value, kpi_w - 18.0, 11.2, 8.2, true);
+        p1.text(
+            kx + 10.0,
+            y + 24.0,
+            &truncate_to_width(&kpi.value, kpi_w - 18.0, val_sz, true),
+            "F2",
+            val_sz,
+            pal.primary,
+        );
+        p1.text(
+            kx + 10.0,
+            y + 40.0,
+            &truncate_to_width(&kpi.sub, kpi_w - 18.0, 7.0, false),
+            "F1",
+            7.0,
+            pal.muted,
+        );
     }
-    y += kpi_h + 12.0;
+    y += kpi_h + 14.0;
 
-    // Especificaciones en grilla 2 columnas
+    // Especificaciones principales (grilla 2 columnas, limpia y sin desbordes)
     if !specs.is_empty() {
-        p1.text(MARGIN, y, "ESPECIFICACIONES PRINCIPALES", "F2", 9.0, pal.primary);
-        p1.hline(MARGIN, PAGE_W - MARGIN, y + 12.0, pal.border, 0.75);
-        y += 16.0;
-        let col_w = (CONTENT_W - 10.0) * 0.5;
+        y = p1.draw_section_heading(MARGIN, y, "ESPECIFICACIONES PRINCIPALES", &pal);
+        let col_w = (CONTENT_W - 14.0) * 0.5;
         let max_specs = specs.len().min(8);
         let rows = (max_specs + 1) / 2;
         for r in 0..rows {
+            if r % 2 == 1 {
+                p1.fill_rounded_rect(MARGIN, y - 2.5, CONTENT_W, 15.0, 4.0, pal.surface);
+            }
             for c in 0..2 {
                 let idx = r * 2 + c;
                 if idx >= max_specs {
                     continue;
                 }
                 let (lbl, val) = &specs[idx];
-                let sx = MARGIN + (c as f32) * (col_w + 10.0);
-                p1.text(sx, y, &truncate_to_width(&format!("{lbl}:"), 95.0, 8.2, true), "F2", 8.2, pal.muted);
-                p1.text(sx + 98.0, y, &truncate_to_width(val, col_w - 100.0, 8.4, false), "F1", 8.4, pal.text);
+                let sx = MARGIN + 6.0 + (c as f32) * (col_w + 14.0);
+                p1.text(
+                    sx,
+                    y,
+                    &truncate_to_width(&format!("{lbl}:"), 88.0, 8.0, true),
+                    "F2",
+                    8.0,
+                    pal.muted,
+                );
+                p1.text(
+                    sx + 91.0,
+                    y,
+                    &truncate_to_width(val, col_w - 97.0, 8.2, false),
+                    "F1",
+                    8.2,
+                    pal.text,
+                );
             }
-            y += 14.0;
+            y += 15.5;
         }
         y += 6.0;
     }
 
-    // Descripción comercial con desborde inteligente
-    let max_y_p1 = PAGE_H - 72.0;
-    let mut overflow_lines: Vec<String> = Vec::new();
-    if !desc.is_empty() && y + 30.0 < max_y_p1 {
-        p1.text(MARGIN, y, "DESCRIPCIÓN COMERCIAL", "F2", 9.0, pal.primary);
-        p1.hline(MARGIN, PAGE_W - MARGIN, y + 12.0, pal.border, 0.75);
-        y += 17.0;
-        let avail_lines = (((max_y_p1 - y) / 12.5).floor() as usize).max(2);
-        let (_, ov) = p1.text_wrapped(MARGIN, y, CONTENT_W, &desc, "F1", 9.2, 12.5, pal.text, avail_lines);
-        overflow_lines = ov;
+    // Sección dedicada de Servicios en chips redondeados (nunca amontonados en la grilla)
+    if !services.is_empty() && y + 40.0 < PAGE_H - 90.0 {
+        y = p1.draw_section_heading(MARGIN, y, "SERVICIOS E INFRAESTRUCTURA", &pal);
+        let mut cx = MARGIN;
+        let chip_h = 16.5;
+        let chip_gap = 6.0;
+        let mut rows_used = 1usize;
+        for srv in &services {
+            let txt_w = estimate_text_width(srv, 7.8, true);
+            let chip_w = (txt_w + 18.0).min(CONTENT_W);
+            if cx + chip_w > PAGE_W - MARGIN {
+                if rows_used >= 3 {
+                    break;
+                }
+                cx = MARGIN;
+                y += chip_h + 5.0;
+                rows_used += 1;
+            }
+            p1.fill_rounded_rect(cx, y, chip_w, chip_h, 8.2, pal.accent_soft);
+            p1.stroke_rounded_rect(cx, y, chip_w, chip_h, 8.2, pal.accent.lighten(0.60), 0.5);
+            p1.text(
+                cx + 9.0,
+                y + 4.0,
+                &truncate_to_width(srv, chip_w - 14.0, 7.8, true),
+                "F2",
+                7.8,
+                pal.primary,
+            );
+            cx += chip_w + chip_gap;
+        }
+        y += chip_h + 12.0;
     }
 
-    // Calcular páginas de desborde de descripción y galería
-    let mut desc_chunks: Vec<Vec<String>> = Vec::new();
-    let mut idx_ov = 0;
-    let lines_per_ov = 48usize;
-    while idx_ov < overflow_lines.len() {
-        let end = (idx_ov + lines_per_ov).min(overflow_lines.len());
-        desc_chunks.push(overflow_lines[idx_ov..end].to_vec());
-        idx_ov = end;
-    }
-    let gallery_pages_count = (gallery_imgs.len() + 5) / 6;
-    let total_pages = 1 + desc_chunks.len() + gallery_pages_count;
+    // Descripción comercial con soporte Markdown (negritas, cursivas y viñetas)
+    let md_lines = if !desc.is_empty() {
+        layout_markdown_lines(&desc, CONTENT_W, 9.0)
+    } else {
+        Vec::new()
+    };
 
-    draw_footer(&mut p1, &pal, footer_img.as_ref(), &broker_agency, &broker_cred, legal_note, 1, total_pages);
+    // Si hay mapa y entra en P1 junto con la descripción (o si va en continuación), decidir espacio
+    let has_map_block = map_img.is_some() || (lat_opt.is_some() && lng_opt.is_some());
+    let map_block_h = if map_img.is_some() { 112.0 } else { 44.0 };
+    let max_y_p1 = PAGE_H - 64.0;
+    let map_on_p1 = has_map_block && (y + map_block_h + 45.0 < max_y_p1 || md_lines.is_empty());
+
+    let mut desc_consumed = 0usize;
+    if !md_lines.is_empty() {
+        let desc_limit_y = if map_on_p1 {
+            max_y_p1 - map_block_h - 14.0
+        } else {
+            max_y_p1
+        };
+        if y + 36.0 < desc_limit_y {
+            y = p1.draw_section_heading(MARGIN, y, "DESCRIPCIÓN COMERCIAL", &pal);
+            let (new_y, taken) = draw_styled_lines(
+                &mut p1,
+                MARGIN,
+                y,
+                desc_limit_y,
+                &md_lines,
+                9.0,
+                12.6,
+                &pal,
+            );
+            y = new_y + 8.0;
+            desc_consumed = taken;
+        }
+    }
+
+    let draw_map_section = |canvas: &mut PageCanvas, y_pos: f32| -> f32 {
+        let mut cy = canvas.draw_section_heading(MARGIN, y_pos, "UBICACIÓN EN MAPA", &pal);
+        if let Some((mname, mw, mh)) = &map_img {
+            let card_h = 92.0;
+            canvas.rounded_card(MARGIN, cy, CONTENT_W, card_h, 9.0, pal.surface, pal.border);
+            let img_w = CONTENT_W * 0.62;
+            canvas.draw_image_rounded_cover(
+                mname,
+                *mw,
+                *mh,
+                MARGIN + 5.0,
+                cy + 5.0,
+                img_w,
+                card_h - 10.0,
+                7.0,
+                pal.border,
+            );
+            let tx = MARGIN + img_w + 16.0;
+            let tw = CONTENT_W - img_w - 26.0;
+            canvas.draw_map_pin(tx + 5.0, cy + 20.0, 5.0, pal.accent, pal.white);
+            canvas.text(
+                tx + 16.0,
+                cy + 15.0,
+                &truncate_to_width(&address, tw - 16.0, 9.0, true),
+                "F2",
+                9.0,
+                pal.primary,
+            );
+            if !location.is_empty() {
+                canvas.text(
+                    tx + 16.0,
+                    cy + 30.0,
+                    &truncate_to_width(&location, tw - 16.0, 8.2, false),
+                    "F1",
+                    8.2,
+                    pal.muted,
+                );
+            }
+            if let (Some(lat), Some(lng)) = (lat_opt, lng_opt) {
+                canvas.text(
+                    tx,
+                    cy + 52.0,
+                    "Coordenadas geográficas",
+                    "F2",
+                    7.2,
+                    pal.muted,
+                );
+                canvas.text(
+                    tx,
+                    cy + 63.0,
+                    &format!("{lat:.5}, {lng:.5}"),
+                    "F1",
+                    8.2,
+                    pal.text,
+                );
+            }
+            cy += card_h + 10.0;
+        } else if let (Some(lat), Some(lng)) = (lat_opt, lng_opt) {
+            let card_h = 34.0;
+            canvas.rounded_card(MARGIN, cy, CONTENT_W, card_h, 8.0, pal.surface, pal.border);
+            canvas.draw_map_pin(MARGIN + 18.0, cy + 15.0, 5.2, pal.accent, pal.white);
+            canvas.text(
+                MARGIN + 32.0,
+                cy + 7.5,
+                &truncate_to_width(&format!("{address} · {location}"), CONTENT_W - 165.0, 8.6, true),
+                "F2",
+                8.6,
+                pal.primary,
+            );
+            canvas.text(
+                MARGIN + 32.0,
+                cy + 19.5,
+                "Ubicación georreferenciada en mapa",
+                "F1",
+                7.4,
+                pal.muted,
+            );
+            canvas.text_right(
+                PAGE_W - MARGIN - 12.0,
+                cy + 12.5,
+                &format!("{lat:.5}, {lng:.5}"),
+                "F2",
+                8.0,
+                pal.accent,
+            );
+            cy += card_h + 10.0;
+        }
+        cy
+    };
+
+    if map_on_p1 {
+        let _ = draw_map_section(&mut p1, y);
+    }
+
+    // Calcular páginas de continuación de descripción (+ mapa si no entró en P1)
+    let remaining_md = &md_lines[desc_consumed..];
+    let mut cont_pages: Vec<PageCanvas> = Vec::new();
+    let mut md_idx = 0usize;
+    let mut map_placed = map_on_p1 || !has_map_block;
+
+    while md_idx < remaining_md.len() || !map_placed {
+        let mut pc = PageCanvas::new();
+        draw_compact_continuation_header(&mut pc, &pal, &address, &price_txt);
+        let mut cy = MARGIN + 52.0;
+
+        if md_idx < remaining_md.len() {
+            cy = pc.draw_section_heading(MARGIN, cy, "DESCRIPCIÓN COMERCIAL (CONTINUACIÓN)", &pal);
+            let (ny, taken) = draw_styled_lines(
+                &mut pc,
+                MARGIN,
+                cy,
+                PAGE_H - 68.0,
+                &remaining_md[md_idx..],
+                9.2,
+                13.0,
+                &pal,
+            );
+            cy = ny + 12.0;
+            md_idx += taken.max(1);
+        }
+        if !map_placed && cy + map_block_h < PAGE_H - 64.0 {
+            let _ = draw_map_section(&mut pc, cy);
+            map_placed = true;
+        }
+        cont_pages.push(pc);
+    }
+
+    // Páginas de galería adaptativa (vertical/horizontal)
+    let gallery_pages = build_adaptive_gallery_pages(&gallery_imgs);
+    let total_pages = 1 + cont_pages.len() + gallery_pages.len();
+
+    draw_footer(&mut p1, &pal, &broker_agency, &broker_cred, legal_note, 1, total_pages);
     doc.push_page(p1.finish());
 
     let mut cur_page = 2usize;
-
-    // Páginas de continuación de descripción (si existiera)
-    for chunk in desc_chunks {
-        let mut pc = PageCanvas::new();
-        draw_watermark_if_any(&mut pc, wm_img.as_ref());
-        pc.fill_rect(MARGIN, MARGIN, CONTENT_W, 38.0, pal.primary);
-        pc.text(MARGIN + 12.0, MARGIN + 12.0, &truncate_to_width(&address, CONTENT_W - 165.0, 11.0, true), "F2", 11.0, pal.white);
-        pc.text_right(PAGE_W - MARGIN - 12.0, MARGIN + 12.0, &truncate_to_width(&price_txt, 150.0, 10.5, true), "F2", 10.5, Rgb { r: 0.40, g: 0.82, b: 1.0 });
-        let mut cy = MARGIN + 52.0;
-        pc.text(MARGIN, cy, "DESCRIPCIÓN COMERCIAL (CONTINUACIÓN)", "F2", 9.0, pal.primary);
-        pc.hline(MARGIN, PAGE_W - MARGIN, cy + 12.0, pal.border, 0.75);
-        cy += 20.0;
-        for line in chunk {
-            if !line.is_empty() {
-                pc.text(MARGIN, cy, &line, "F1", 9.4, pal.text);
-            }
-            cy += 13.0;
-        }
-        draw_footer(&mut pc, &pal, footer_img.as_ref(), &broker_agency, &broker_cred, legal_note, cur_page, total_pages);
+    for mut pc in cont_pages {
+        draw_footer(&mut pc, &pal, &broker_agency, &broker_cred, legal_note, cur_page, total_pages);
         doc.push_page(pc.finish());
         cur_page += 1;
     }
 
-    // Páginas de galería fotográfica (2 columnas x 3 filas = 6 fotos/pág.)
-    for page_slice in gallery_imgs.chunks(6) {
+    for rows in gallery_pages {
         let mut pg = PageCanvas::new();
-        draw_watermark_if_any(&mut pg, wm_img.as_ref());
-        pg.fill_rect(MARGIN, MARGIN, CONTENT_W, 38.0, pal.primary);
-        pg.text(MARGIN + 12.0, MARGIN + 12.0, &truncate_to_width(&format!("GALERÍA — {address}"), CONTENT_W - 165.0, 11.0, true), "F2", 11.0, pal.white);
-        pg.text_right(PAGE_W - MARGIN - 12.0, MARGIN + 12.0, &truncate_to_width(&price_txt, 150.0, 10.5, true), "F2", 10.5, Rgb { r: 0.40, g: 0.82, b: 1.0 });
-
-        let grid_top = MARGIN + 50.0;
-        let cell_gap = 10.0;
-        let cell_w = (CONTENT_W - cell_gap) * 0.5;
-        let cell_h = 212.0;
-        for (i, (iname, iw, ih)) in page_slice.iter().enumerate() {
-            let col = i % 2;
-            let row = i / 2;
-            let cx = MARGIN + (col as f32) * (cell_w + cell_gap);
-            let cy = grid_top + (row as f32) * (cell_h + cell_gap);
-            pg.card(cx, cy, cell_w, cell_h, pal.surface, pal.border);
-            pg.draw_image_fit(iname, *iw, *ih, cx + 4.0, cy + 4.0, cell_w - 8.0, cell_h - 8.0, false);
+        draw_compact_continuation_header(&mut pg, &pal, &format!("GALERÍA — {address}"), &price_txt);
+        let mut gy = MARGIN + 52.0;
+        let row_gap = 12.0;
+        for row in rows {
+            let cols = row.items.len().max(1);
+            let col_gap = 10.0;
+            let cell_w = (CONTENT_W - col_gap * ((cols - 1) as f32)) / (cols as f32);
+            for (ci, (iname, iw, ih)) in row.items.iter().enumerate() {
+                let cx = MARGIN + (ci as f32) * (cell_w + col_gap);
+                pg.draw_image_rounded_cover(
+                    iname,
+                    *iw,
+                    *ih,
+                    cx,
+                    gy,
+                    cell_w,
+                    row.height,
+                    9.0,
+                    pal.border,
+                );
+            }
+            gy += row.height + row_gap;
         }
-        draw_footer(&mut pg, &pal, footer_img.as_ref(), &broker_agency, &broker_cred, legal_note, cur_page, total_pages);
+        draw_footer(&mut pg, &pal, &broker_agency, &broker_cred, legal_note, cur_page, total_pages);
         doc.push_page(pg.finish());
         cur_page += 1;
     }
@@ -1570,6 +2466,10 @@ pub fn export_commercial_pdf(
     })
 }
 
+// =========================================================================
+// 2. PDF EXPOSICIÓN DE SEGUIMIENTO (PROPIETARIOS)
+// =========================================================================
+
 struct VisitRow {
     from: String,
     to: String,
@@ -1580,6 +2480,7 @@ struct VisitRow {
 }
 
 struct ChannelRow {
+    key: String,
     label: String,
     short_label: String,
     lm: i64,
@@ -1603,6 +2504,19 @@ fn days_between_iso(from: &str, to: &str) -> i64 {
     }
 }
 
+fn channel_bar_color(key: &str, pal: &Palette) -> Rgb {
+    match key {
+        "red_coincidencias" => Rgb { r: 0.08, g: 0.48, b: 0.92 },
+        "red_agentes" => Rgb { r: 0.36, g: 0.34, b: 0.88 },
+        "otras_inmob" => Rgb { r: 0.58, g: 0.28, b: 0.80 },
+        "redes_email" => Rgb { r: 0.88, g: 0.26, b: 0.48 },
+        "web" => Rgb { r: 0.06, g: 0.62, b: 0.66 },
+        "cartel" => Rgb { r: 0.90, g: 0.56, b: 0.08 },
+        "propios" => Rgb { r: 0.16, g: 0.64, b: 0.34 },
+        _ => pal.accent,
+    }
+}
+
 fn draw_grouped_bar_chart(
     canvas: &mut PageCanvas,
     pal: &Palette,
@@ -1613,25 +2527,36 @@ fn draw_grouped_bar_chart(
     title: &str,
     rows: &[MonthlyRow],
 ) {
-    canvas.card(x, y_top, w, h, pal.white, pal.border);
-    canvas.text_center(x + w * 0.5, y_top + 10.0, title, "F2", 9.5, pal.text);
+    canvas.rounded_card(x, y_top, w, h, 11.0, pal.white, pal.border);
+    canvas.text(x + 18.0, y_top + 14.0, title, "F2", 9.5, pal.primary);
 
-    // Leyenda
-    let leg_y = y_top + 25.0;
-    canvas.fill_rect(x + w * 0.5 - 88.0, leg_y + 1.0, 9.0, 9.0, pal.secondary);
-    canvas.text(x + w * 0.5 - 75.0, leg_y, "Consultas", "F1", 8.0, pal.text);
-    canvas.fill_rect(x + w * 0.5 + 10.0, leg_y + 1.0, 9.0, 9.0, pal.danger);
-    canvas.text(x + w * 0.5 + 23.0, leg_y, "Muestras", "F1", 8.0, pal.text);
+    // Leyenda en pills suaves arriba a la derecha
+    let leg_y = y_top + 12.0;
+    let l1_x = x + w - 168.0;
+    canvas.fill_rounded_rect(l1_x, leg_y, 72.0, 15.0, 7.5, pal.secondary_soft);
+    canvas.fill_circle(l1_x + 10.0, leg_y + 7.5, 3.2, pal.secondary);
+    canvas.text(l1_x + 18.0, leg_y + 3.5, "Consultas", "F2", 7.4, pal.secondary);
 
-    let plot_x = x + 36.0;
-    let plot_w = w - 52.0;
+    let l2_x = x + w - 88.0;
+    canvas.fill_rounded_rect(l2_x, leg_y, 70.0, 15.0, 7.5, pal.danger.lighten(0.88));
+    canvas.fill_circle(l2_x + 10.0, leg_y + 7.5, 3.2, pal.danger);
+    canvas.text(l2_x + 18.0, leg_y + 3.5, "Muestras", "F2", 7.4, pal.danger);
+
+    let plot_x = x + 38.0;
+    let plot_w = w - 58.0;
     let plot_top = y_top + 44.0;
-    let plot_h = h - 72.0;
+    let plot_h = h - 76.0;
     let base_y = plot_top + plot_h;
-    canvas.hline(plot_x, plot_x + plot_w, base_y, pal.border, 0.9);
 
     if rows.is_empty() {
-        canvas.text_center(x + w * 0.5, plot_top + plot_h * 0.45, "Sin datos mensuales registrados", "F3", 9.0, pal.muted);
+        canvas.text_center(
+            x + w * 0.5,
+            plot_top + plot_h * 0.45,
+            "Sin datos mensuales registrados",
+            "F3",
+            9.0,
+            pal.muted,
+        );
         return;
     }
 
@@ -1642,30 +2567,68 @@ fn draw_grouped_bar_chart(
         .unwrap_or(1)
         .max(1) as f32;
 
-    // Líneas guía horizontales
-    for step in 1..=4 {
-        let gy = base_y - (plot_h * (step as f32) / 4.0);
-        canvas.hline(plot_x, plot_x + plot_w, gy, Rgb { r: 0.92, g: 0.92, b: 0.94 }, 0.5);
-        let gv = ((max_val * (step as f32) / 4.0).round() as i64).to_string();
-        canvas.text_right(plot_x - 5.0, gy - 4.0, &gv, "F1", 7.0, pal.muted);
+    // Líneas guía suaves punteadas (3 niveles limpios)
+    for step in 1..=3 {
+        let gy = base_y - (plot_h * (step as f32) / 3.0);
+        canvas.dashed_hline(plot_x, plot_x + plot_w, gy, pal.grid, 0.6);
+        let gv = ((max_val * (step as f32) / 3.0).round() as i64).to_string();
+        canvas.text_right(plot_x - 6.0, gy - 4.0, &gv, "F1", 7.2, pal.muted);
     }
+    canvas.hline(plot_x, plot_x + plot_w, base_y, pal.border, 0.85);
 
     let slice = &rows[rows.len().saturating_sub(12)..];
     let slot_w = plot_w / (slice.len() as f32);
-    let bar_w = (slot_w * 0.34).clamp(6.0, 22.0);
+    let bar_w = (slot_w * 0.30).clamp(8.0, 22.0);
     for (i, r) in slice.iter().enumerate() {
         let cx = plot_x + (i as f32) * slot_w + slot_w * 0.5;
         let h_inq = ((r.inquiries.max(0) as f32) / max_val) * plot_h;
         let h_sho = ((r.showings.max(0) as f32) / max_val) * plot_h;
         if h_inq > 0.5 {
-            canvas.fill_rect(cx - bar_w - 1.5, base_y - h_inq, bar_w, h_inq, pal.secondary);
-            canvas.text_center(cx - bar_w * 0.5 - 1.5, base_y - h_inq - 10.0, &r.inquiries.to_string(), "F2", 7.0, pal.secondary);
+            canvas.fill_gradient_bar(
+                cx - bar_w - 2.0,
+                base_y - h_inq,
+                bar_w,
+                h_inq,
+                4.5,
+                pal.secondary.lighten(0.18),
+                pal.secondary.darken(0.12),
+            );
+            canvas.text_center_unclamped(
+                cx - bar_w * 0.5 - 2.0,
+                base_y - h_inq - 11.0,
+                &r.inquiries.to_string(),
+                "F2",
+                7.2,
+                pal.secondary,
+            );
         }
         if h_sho > 0.5 {
-            canvas.fill_rect(cx + 1.5, base_y - h_sho, bar_w, h_sho, pal.danger);
-            canvas.text_center(cx + bar_w * 0.5 + 1.5, base_y - h_sho - 10.0, &r.showings.to_string(), "F2", 7.0, pal.danger);
+            canvas.fill_gradient_bar(
+                cx + 2.0,
+                base_y - h_sho,
+                bar_w,
+                h_sho,
+                4.5,
+                pal.danger.lighten(0.16),
+                pal.danger.darken(0.10),
+            );
+            canvas.text_center_unclamped(
+                cx + bar_w * 0.5 + 2.0,
+                base_y - h_sho - 11.0,
+                &r.showings.to_string(),
+                "F2",
+                7.2,
+                pal.danger,
+            );
         }
-        canvas.text_center(cx, base_y + 6.0, &truncate_to_width(&r.month, slot_w - 2.0, 7.2, false), "F1", 7.2, pal.muted);
+        canvas.text_center_unclamped(
+            cx,
+            base_y + 8.0,
+            &truncate_to_width(&r.month, slot_w - 4.0, 7.4, false),
+            "F1",
+            7.4,
+            pal.muted,
+        );
     }
 }
 
@@ -1679,63 +2642,68 @@ fn draw_channel_pct_chart(
     title: &str,
     rows: &[ChannelRow],
 ) {
-    canvas.card(x, y_top, w, h, pal.white, pal.border);
-    canvas.text_center(x + w * 0.5, y_top + 10.0, title, "F2", 9.5, pal.text);
+    canvas.rounded_card(x, y_top, w, h, 11.0, pal.white, pal.border);
+    canvas.text(x + 18.0, y_top + 14.0, title, "F2", 9.5, pal.primary);
 
-    let plot_x = x + 36.0;
-    let plot_w = w - 52.0;
-    let plot_top = y_top + 32.0;
-    let plot_h = h - 60.0;
+    let plot_x = x + 38.0;
+    let plot_w = w - 58.0;
+    let plot_top = y_top + 42.0;
+    let plot_h = h - 74.0;
     let base_y = plot_top + plot_h;
-    canvas.hline(plot_x, plot_x + plot_w, base_y, pal.border, 0.9);
 
     for step in [25, 50, 75, 100] {
         let gy = base_y - (plot_h * (step as f32) / 100.0);
-        canvas.hline(plot_x, plot_x + plot_w, gy, Rgb { r: 0.92, g: 0.92, b: 0.94 }, 0.5);
-        canvas.text_right(plot_x - 5.0, gy - 4.0, &format!("{step}%"), "F1", 7.0, pal.muted);
+        canvas.dashed_hline(plot_x, plot_x + plot_w, gy, pal.grid, 0.6);
+        canvas.text_right(plot_x - 6.0, gy - 4.0, &format!("{step}%"), "F1", 7.0, pal.muted);
     }
+    canvas.hline(plot_x, plot_x + plot_w, base_y, pal.border, 0.85);
 
     if rows.is_empty() {
         return;
     }
     let slot_w = plot_w / (rows.len() as f32);
-    let bar_w = (slot_w * 0.54).clamp(12.0, 38.0);
+    let bar_w = (slot_w * 0.48).clamp(14.0, 34.0);
     for (i, r) in rows.iter().enumerate() {
         let cx = plot_x + (i as f32) * slot_w + slot_w * 0.5;
         let pct_clamped = (r.pct as f32).clamp(0.0, 100.0);
         let bh = (pct_clamped / 100.0) * plot_h;
+        let col = channel_bar_color(&r.key, pal);
         if bh > 0.5 {
-            canvas.fill_rect(cx - bar_w * 0.5, base_y - bh, bar_w, bh, pal.accent);
+            canvas.fill_gradient_bar(
+                cx - bar_w * 0.5,
+                base_y - bh,
+                bar_w,
+                bh,
+                5.5,
+                col.lighten(0.22),
+                col.darken(0.08),
+            );
         }
-        canvas.text_center(cx, (base_y - bh - 10.0).max(plot_top - 4.0), &format!("{}%", r.pct.round() as i64), "F2", 7.2, pal.text);
-        canvas.text_center(cx, base_y + 6.0, &r.short_label, "F1", 7.0, pal.muted);
+        canvas.text_center_unclamped(
+            cx,
+            (base_y - bh - 11.0).max(plot_top - 4.0),
+            &format!("{}%", r.pct.round() as i64),
+            "F2",
+            7.4,
+            col,
+        );
+        canvas.text_center_unclamped(cx, base_y + 8.0, &r.short_label, "F1", 7.2, pal.muted);
     }
 }
 
-/// Genera el **PDF Exposición de Seguimiento (propietarios)** binario (`application/pdf`, 2 páginas).
 pub fn export_exposure_pdf(
     st: &WorkspaceStorage,
     _cfg: &HadronConfig,
     code: &str,
+    theme_override: Option<BrandTheme>,
 ) -> Result<PdfExportResult, String> {
     let db = st.load_database()?;
     let prop = find_property_by_code(&db, code)
         .ok_or_else(|| format!("No se encontró la propiedad '{code}'."))?;
 
-    let (tpl_dir, theme) = ensure_and_load_brand_theme(&st.root);
+    let theme = theme_override.unwrap_or_default();
     let pal = Palette::from_theme(&theme);
-    let mut doc = PdfDoc::new(theme.watermark_opacity);
-
-    let footer_img = if theme.use_footer_png {
-        doc.add_image_from_file(&tpl_dir.join("pie_institucional.png"), 1600, 260, (255, 255, 255), 88)
-    } else {
-        None
-    };
-    let wm_img = if theme.use_watermark_png {
-        doc.add_image_from_file(&tpl_dir.join("marca_agua.png"), 900, 900, (255, 255, 255), 82)
-    } else {
-        None
-    };
+    let mut doc = PdfDoc::new();
 
     let tracking = prop.get("tracking").cloned().unwrap_or_else(|| serde_json::json!({}));
     let address = {
@@ -1755,11 +2723,7 @@ pub fn export_exposure_pdf(
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
-    raw_vps.sort_by(|a, b| {
-        let fa = str_field(a, "from");
-        let fb = str_field(b, "from");
-        fa.cmp(&fb)
-    });
+    raw_vps.sort_by(|a, b| str_field(a, "from").cmp(&str_field(b, "from")));
     let mut vps: Vec<VisitRow> = Vec::new();
     let mut prev_cnt: Option<i64> = None;
     for vp in &raw_vps {
@@ -1788,13 +2752,13 @@ pub fn export_exposure_pdf(
 
     // 2) Channels
     const CH_DEFS: [(&str, &str, &str); 7] = [
-        ("red_coincidencias", "Coincidencias en la Red Inmobiliaria.", "Red Coinc."),
-        ("red_agentes", "Consultas de la Red de Colegas.", "Red Agentes"),
-        ("otras_inmob", "Consultas de otras inmobiliarias.", "Otras Inmob."),
-        ("redes_email", "E-mail, newsletter y redes sociales.", "Redes/Email"),
-        ("web", "Consultas de la Web.", "Web"),
-        ("cartel", "Consultas por cartel.", "Cartel"),
-        ("propios", "Clientes propios.", "Propios"),
+        ("red_coincidencias", "Coincidencias en la Red Inmobiliaria", "Red Coinc."),
+        ("red_agentes", "Consultas de la Red de Colegas", "Red Agentes"),
+        ("otras_inmob", "Consultas de otras inmobiliarias", "Otras Inmob."),
+        ("redes_email", "E-mail, newsletter y redes sociales", "Redes/Email"),
+        ("web", "Consultas de la Web y portales", "Web"),
+        ("cartel", "Consultas por cartel en vía pública", "Cartel"),
+        ("propios", "Clientes propios y cartera directa", "Propios"),
     ];
     let ch_map = tracking.get("channels");
     let mut tot_lm: i64 = 0;
@@ -1807,6 +2771,7 @@ pub fn export_exposure_pdf(
         tot_lm += lm;
         tot_pa += pa;
         ch_rows.push(ChannelRow {
+            key: k.to_string(),
             label: lbl.to_string(),
             short_label: short_lbl.to_string(),
             lm,
@@ -1878,40 +2843,82 @@ pub fn export_exposure_pdf(
 
     // ================= PÁGINA 1 =================
     let mut p1 = PageCanvas::new();
-    draw_watermark_if_any(&mut p1, wm_img.as_ref());
     let mut y = MARGIN;
 
-    p1.fill_rect(MARGIN, y, CONTENT_W, 56.0, pal.primary);
-    p1.text(MARGIN + 14.0, y + 10.0, "HADRON CRM · INFORME DE EXPOSICIÓN COMERCIAL", "F2", 8.0, Rgb { r: 0.40, g: 0.82, b: 1.0 });
+    // Encabezado moderno sin mención a la app ni versión
+    p1.fill_gradient_header(MARGIN, y, CONTENT_W, 60.0, 12.0, pal.primary, pal.primary_hi);
     p1.text(
-        MARGIN + 14.0,
-        y + 24.0,
-        &truncate_to_width(&format!("{address} — {prop_code}"), CONTENT_W - 170.0, 14.0, true),
+        MARGIN + 16.0,
+        y + 11.0,
+        "INFORME DE EXPOSICIÓN COMERCIAL",
+        "F2",
+        7.8,
+        pal.accent_on_dark,
+    );
+    let title_str = if prop_code.trim().is_empty() {
+        address.clone()
+    } else {
+        format!("{address} — {prop_code}")
+    };
+    p1.text(
+        MARGIN + 16.0,
+        y + 26.0,
+        &truncate_to_width(&title_str, CONTENT_W - 170.0, 14.0, true),
         "F2",
         14.0,
         pal.white,
     );
-    p1.text_right(PAGE_W - MARGIN - 14.0, y + 14.0, &format!("Emisión: {today}"), "F1", 8.5, Rgb { r: 0.85, g: 0.85, b: 0.88 });
-    p1.text_right(PAGE_W - MARGIN - 14.0, y + 30.0, &format!("Estatus: {market_status}"), "F2", 9.0, Rgb { r: 0.19, g: 0.82, b: 0.35 });
-    y += 66.0;
+    p1.text_right(
+        PAGE_W - MARGIN - 16.0,
+        y + 13.0,
+        &format!("Emisión: {today}"),
+        "F1",
+        8.2,
+        Rgb { r: 0.84, g: 0.86, b: 0.90 },
+    );
+    let st_w = (estimate_text_width(&market_status, 8.0, true) + 18.0).clamp(58.0, 125.0);
+    p1.fill_rounded_rect(
+        PAGE_W - MARGIN - 16.0 - st_w,
+        y + 30.0,
+        st_w,
+        16.5,
+        8.2,
+        pal.secondary,
+    );
+    p1.text_center_unclamped(
+        PAGE_W - MARGIN - 16.0 - st_w * 0.5,
+        y + 34.0,
+        &market_status,
+        "F2",
+        8.0,
+        pal.white,
+    );
+    y += 70.0;
 
-    // 4 KPI Cards
-    let gap = 8.0;
+    // 4 KPI Cards redondeadas con barra de acento superior
+    let gap = 9.0;
     let kpi_w = (CONTENT_W - gap * 3.0) / 4.0;
-    let kpi_colors = [pal.text, pal.accent, pal.secondary, pal.danger];
+    let kpi_colors = [pal.primary, pal.accent, pal.secondary, pal.danger];
     for (idx, kpi) in kpis.iter().enumerate() {
         let kx = MARGIN + (idx as f32) * (kpi_w + gap);
-        p1.card(kx, y, kpi_w, 54.0, pal.white, pal.border);
-        p1.text(kx + 8.0, y + 7.0, &kpi.label, "F2", 7.0, pal.muted);
-        p1.text(kx + 8.0, y + 19.0, &kpi.value, "F2", 15.0, kpi_colors[idx]);
-        p1.text(kx + 8.0, y + 38.0, &truncate_to_width(&kpi.sub, kpi_w - 14.0, 7.2, false), "F1", 7.2, pal.muted);
+        p1.rounded_card(kx, y, kpi_w, 54.0, 9.0, pal.surface, pal.border);
+        p1.fill_rounded_rect(kx + 10.0, y + 7.0, 22.0, 2.8, 1.4, kpi_colors[idx]);
+        p1.text(kx + 10.0, y + 13.0, &kpi.label, "F2", 6.8, pal.muted);
+        p1.text(kx + 10.0, y + 23.0, &kpi.value, "F2", 14.5, kpi_colors[idx]);
+        p1.text(
+            kx + 10.0,
+            y + 40.0,
+            &truncate_to_width(&kpi.sub, kpi_w - 18.0, 7.1, false),
+            "F1",
+            7.1,
+            pal.muted,
+        );
     }
-    y += 64.0;
+    y += 66.0;
 
-    // Tabla 1: Ficha del inmueble y comercialización
-    p1.fill_rect(MARGIN, y, CONTENT_W, 18.0, pal.primary);
-    p1.text(MARGIN + 8.0, y + 4.5, "1. FICHA DEL INMUEBLE Y COMERCIALIZACIÓN", "F2", 8.8, pal.white);
-    y += 18.0;
+    // Sección 1: Ficha del inmueble y comercialización (jerarquizada: métricas clave arriba, datos de referencia abajo)
+    y = p1.draw_section_heading(MARGIN, y, "1. FICHA DEL INMUEBLE Y COMERCIALIZACIÓN", &pal);
+
     let owner = {
         let o = str_field(&tracking, "owner");
         if o.trim().is_empty() { "Sin especificar".to_string() } else { o }
@@ -1929,201 +2936,254 @@ pub fn export_exposure_pdf(
         if str_field(&tracking, "authSigned").is_empty() { "SI".to_string() } else { str_field(&tracking, "authSigned") },
         if str_field(&tracking, "authType").is_empty() { "Exclusiva".to_string() } else { str_field(&tracking, "authType") }
     );
-    let sign_placed = if str_field(&tracking, "signPlaced").is_empty() { "SI".to_string() } else { str_field(&tracking, "signPlaced") };
+    let sign_placed = if str_field(&tracking, "signPlaced").is_empty() {
+        "SI".to_string()
+    } else {
+        str_field(&tracking, "signPlaced")
+    };
     let dates_line = format!(
         "{} al {}",
         if str_field(&tracking, "startDate").is_empty() { "—".to_string() } else { str_field(&tracking, "startDate") },
         if str_field(&tracking, "endDate").is_empty() { "—".to_string() } else { str_field(&tracking, "endDate") }
     );
-    let price_line = format!(
-        "{} / {} ({:+.1}%)",
-        if app_p > 0.0 { format_thousands(app_p.round() as i64) } else { "—".to_string() },
-        if pub_p > 0.0 { format_thousands(pub_p.round() as i64) } else { format_price_summary(prop) },
-        excedido
-    );
-    let ficha_rows = [
-        ("Propietario", owner, "Tipología / Op.", format!("{ptype} · {op}")),
-        ("Dirección", address.clone(), "Localidad", { let l = str_field(prop, "location"); if l.is_empty() { "—".to_string() } else { l } }),
-        ("Autorización", auth_line, "Cartel colocado", sign_placed),
-        ("Inicio / Fin", dates_line, "Tasado / Pub.", price_line),
-    ];
-    let half_w = CONTENT_W * 0.5;
-    for (i, (k1, v1, k2, v2)) in ficha_rows.iter().enumerate() {
-        let bg = if i % 2 == 0 { pal.white } else { pal.surface };
-        p1.fill_rect(MARGIN, y, CONTENT_W, 17.0, bg);
-        p1.stroke_rect(MARGIN, y, CONTENT_W, 17.0, pal.border, 0.45);
-        p1.text(MARGIN + 6.0, y + 4.5, k1, "F2", 7.8, pal.muted);
-        p1.text(MARGIN + 82.0, y + 4.5, &truncate_to_width(v1, half_w - 88.0, 8.0, true), "F2", 8.0, pal.text);
-        p1.text(MARGIN + half_w + 6.0, y + 4.5, k2, "F2", 7.8, pal.muted);
-        p1.text(MARGIN + half_w + 82.0, y + 4.5, &truncate_to_width(v2, half_w - 88.0, 8.0, false), "F1", 8.0, pal.text);
-        y += 17.0;
-    }
-    for (lbl, val) in [
-        ("Superficies", str_field(prop, "surfaces")),
-        ("Servicios", str_field(prop, "services")),
-    ] {
-        p1.fill_rect(MARGIN, y, CONTENT_W, 17.0, pal.white);
-        p1.stroke_rect(MARGIN, y, CONTENT_W, 17.0, pal.border, 0.45);
-        p1.text(MARGIN + 6.0, y + 4.5, lbl, "F2", 7.8, pal.muted);
-        let txt = if val.trim().is_empty() { "—".to_string() } else { val.replace('\n', " · ") };
-        p1.text(MARGIN + 82.0, y + 4.5, &truncate_to_width(&txt, CONTENT_W - 88.0, 7.9, false), "F1", 7.9, pal.text);
-        y += 17.0;
-    }
-    y += 10.0;
+    let app_str = if app_p > 0.0 {
+        format!("U$D {}", format_thousands(app_p.round() as i64))
+    } else {
+        "—".to_string()
+    };
+    let pub_str = if pub_p > 0.0 {
+        format!("U$D {}", format_thousands(pub_p.round() as i64))
+    } else {
+        format_price_summary(prop)
+    };
 
-    // Tabla 2: Control cronológico de visitas web
-    p1.fill_rect(MARGIN, y, CONTENT_W, 18.0, pal.primary);
-    p1.text(MARGIN + 8.0, y + 4.5, "2. CONTROL CRONOLÓGICO DE VISITAS WEB", "F2", 8.8, pal.white);
+    // Nivel 1 (Destacado de gestión comercial): 3 tarjetas clave
+    let h_gap = 8.0;
+    let hi_w = (CONTENT_W - h_gap * 2.0) / 3.0;
+    let hi_h = 44.0;
+    let highlights = [
+        ("TASADO / PUBLICADO", format!("{app_str} / {pub_str}"), format!("Desvío: {excedido:+.1}%"), pal.accent),
+        ("AUTORIZACIÓN Y CARTEL", auth_line, format!("Cartel colocado: {sign_placed}"), pal.secondary),
+        ("VIGENCIA COMERCIAL", dates_line, format!("Estatus: {market_status}"), pal.primary),
+    ];
+    for (idx, (lbl, val, sub, col)) in highlights.iter().enumerate() {
+        let hx = MARGIN + (idx as f32) * (hi_w + h_gap);
+        p1.rounded_card(hx, y, hi_w, hi_h, 8.0, pal.accent_soft.mix(pal.white, 0.45), pal.border);
+        p1.text(hx + 9.0, y + 6.5, lbl, "F2", 6.6, pal.muted);
+        let vsz = fit_font_size(val, hi_w - 16.0, 9.2, 7.2, true);
+        p1.text(hx + 9.0, y + 17.0, &truncate_to_width(val, hi_w - 16.0, vsz, true), "F2", vsz, *col);
+        p1.text(hx + 9.0, y + 31.0, &truncate_to_width(sub, hi_w - 16.0, 7.2, false), "F1", 7.2, pal.muted);
+    }
+    y += hi_h + 8.0;
+
+    // Nivel 2 (Datos de referencia del inmueble en bloque compacto limpio)
+    let loc_ref = {
+        let l = str_field(prop, "location");
+        if l.is_empty() { "—".to_string() } else { l }
+    };
+    let ref_rows = [
+        ("Propietario", owner, "Tipología / Op.", format!("{ptype} · {op}")),
+        ("Dirección", address.clone(), "Localidad", loc_ref),
+    ];
+    let ref_h = 52.0;
+    p1.rounded_card(MARGIN, y, CONTENT_W, ref_h, 8.0, pal.white, pal.border);
+    let half_w = CONTENT_W * 0.5;
+    let mut ry = y + 6.0;
+    for (k1, v1, k2, v2) in &ref_rows {
+        p1.text(MARGIN + 10.0, ry, k1, "F2", 7.6, pal.muted);
+        p1.text(MARGIN + 78.0, ry, &truncate_to_width(v1, half_w - 86.0, 7.9, true), "F2", 7.9, pal.text);
+        p1.text(MARGIN + half_w + 6.0, ry, k2, "F2", 7.6, pal.muted);
+        p1.text(MARGIN + half_w + 78.0, ry, &truncate_to_width(v2, half_w - 86.0, 7.9, false), "F1", 7.9, pal.text);
+        ry += 15.0;
+    }
+    let sup_srv = {
+        let s1 = str_field(prop, "surfaces").replace('\n', " · ");
+        let s2 = str_field(prop, "services").replace('\n', ", ");
+        match (s1.trim().is_empty(), s2.trim().is_empty()) {
+            (false, false) => format!("{s1}  |  Servicios: {s2}"),
+            (false, true) => s1,
+            (true, false) => format!("Servicios: {s2}"),
+            (true, true) => "—".to_string(),
+        }
+    };
+    p1.text(MARGIN + 10.0, ry, "Sup. / Serv.", "F2", 7.6, pal.muted);
+    p1.text(
+        MARGIN + 78.0,
+        ry,
+        &truncate_to_width(&sup_srv, CONTENT_W - 88.0, 7.7, false),
+        "F1",
+        7.7,
+        pal.text,
+    );
+    y += ref_h + 14.0;
+
+    // Sección 2: Control cronológico de visitas web (estructura aprobada + estética renovada)
+    y = p1.draw_section_heading(MARGIN, y, "2. CONTROL CRONOLÓGICO DE VISITAS WEB", &pal);
+    p1.fill_rounded_rect(MARGIN, y, CONTENT_W, 17.0, 5.0, pal.surface);
+    p1.text(MARGIN + 8.0, y + 4.5, "Desde", "F2", 7.5, pal.primary);
+    p1.text(MARGIN + 82.0, y + 4.5, "Hasta", "F2", 7.5, pal.primary);
+    p1.text(MARGIN + 158.0, y + 4.5, "Origen", "F2", 7.5, pal.primary);
+    p1.text_right(MARGIN + 365.0, y + 4.5, "Días", "F2", 7.5, pal.primary);
+    p1.text_right(MARGIN + 445.0, y + 4.5, "Visitas", "F2", 7.5, pal.primary);
+    p1.text_right(PAGE_W - MARGIN - 8.0, y + 4.5, "Variación", "F2", 7.5, pal.primary);
     y += 18.0;
-    p1.fill_rect(MARGIN, y, CONTENT_W, 16.0, pal.surface);
-    p1.stroke_rect(MARGIN, y, CONTENT_W, 16.0, pal.border, 0.45);
-    p1.text(MARGIN + 6.0, y + 4.0, "Desde", "F2", 7.6, pal.text);
-    p1.text(MARGIN + 82.0, y + 4.0, "Hasta", "F2", 7.6, pal.text);
-    p1.text(MARGIN + 158.0, y + 4.0, "Origen", "F2", 7.6, pal.text);
-    p1.text_right(MARGIN + 365.0, y + 4.0, "Días", "F2", 7.6, pal.text);
-    p1.text_right(MARGIN + 445.0, y + 4.0, "Visitas", "F2", 7.6, pal.text);
-    p1.text_right(PAGE_W - MARGIN - 6.0, y + 4.0, "Variación", "F2", 7.6, pal.text);
-    y += 16.0;
 
     if vps.is_empty() {
-        p1.fill_rect(MARGIN, y, CONTENT_W, 17.0, pal.white);
-        p1.stroke_rect(MARGIN, y, CONTENT_W, 17.0, pal.border, 0.45);
         p1.text_center(PAGE_W * 0.5, y + 4.5, "Sin períodos registrados", "F3", 8.0, pal.muted);
-        y += 17.0;
+        y += 18.0;
     } else {
-        for (i, vp) in vps.iter().take(10).enumerate() {
-            let bg = if i % 2 == 0 { pal.white } else { pal.surface };
-            p1.fill_rect(MARGIN, y, CONTENT_W, 15.5, bg);
-            p1.stroke_rect(MARGIN, y, CONTENT_W, 15.5, pal.border, 0.4);
-            p1.text(MARGIN + 6.0, y + 3.8, &vp.from, "F1", 7.6, pal.text);
-            p1.text(MARGIN + 82.0, y + 3.8, &vp.to, "F1", 7.6, pal.text);
-            p1.text(MARGIN + 158.0, y + 3.8, &truncate_to_width(&vp.source, 145.0, 7.6, false), "F1", 7.6, pal.text);
-            p1.text_right(MARGIN + 365.0, y + 3.8, &vp.days.to_string(), "F1", 7.6, pal.text);
-            p1.text_right(MARGIN + 445.0, y + 3.8, &format_thousands(vp.count), "F2", 7.6, pal.text);
+        for (i, vp) in vps.iter().take(9).enumerate() {
+            if i % 2 == 1 {
+                p1.fill_rect(MARGIN, y, CONTENT_W, 15.0, pal.surface);
+            }
+            p1.text(MARGIN + 8.0, y + 3.5, &vp.from, "F1", 7.6, pal.text);
+            p1.text(MARGIN + 82.0, y + 3.5, &vp.to, "F1", 7.6, pal.text);
+            p1.text(MARGIN + 158.0, y + 3.5, &truncate_to_width(&vp.source, 145.0, 7.6, false), "F1", 7.6, pal.text);
+            p1.text_right(MARGIN + 365.0, y + 3.5, &vp.days.to_string(), "F1", 7.6, pal.text);
+            p1.text_right(MARGIN + 445.0, y + 3.5, &format_thousands(vp.count), "F2", 7.6, pal.text);
             let d_txt = match vp.delta {
                 Some(d) if d > 0 => format!("+{d}"),
                 Some(d) => d.to_string(),
                 None => "—".to_string(),
             };
-            p1.text_right(PAGE_W - MARGIN - 6.0, y + 3.8, &d_txt, "F1", 7.6, pal.muted);
-            y += 15.5;
+            p1.text_right(PAGE_W - MARGIN - 8.0, y + 3.5, &d_txt, "F1", 7.6, pal.muted);
+            y += 15.0;
         }
     }
-    p1.fill_rect(MARGIN, y, CONTENT_W, 17.0, pal.surface);
-    p1.stroke_rect(MARGIN, y, CONTENT_W, 17.0, pal.border, 0.6);
-    p1.text(MARGIN + 6.0, y + 4.5, "TOTAL GENERAL DE VISITAS WEB", "F2", 7.8, pal.text);
-    p1.text_right(MARGIN + 365.0, y + 4.5, &total_days.to_string(), "F2", 7.8, pal.text);
-    p1.text_right(MARGIN + 445.0, y + 4.5, &format_thousands(total_visits), "F2", 7.8, pal.text);
-    p1.text_right(PAGE_W - MARGIN - 6.0, y + 4.5, &format!("{clicks_day:.2} / día"), "F2", 7.8, pal.accent);
-    y += 26.0;
+    p1.fill_rounded_rect(MARGIN, y + 1.0, CONTENT_W, 18.0, 5.0, pal.accent_soft);
+    p1.text(MARGIN + 8.0, y + 5.5, "TOTAL GENERAL DE VISITAS WEB", "F2", 7.7, pal.primary);
+    p1.text_right(MARGIN + 365.0, y + 5.5, &total_days.to_string(), "F2", 7.7, pal.primary);
+    p1.text_right(MARGIN + 445.0, y + 5.5, &format_thousands(total_visits), "F2", 7.7, pal.primary);
+    p1.text_right(PAGE_W - MARGIN - 8.0, y + 5.5, &format!("{clicks_day:.2} / día"), "F2", 7.7, pal.accent);
+    y += 30.0;
 
-    // Tabla 3: Distribución de consultas por canal
-    p1.fill_rect(MARGIN, y, CONTENT_W, 18.0, pal.primary);
-    p1.text(MARGIN + 8.0, y + 4.5, "3. DISTRIBUCIÓN DE CONSULTAS POR CANAL", "F2", 8.8, pal.white);
-    y += 18.0;
-    p1.fill_rect(MARGIN, y, CONTENT_W, 16.0, pal.surface);
-    p1.stroke_rect(MARGIN, y, CONTENT_W, 16.0, pal.border, 0.45);
-    p1.text(MARGIN + 6.0, y + 4.0, "Medio / Canal", "F2", 7.6, pal.text);
-    p1.text_right(MARGIN + 335.0, y + 4.0, "Últ. mes", "F2", 7.6, pal.text);
-    p1.text_right(MARGIN + 405.0, y + 4.0, "Acum. ant.", "F2", 7.6, pal.text);
-    p1.text_right(MARGIN + 465.0, y + 4.0, "Total", "F2", 7.6, pal.text);
-    p1.text_right(PAGE_W - MARGIN - 6.0, y + 4.0, "%", "F2", 7.6, pal.text);
-    y += 16.0;
+    // Sección 3: Distribución de consultas por canal CON ÍCONOS VECTORIALES
+    y = p1.draw_section_heading(MARGIN, y, "3. DISTRIBUCIÓN DE CONSULTAS POR CANAL", &pal);
+    p1.fill_rounded_rect(MARGIN, y, CONTENT_W, 17.0, 5.0, pal.surface);
+    p1.text(MARGIN + 8.0, y + 4.5, "Medio / Canal", "F2", 7.5, pal.primary);
+    p1.text_right(MARGIN + 325.0, y + 4.5, "Últ. mes", "F2", 7.5, pal.primary);
+    p1.text_right(MARGIN + 390.0, y + 4.5, "Acum. ant.", "F2", 7.5, pal.primary);
+    p1.text_right(MARGIN + 445.0, y + 4.5, "Total", "F2", 7.5, pal.primary);
+    p1.text_right(PAGE_W - MARGIN - 8.0, y + 4.5, "Participación", "F2", 7.5, pal.primary);
+    y += 18.5;
+
     for (i, ch) in ch_rows.iter().enumerate() {
-        let bg = if i % 2 == 0 { pal.white } else { pal.surface };
-        p1.fill_rect(MARGIN, y, CONTENT_W, 15.5, bg);
-        p1.stroke_rect(MARGIN, y, CONTENT_W, 15.5, pal.border, 0.4);
-        p1.text(MARGIN + 6.0, y + 3.8, &truncate_to_width(&ch.label, 270.0, 7.6, false), "F1", 7.6, pal.text);
-        p1.text_right(MARGIN + 335.0, y + 3.8, &ch.lm.to_string(), "F1", 7.6, pal.text);
-        p1.text_right(MARGIN + 405.0, y + 3.8, &ch.pa.to_string(), "F1", 7.6, pal.text);
-        p1.text_right(MARGIN + 465.0, y + 3.8, &ch.total.to_string(), "F2", 7.6, pal.text);
-        p1.text_right(PAGE_W - MARGIN - 6.0, y + 3.8, &format!("{}%", ch.pct.round() as i64), "F1", 7.6, pal.muted);
-        y += 15.5;
+        if i % 2 == 1 {
+            p1.fill_rect(MARGIN, y, CONTENT_W, 17.0, pal.surface);
+        }
+        // Ícono vectorial por canal
+        p1.draw_channel_badge(MARGIN + 6.0, y + 8.5, &ch.key, &pal);
+        p1.text(
+            MARGIN + 24.0,
+            y + 4.5,
+            &truncate_to_width(&ch.label, 250.0, 7.6, false),
+            "F1",
+            7.6,
+            pal.text,
+        );
+        p1.text_right(MARGIN + 325.0, y + 4.5, &ch.lm.to_string(), "F1", 7.6, pal.text);
+        p1.text_right(MARGIN + 390.0, y + 4.5, &ch.pa.to_string(), "F1", 7.6, pal.text);
+        p1.text_right(MARGIN + 445.0, y + 4.5, &ch.total.to_string(), "F2", 7.6, pal.primary);
+
+        // Mini barra visual + %
+        let bar_x = MARGIN + 455.0;
+        let bar_max_w = 34.0;
+        p1.fill_rounded_rect(bar_x, y + 6.2, bar_max_w, 4.5, 2.2, pal.grid);
+        let fill_w = ((ch.pct as f32).clamp(0.0, 100.0) / 100.0) * bar_max_w;
+        if fill_w > 0.5 {
+            p1.fill_rounded_rect(bar_x, y + 6.2, fill_w.max(3.5), 4.5, 2.2, channel_bar_color(&ch.key, &pal));
+        }
+        p1.text_right(PAGE_W - MARGIN - 8.0, y + 4.5, &format!("{}%", ch.pct.round() as i64), "F2", 7.5, pal.muted);
+        y += 17.0;
     }
-    p1.fill_rect(MARGIN, y, CONTENT_W, 17.0, pal.surface);
-    p1.stroke_rect(MARGIN, y, CONTENT_W, 17.0, pal.border, 0.6);
-    p1.text(MARGIN + 6.0, y + 4.5, "TOTAL CONSULTAS RECIBIDAS", "F2", 7.8, pal.text);
-    p1.text_right(MARGIN + 335.0, y + 4.5, &tot_lm.to_string(), "F2", 7.8, pal.text);
-    p1.text_right(MARGIN + 405.0, y + 4.5, &tot_pa.to_string(), "F2", 7.8, pal.text);
-    p1.text_right(MARGIN + 465.0, y + 4.5, &total_inq.to_string(), "F2", 7.8, pal.text);
-    p1.text_right(PAGE_W - MARGIN - 6.0, y + 4.5, "100%", "F2", 7.8, pal.text);
+    p1.fill_rounded_rect(MARGIN, y + 1.0, CONTENT_W, 18.0, 5.0, pal.accent_soft);
+    p1.text(MARGIN + 8.0, y + 5.5, "TOTAL CONSULTAS RECIBIDAS", "F2", 7.7, pal.primary);
+    p1.text_right(MARGIN + 325.0, y + 5.5, &tot_lm.to_string(), "F2", 7.7, pal.primary);
+    p1.text_right(MARGIN + 390.0, y + 5.5, &tot_pa.to_string(), "F2", 7.7, pal.primary);
+    p1.text_right(MARGIN + 445.0, y + 5.5, &total_inq.to_string(), "F2", 7.7, pal.primary);
+    p1.text_right(PAGE_W - MARGIN - 8.0, y + 5.5, "100%", "F2", 7.7, pal.primary);
 
     let url_footer = {
         let u = str_field(prop, "url");
-        if u.trim().is_empty() { "HADRON CRM — Informe de Exposición".to_string() } else { format!("Ficha web: {u}") }
+        if u.trim().is_empty() {
+            "Informe de Exposición Comercial".to_string()
+        } else {
+            format!("Publicación: {u}")
+        }
     };
-    draw_footer(&mut p1, &pal, footer_img.as_ref(), &url_footer, "", "", 1, 2);
+    draw_footer(&mut p1, &pal, &url_footer, "", "", 1, 2);
     doc.push_page(p1.finish());
 
     // ================= PÁGINA 2 =================
     let mut p2 = PageCanvas::new();
-    draw_watermark_if_any(&mut p2, wm_img.as_ref());
     let mut y2 = MARGIN;
 
-    p2.fill_rect(MARGIN, y2, CONTENT_W, 42.0, pal.primary);
+    p2.fill_gradient_header(MARGIN, y2, CONTENT_W, 42.0, 10.0, pal.primary, pal.primary_hi);
     p2.text(
-        MARGIN + 14.0,
-        y2 + 13.0,
-        &truncate_to_width(&format!("GRÁFICAS DE EVOLUCIÓN Y ANÁLISIS — {prop_code}"), CONTENT_W - 180.0, 12.0, true),
+        MARGIN + 16.0,
+        y2 + 14.0,
+        &truncate_to_width(&format!("EVOLUCIÓN Y ANÁLISIS COMERCIAL — {address}"), CONTENT_W - 150.0, 11.5, true),
         "F2",
-        12.0,
+        11.5,
         pal.white,
     );
     p2.text_right(
-        PAGE_W - MARGIN - 14.0,
-        y2 + 14.0,
-        &truncate_to_width(&address, 165.0, 9.0, false),
+        PAGE_W - MARGIN - 16.0,
+        y2 + 15.0,
+        &format!("Emisión: {today}"),
         "F1",
-        9.0,
-        Rgb { r: 0.40, g: 0.82, b: 1.0 },
+        8.5,
+        pal.accent_on_dark,
     );
-    y2 += 54.0;
+    y2 += 56.0;
 
-    // Gráfico vectorial 1: Control mensual de consultas y muestras
+    // Gráfico 1 con degradados y bordes redondeados
     draw_grouped_bar_chart(
         &mut p2,
         &pal,
         MARGIN,
         y2,
         CONTENT_W,
-        220.0,
+        228.0,
         "CONTROL MENSUAL DE CONSULTAS Y MUESTRAS",
         &monthly,
     );
-    y2 += 232.0;
+    y2 += 244.0;
 
-    // Gráfico vectorial 2: Distribución porcentual de consultas por canal
+    // Gráfico 2 con barras de color por canal y degradados
     draw_channel_pct_chart(
         &mut p2,
         &pal,
         MARGIN,
         y2,
         CONTENT_W,
-        205.0,
+        214.0,
         "DISTRIBUCIÓN PORCENTUAL DE CONSULTAS POR CANAL (%)",
         &ch_rows,
     );
-    y2 += 218.0;
+    y2 += 230.0;
 
     // Tarjeta de Análisis de Mercado y Conversión
-    let card_h = 205.0;
-    p2.card(MARGIN, y2, CONTENT_W, card_h, pal.white, pal.border);
-    p2.text(MARGIN + 14.0, y2 + 12.0, "ANÁLISIS DE MERCADO INMOBILIARIO Y CONVERSIÓN", "F2", 9.5, pal.primary);
-    p2.hline(MARGIN + 14.0, PAGE_W - MARGIN - 14.0, y2 + 26.0, pal.border, 0.7);
+    let card_h = 196.0;
+    p2.rounded_card(MARGIN, y2, CONTENT_W, card_h, 11.0, pal.white, pal.border);
+    p2.fill_rounded_rect(MARGIN + 16.0, y2 + 15.0, 3.2, 11.0, 1.5, pal.accent);
+    p2.text(MARGIN + 25.0, y2 + 14.0, "ANÁLISIS DE MERCADO Y CONVERSIÓN", "F2", 9.5, pal.primary);
 
-    let col3 = (CONTENT_W - 28.0) / 3.0;
+    let pill_gap = 10.0;
+    let col3 = (CONTENT_W - 32.0 - pill_gap * 2.0) / 3.0;
     let rates = [
-        ("Tasa Visitas -> Consultas", format!("{conv_vis_inq:.2}%"), pal.accent),
-        ("Tasa Consultas -> Muestras", format!("{conv_inq_show:.1}%"), pal.secondary),
-        ("Desvío Publicado vs. Tasado", format!("{excedido:+.1}%"), pal.text),
+        ("Visitas -> Consultas", format!("{conv_vis_inq:.2}%"), pal.accent, pal.accent_soft),
+        ("Consultas -> Muestras", format!("{conv_inq_show:.1}%"), pal.secondary, pal.secondary_soft),
+        ("Desvío Pub. vs. Tasado", format!("{excedido:+.1}%"), pal.primary, pal.surface),
     ];
-    for (i, (lbl, val, col)) in rates.iter().enumerate() {
-        let rx = MARGIN + 14.0 + (i as f32) * col3;
-        p2.text(rx, y2 + 34.0, lbl, "F1", 8.0, pal.muted);
-        p2.text(rx, y2 + 46.0, val, "F2", 14.5, *col);
+    for (i, (lbl, val, col, bg)) in rates.iter().enumerate() {
+        let rx = MARGIN + 16.0 + (i as f32) * (col3 + pill_gap);
+        p2.rounded_card(rx, y2 + 34.0, col3, 42.0, 8.0, *bg, pal.border);
+        p2.text(rx + 10.0, y2 + 41.0, lbl, "F1", 7.6, pal.muted);
+        p2.text(rx + 10.0, y2 + 53.0, val, "F2", 14.0, *col);
     }
 
-    p2.text(MARGIN + 14.0, y2 + 76.0, "Observaciones de tasación y estrategia comercial:", "F2", 8.5, pal.text);
+    p2.text(MARGIN + 16.0, y2 + 88.0, "Observaciones de tasación y estrategia comercial:", "F2", 8.5, pal.primary);
     let val_notes = {
         let vn = str_field(prop, "valuationNotes");
         if vn.trim().is_empty() {
@@ -2133,23 +3193,22 @@ pub fn export_exposure_pdf(
         }
     };
     let _ = p2.text_wrapped(
-        MARGIN + 14.0,
-        y2 + 92.0,
-        CONTENT_W - 28.0,
+        MARGIN + 16.0,
+        y2 + 104.0,
+        CONTENT_W - 32.0,
         &val_notes,
         "F1",
         8.8,
-        12.5,
+        12.8,
         pal.text,
-        8,
+        6,
     );
 
     draw_footer(
         &mut p2,
         &pal,
-        footer_img.as_ref(),
-        &format!("Generado por HADRON CRM v{APP_VERSION}"),
-        "",
+        "Informe de Exposición Comercial",
+        "Seguimiento de posicionamiento y consultas para el propietario",
         "",
         2,
         2,
@@ -2180,73 +3239,81 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn dynamic_kpis_land_never_shows_bedrooms_or_baths() {
+    fn dynamic_kpis_land_shows_m2_and_measures_separately() {
         let prop = json!({
             "propertyType": "Terreno",
             "operationType": "Venta",
             "location": "Funes, Santa Fe",
-            "surfaces": "Sup. Total: 600 m2",
-            "features": "Medidas: 15x40m",
-            "services": "Agua corriente, Gas natural, Luz eléctrica",
+            "surfaces": "Terreno: 15 x 40 m · Sup. Total: 600 m2",
+            "features": "Medidas: 15 x 40 m",
+            "services": "Agua corriente, Gas natural, Luz eléctrica, Pavimento",
             "aptCredit": true
         });
         let kpis = compute_dynamic_kpis(&prop);
         for k in &kpis {
             let l = k.label.to_lowercase();
-            assert!(!l.contains("dormitorio"), "Terreno no debe mostrar dormitorios");
-            assert!(!l.contains("baño"), "Terreno no debe mostrar baños");
-            assert!(!l.contains("cochera"), "Terreno no debe mostrar cochera");
+            assert!(!l.contains("dormitorio"));
+            assert!(!l.contains("baño"));
+            assert!(!l.contains("cochera"));
         }
         assert_eq!(kpis[0].label, "SUP. TOTAL");
         assert!(kpis[0].value.contains("600"));
+        assert!(!kpis[0].value.contains('x'));
+        assert_eq!(kpis[1].label, "MEDIDAS");
+        assert!(kpis[1].value.contains("15"));
     }
 
     #[test]
-    fn dynamic_kpis_apartment_rent_prioritizes_expenses() {
-        let prop = json!({
-            "propertyType": "Departamento",
-            "operationType": "Alquiler",
-            "surfaces": "Sup. Total: 68 m2",
-            "features": "Dormitorios: 2\nBaños: 1",
-            "expenses": "$ 85.000"
-        });
-        let kpis = compute_dynamic_kpis(&prop);
-        assert_eq!(kpis[1].label, "DORMITORIOS");
-        assert_eq!(kpis[2].label, "BAÑOS");
-        assert_eq!(kpis[3].label, "EXPENSAS");
-        assert_eq!(kpis[3].value, "$ 85.000");
-    }
-
-    #[test]
-    fn dynamic_kpis_house_sale_shows_garage_when_present() {
+    fn specs_deduplicate_apt_credit_and_use_address() {
         let prop = json!({
             "propertyType": "Casa",
             "operationType": "Venta",
-            "surfaces": "Sup. Total: 220 m2 · Sup. Cubierta: 165 m2",
-            "features": "Dormitorios: 3\nBaños: 2\nCochera: Doble",
-            "aptCredit": false
+            "address": "Bv. Oroño 1250",
+            "location": "Rosario",
+            "aptCredit": true,
+            "features": "Apto crédito: No\nDormitorios: 3\nServicios: Agua, Luz"
         });
-        let kpis = compute_dynamic_kpis(&prop);
-        assert_eq!(kpis[3].label, "COCHERA");
-        assert_eq!(kpis[3].value, "Doble");
+        let specs = extract_commercial_specs(&prop);
+        let cred_count = specs
+            .iter()
+            .filter(|(k, _)| normalize_key(k).contains("credito"))
+            .count();
+        assert_eq!(cred_count, 1);
+        let ub = specs.iter().find(|(k, _)| k == "Ubicación").map(|(_, v)| v.as_str()).unwrap_or("");
+        assert!(ub.contains("Bv. Oroño 1250"));
+        assert!(!specs.iter().any(|(k, _)| normalize_key(k).contains("servicio")));
+    }
+
+    #[test]
+    fn markdown_parser_handles_bold_and_bullets() {
+        let md = "## Destacados\n- **Excelente** ubicación y *luz natural*\nTexto plano.";
+        let lines = layout_markdown_lines(md, 400.0, 9.0);
+        assert!(lines.len() >= 3);
+        assert!(matches!(lines[0], StyledLine::Heading(_)));
+        if let StyledLine::Body { bullet, words, .. } = &lines[1] {
+            assert!(*bullet);
+            assert_eq!(words[0].style, SpanStyle::Bold);
+            assert_eq!(words[0].text, "Excelente");
+        } else {
+            panic!("Se esperaba línea con viñeta");
+        }
     }
 
     #[test]
     fn brand_theme_partial_json_uses_defaults() {
-        let partial = r##"{"primary_hex":"#002244","watermark_opacity":0.12}"##;
+        let partial = r##"{"primary_hex":"#002244"}"##;
         let theme: BrandTheme = serde_json::from_str(partial).expect("parse partial BrandTheme");
         assert_eq!(theme.primary_hex, "#002244");
         assert_eq!(theme.accent_hex, "#0A84FF");
-        assert!(theme.use_header_png);
     }
 
     #[test]
     fn pdf_builder_emits_valid_pdf_14_binary() {
-        let mut doc = PdfDoc::new(0.08);
+        let mut doc = PdfDoc::new();
         let mut pg = PageCanvas::new();
         let pal = Palette::from_theme(&BrandTheme::default());
-        pg.fill_rect(MARGIN, MARGIN, CONTENT_W, 40.0, pal.primary);
-        pg.text(MARGIN + 10.0, MARGIN + 12.0, "Prueba Español: áéíóú ñÑ U$D 120.000", "F2", 12.0, pal.white);
+        pg.fill_gradient_header(MARGIN, MARGIN, CONTENT_W, 44.0, 10.0, pal.primary, pal.primary_hi);
+        pg.text(MARGIN + 10.0, MARGIN + 14.0, "Prueba Español: áéíóú ñÑ U$D 120.000", "F2", 12.0, pal.white);
         doc.push_page(pg.finish());
         let bytes = doc.build_bytes();
         assert!(bytes.starts_with(b"%PDF-1.4\n"));

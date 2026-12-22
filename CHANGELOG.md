@@ -1,3 +1,10 @@
+## [1.6.0-nightly.4] - 2026-12-22
+### Correcciones críticas de QA (PC + Android) y rediseño integral de PDFs
+- **Capturador de portales WebView (`commands.rs`, `web_scraper.rs`):** Comandos de apertura/cierre pasados a modo asíncrono (`async fn`) eliminando el deadlock de WebView2 en Windows, con User-Agent de escritorio y cierre limpio.
+- **Android — Cámara QR y apertura nativa de PDFs (`release-multiplatform.yml`, `hadron_v150_sync_hub.js`):** Permiso `CAMERA` en manifiesto, solicitud única al iniciar por primera vez + re-solicitud al escanear QR, `WebChromeClient.onPermissionRequest` en `MainActivity.kt`, y copia al caché de `FileProvider` con `ClipData` + `grantUriPermission` para abrir PDFs sin errores.
+- **Contraseña de respaldos `.ZIP` (`hadron_v150_sync_hub.js`, `hadron_api_bridge.js`):** Campo compacto al exportar y modal seguro dentro de la app al restaurar respaldos cifrados.
+- **Limpieza y rediseño editorial de los 2 PDFs (`constants.rs`, `pdf_export.rs`):** Eliminada carpeta de usuario `plantillas/`, estética adaptada al tema activo sin menciones a HADRON, renderizado Markdown de Gemini, fotos filtradas por categoría `General` con layout adaptativo vertical/horizontal, y mejoras en Exposición de Seguimiento.
+
 ## [1.6.0-nightly.1] - 2026-12-21
 ### Sprint A (T-01 y T-02) — Seguridad Base, P2P Confiable en 2 Fases y Vinculación por QR
 - **Saneamiento y seguridad base (`Cargo.toml`, `tauri.conf.json`, `constants.rs`, `commands.rs`):**

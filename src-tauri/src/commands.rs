@@ -2673,15 +2673,17 @@ pub fn cmd_export_pdf(
     kind: String,
     code: String,
     include_broker: Option<bool>,
+    theme: Option<crate::pdf_export::BrandTheme>,
+    map_image_base64: Option<String>,
 ) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
     let cfg = WorkspaceStorage::load_config(&app);
     let norm_kind = kind.trim().to_lowercase();
     let res = match norm_kind.as_str() {
         "commercial" | "shared" | "comercial" => {
-            export_commercial_pdf(&st, &cfg, &code, include_broker)?
+            export_commercial_pdf(&st, &cfg, &code, include_broker, theme, map_image_base64)?
         }
-        "exposure" | "seguimiento" | "exposicion" => export_exposure_pdf(&st, &cfg, &code)?,
+        "exposure" | "seguimiento" | "exposicion" => export_exposure_pdf(&st, &cfg, &code, theme)?,
         _ => {
             return Err(
                 "Formato PDF no soportado. Usar 'commercial' o 'exposure'.".to_string(),
@@ -2892,11 +2894,16 @@ pub fn cmd_p2p_set_auto_sync(app: tauri::AppHandle, enabled: bool) -> Result<Val
 }
 
 #[tauri::command]
-pub fn cmd_scraper_start_queue(
+pub async fn cmd_scraper_start_queue(
     app: tauri::AppHandle,
     urls: Vec<String>,
 ) -> Result<Value, String> {
-    crate::web_scraper::start_queue(&app, urls)
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::web_scraper::start_queue(&app_clone, urls)
+    })
+    .await
+    .map_err(|e| format!("Error iniciando ventana de captura: {e}"))?
 }
 
 #[tauri::command]
@@ -2905,6 +2912,9 @@ pub fn cmd_scraper_status() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn cmd_scraper_close(app: tauri::AppHandle) -> Result<Value, String> {
-    Ok(crate::web_scraper::close_scraper(&app))
+pub async fn cmd_scraper_close(app: tauri::AppHandle) -> Result<Value, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::web_scraper::close_scraper(&app_clone))
+        .await
+        .map_err(|e| format!("Error cerrando ventana de captura: {e}"))
 }

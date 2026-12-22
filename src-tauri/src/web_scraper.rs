@@ -291,6 +291,7 @@ mod desktop_impl {
         .title("HADRON · Capturador de Portales")
         .inner_size(1240.0, 820.0)
         .center()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
         .initialization_script(&init_script);
 
         let win = builder
@@ -301,7 +302,10 @@ mod desktop_impl {
         let app_for_close = app.clone();
         let stop_for_close = stop_flag.clone();
         win.on_window_event(move |event| {
-            if let tauri::WindowEvent::Destroyed = event {
+            if matches!(
+                event,
+                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
+            ) {
                 stop_for_close.store(true, Ordering::SeqCst);
                 let snap_closed = {
                     let mut guard = session_mutex().lock().unwrap_or_else(|e| e.into_inner());

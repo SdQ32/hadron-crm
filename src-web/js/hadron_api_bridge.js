@@ -356,7 +356,7 @@
         password: null
       });
       if (res && res.status === 'password_required') {
-        const pwd = window.prompt('Este respaldo .ZIP está cifrado. Ingresá la contraseña para descifrarlo:');
+        const pwd = await promptBackupPasswordInApp(file.name || 'respaldo.zip');
         if (!pwd) return { status: 'cancelled' };
         res = await window.__TAURI__.core.invoke('cmd_backup_restore_selective_bytes', {
           filename: fname,
@@ -393,7 +393,7 @@
         password: null
       });
       if (res && res.status === 'password_required') {
-        const pwd = window.prompt('Este respaldo .ZIP está cifrado. Ingresá la contraseña para descifrarlo:');
+        const pwd = await promptBackupPasswordInApp(file.name || 'respaldo.zip');
         if (!pwd) return { status: 'cancelled' };
         res = await window.__TAURI__.core.invoke('cmd_backup_restore_bytes', {
           filename: fname,
@@ -670,7 +670,9 @@
         args: {
           kind: 'commercial',
           code: decodeURIComponent(pdfCommercialMatch[1]),
-          includeBroker: typeof (bodyObj && bodyObj.includeBroker) === 'boolean' ? bodyObj.includeBroker : null
+          includeBroker: typeof (bodyObj && bodyObj.includeBroker) === 'boolean' ? bodyObj.includeBroker : null,
+          theme: readActivePdfTheme(),
+          mapImageBase64: (bodyObj && typeof bodyObj.mapImageBase64 === 'string' && bodyObj.mapImageBase64.trim()) ? bodyObj.mapImageBase64.trim() : null
         }
       };
     }
@@ -681,7 +683,9 @@
         args: {
           kind: 'exposure',
           code: decodeURIComponent(pdfExposureMatch[1]),
-          includeBroker: null
+          includeBroker: null,
+          theme: readActivePdfTheme(),
+          mapImageBase64: null
         }
       };
     }
@@ -703,6 +707,43 @@
     return null;
   }
 
+  function cssColorToHex(raw, fallback) {
+    const s = String(raw || '').trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+    if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+      return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
+    }
+    const m = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    if (m) {
+      const hex = [m[1], m[2], m[3]]
+        .map(v => Math.max(0, Math.min(255, Number(v) || 0)).toString(16).padStart(2, '0'))
+        .join('');
+      return '#' + hex.toUpperCase();
+    }
+    return fallback;
+  }
+
+  function readActivePdfTheme() {
+    try {
+      if (typeof document === 'undefined' || !document.documentElement) return null;
+      const cs = getComputedStyle(document.documentElement);
+      const primary = cssColorToHex(cs.getPropertyValue('--bg-surface') || cs.getPropertyValue('--bg-base'), '#1C1C1E');
+      const accent = cssColorToHex(cs.getPropertyValue('--accent-blue'), '#0A84FF');
+      const secondary = cssColorToHex(cs.getPropertyValue('--accent-green'), '#248A3D');
+      return {
+        primary_hex: primary,
+        accent_hex: accent,
+        secondary_hex: secondary,
+        danger_hex: '#E5484D',
+        surface_hex: '#F5F6FA',
+        text_hex: '#1B1D24',
+        muted_hex: '#636875'
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   function hasAndroidNativeBridge() {
     return typeof window !== 'undefined'
       && window.HadronAndroidBridge
@@ -722,12 +763,65 @@
     }
   }
 
+  function promptBackupPasswordInApp(filename) {
+    return new Promise((resolve) => {
+      if (typeof document === 'undefined' || !document.body) {
+        resolve(window.prompt('Este respaldo .ZIP está cifrado. Ingresá la contraseña:') || '');
+        return;
+      }
+      const prev = document.getElementById('hadronBackupPwdModal');
+      if (prev) prev.remove();
+      const overlay = document.createElement('div');
+      overlay.id = 'hadronBackupPwdModal';
+      overlay.style.cssText = 'position:fixed;inset:0;background:rgba(10,12,18,0.82);backdrop-filter:blur(8px);z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:18px;';
+      const safeName = String(filename || 'respaldo.zip').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      overlay.innerHTML = `
+        <form id="hadronBackupPwdForm" style="background:var(--bg-surface,#1c1c1e);color:var(--text-primary,#f5f5f7);max-width:380px;width:100%;border-radius:18px;padding:20px;border:1px solid var(--border-hairline,rgba(255,255,255,0.14));box-shadow:0 24px 60px rgba(0,0,0,0.55);font-family:var(--font-ui,system-ui,sans-serif);">
+          <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--accent-blue,#0a84ff);margin-bottom:4px;">Respaldo Cifrado</div>
+          <h3 style="margin:0 0 6px 0;font-size:15px;font-weight:700;">Ingresá la contraseña</h3>
+          <p style="margin:0 0 12px 0;font-size:12px;color:var(--text-secondary,#98989d);word-break:break-all;">${safeName}</p>
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:14px;">
+            <input id="hadronBackupPwdField" type="password" autocomplete="current-password" placeholder="Contraseña del .ZIP" class="cu-input" style="flex:1;padding:8px 10px;font-size:12.5px;" />
+            <button id="hadronBackupPwdToggle" type="button" class="cu-btn-secondary" style="padding:8px 10px;font-size:11px;">Ver</button>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button id="hadronBackupPwdCancel" type="button" class="cu-btn-secondary" style="padding:7px 12px;font-size:12px;">Cancelar</button>
+            <button type="submit" class="cu-btn-primary" style="padding:7px 14px;font-size:12px;font-weight:600;">Descifrar</button>
+          </div>
+        </form>
+      `;
+      document.body.appendChild(overlay);
+      const input = overlay.querySelector('#hadronBackupPwdField');
+      const toggle = overlay.querySelector('#hadronBackupPwdToggle');
+      const form = overlay.querySelector('#hadronBackupPwdForm');
+      const cancel = overlay.querySelector('#hadronBackupPwdCancel');
+      const finish = (val) => {
+        document.removeEventListener('keydown', onKey);
+        overlay.remove();
+        resolve(val || '');
+      };
+      const onKey = (ev) => { if (ev.key === 'Escape') finish(''); };
+      document.addEventListener('keydown', onKey);
+      toggle.addEventListener('click', () => {
+        const isPwd = input.type === 'password';
+        input.type = isPwd ? 'text' : 'password';
+        toggle.textContent = isPwd ? 'Ocultar' : 'Ver';
+        input.focus();
+      });
+      cancel.addEventListener('click', () => finish(''));
+      overlay.addEventListener('click', (ev) => { if (ev.target === overlay) finish(''); });
+      form.addEventListener('submit', (ev) => { ev.preventDefault(); finish(input.value || ''); });
+      setTimeout(() => { try { input.focus(); } catch (_) {} }, 40);
+    });
+  }
+
   if (typeof window !== 'undefined') {
     window.HadronNativeFiles = {
       hasAndroidBridge: hasAndroidNativeBridge,
       openFile: (path, mime, title) => openAndroidNativeFile(path, mime, 'view', title),
       shareFile: (path, mime, title) => openAndroidNativeFile(path, mime, 'share', title)
     };
+    window.HadronPromptBackupPassword = promptBackupPasswordInApp;
   }
 
   if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
@@ -856,7 +950,7 @@
               ['cmd_backup_restore', 'cmd_backup_restore_selective', 'cmd_backup_restore_bytes', 'cmd_backup_restore_selective_bytes'].includes(route.cmd) &&
               res && res.status === 'password_required'
             ) {
-              const enteredPass = window.prompt('Este respaldo .ZIP está cifrado. Ingresá la contraseña para descifrarlo:');
+              const enteredPass = await promptBackupPasswordInApp(res.filename || 'respaldo.zip');
               if (!enteredPass) return makeJsonResponse({ status: 'cancelled' }, 200);
               const retryArgs = Object.assign({}, route.args, { password: enteredPass });
               if (res.zip_path) retryArgs.zipPath = res.zip_path;
