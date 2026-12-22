@@ -419,9 +419,9 @@ mod tests {
     fn commercial_sanitizer_removes_sensitive_leaks_and_preserves_property_facts() {
         let raw = concat!(
             "Departamento 2 dormitorios en Bv. Oroño 1450, Rosario. 82 m2 totales. Valor U$D 135.000.\n",
-            "Propietario: Juan Pérez (Tel: +54 9 341 512-3456)\n",
+            "Propietario: Juan Pérez (Tel: +54 9 11 5555-0199)\n",
             "Nota interna: baja hasta 125.000 si paga contado.\n",
-            "Contacto agente: ventas@ejemplo.com.ar o 0341-421-9876 / wa.me/5493415123456\n",
+            "Contacto agente: ventas@ejemplo.com.ar o 011-5555-0198 / wa.me/5491155550199\n",
             "Código RAIZ-2286 [PRIVADO: llaves en portería]. Luminoso con balcón al frente."
         );
         let rep = sanitize_commercial_field(raw);
@@ -431,7 +431,7 @@ mod tests {
         assert!(rep.cleaned.contains("135.000"));
         assert!(rep.cleaned.contains("Luminoso con balcón al frente."));
         assert!(!rep.cleaned.contains("Juan Pérez"));
-        assert!(!rep.cleaned.contains("512-3456"));
+        assert!(!rep.cleaned.contains("5555-0199"));
         assert!(!rep.cleaned.contains("ventas@ejemplo.com.ar"));
         assert!(!rep.cleaned.contains("RAIZ-2286"));
         assert!(!rep.cleaned.contains("llaves en portería"));

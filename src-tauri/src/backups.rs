@@ -510,6 +510,9 @@ pub fn restore_manual_backup_bytes(
             p2p_secret_hex: current_cfg.p2p_secret_hex,
             p2p_paired_peers: current_cfg.p2p_paired_peers,
             p2p_auto_sync: current_cfg.p2p_auto_sync,
+            backup_encrypt_default: current_cfg.backup_encrypt_default,
+            vault_key_salt_hex: current_cfg.vault_key_salt_hex,
+            vault_key_check_hash: current_cfg.vault_key_check_hash,
         };
         if WorkspaceStorage::save_config(app_handle, &merged_cfg).is_ok() {
             config_restored = true;
@@ -956,6 +959,9 @@ pub fn restore_selective_backup_bytes(
                 p2p_secret_hex: current_cfg.p2p_secret_hex,
                 p2p_paired_peers: current_cfg.p2p_paired_peers,
                 p2p_auto_sync: current_cfg.p2p_auto_sync,
+                backup_encrypt_default: current_cfg.backup_encrypt_default,
+                vault_key_salt_hex: current_cfg.vault_key_salt_hex,
+                vault_key_check_hash: current_cfg.vault_key_check_hash,
             };
             if WorkspaceStorage::save_config(app_handle, &merged_cfg).is_ok() {
                 config_restored = true;
