@@ -1405,6 +1405,153 @@ pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Envuelve un backup `.ZIP` en un sobre `.ZIP` portable cifrado con contraseña (`HENC1`:
+/// PBKDF2-HMAC-SHA256 + ChaCha20 + HMAC-SHA256), ocultando tanto datos como nombres de archivos.
+pub fn wrap_backup_zip_encrypted(inner_zip_bytes: &[u8], password: &str) -> Result<Vec<u8>, String> {
+    let sealed = crate::security::seal_bytes_with_password(inner_zip_bytes, password)?;
+    let mut out_buf: Vec<u8> = Vec::with_capacity(sealed.len() + 1024);
+    {
+        let cursor = Cursor::new(&mut out_buf);
+        let mut zf = ZipWriter::new(cursor);
+        let opts_stored =
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        let opts_deflated =
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+
+        let manifest = json!({
+            "format": "hadron_encrypted_zip_v1",
+            "encrypted": true,
+            "kdf": "PBKDF2-HMAC-SHA256",
+            "cipher": "ChaCha20-HMAC-SHA256",
+            "app_version": APP_VERSION,
+            "created_at": Local::now().to_rfc3339(),
+            "payload": crate::security::ENCRYPTED_BACKUP_PAYLOAD_NAME
+        });
+        let manifest_bytes = serde_json::to_string_pretty(&manifest)
+            .unwrap_or_default()
+            .into_bytes();
+        zf.start_file(crate::security::ENCRYPTED_BACKUP_MANIFEST_NAME, opts_deflated)
+            .map_err(|e| e.to_string())?;
+        zf.write_all(&manifest_bytes).map_err(|e| e.to_string())?;
+
+        zf.start_file(crate::security::ENCRYPTED_BACKUP_PAYLOAD_NAME, opts_stored)
+            .map_err(|e| e.to_string())?;
+        zf.write_all(&sealed).map_err(|e| e.to_string())?;
+
+        let readme = concat!(
+            "RESPALDO CIFRADO — HADRON CRM\n",
+            "=============================\n\n",
+            "Este archivo .ZIP está protegido con contraseña (ChaCha20 + PBKDF2-HMAC-SHA256 + HMAC-SHA256).\n",
+            "Para restaurarlo, importalo desde HADRON CRM e ingresá la contraseña elegida al exportarlo.\n"
+        );
+        zf.start_file("LEEME_CIFRADO.txt", opts_deflated)
+            .map_err(|e| e.to_string())?;
+        zf.write_all(readme.as_bytes()).map_err(|e| e.to_string())?;
+        zf.finish().map_err(|e| e.to_string())?;
+    }
+    Ok(out_buf)
+}
+
+/// Detecta si un `.ZIP` corresponde a un respaldo cifrado `hadron_encrypted_zip_v1`.
+/// Si no está cifrado, devuelve los bytes originales sin cambios (100 % retrocompatible).
+pub fn unwrap_backup_zip_if_encrypted(
+    zip_bytes: &[u8],
+    password: Option<&str>,
+) -> Result<(Vec<u8>, bool), String> {
+    let cursor = Cursor::new(zip_bytes);
+    let mut archive =
+        ZipArchive::new(cursor).map_err(|e| format!("El archivo no es un .ZIP válido: {e}"))?;
+
+    let mut enc_entry_idx: Option<usize> = None;
+    for i in 0..archive.len() {
+        if let Ok(entry) = archive.by_index(i) {
+            if let Ok(name) = entry.name() {
+                if name == crate::security::ENCRYPTED_BACKUP_PAYLOAD_NAME
+                    || name.ends_with(&format!("/{}", crate::security::ENCRYPTED_BACKUP_PAYLOAD_NAME))
+                {
+                    enc_entry_idx = Some(i);
+                    break;
+                }
+            }
+        }
+    }
+
+    let Some(idx) = enc_entry_idx else {
+        return Ok((zip_bytes.to_vec(), false));
+    };
+
+    let pass = password.map(str::trim).unwrap_or("");
+    if pass.is_empty() {
+        return Err(crate::security::ENCRYPTED_PASSWORD_REQUIRED_ERR.to_string());
+    }
+    let mut entry = archive.by_index(idx).map_err(|e| e.to_string())?;
+    let mut sealed = Vec::new();
+    entry
+        .read_to_end(&mut sealed)
+        .map_err(|e| format!("No se pudo leer el bloque cifrado: {e}"))?;
+    let plain = crate::security::open_bytes_with_password(&sealed, pass)?;
+    Ok((plain, true))
+}
+
+/// Genera un respaldo `.ZIP` manual con cifrado opcional por contraseña.
+pub fn create_manual_backup_zip_with_password(
+    st: &WorkspaceStorage,
+    cfg: Option<&HadronConfig>,
+    password: Option<&str>,
+) -> Result<(PathBuf, usize, Vec<u8>, bool), String> {
+    let (zip_path, count, bytes) = create_manual_backup_zip_with_bytes(st, cfg)?;
+    let pass = password.map(str::trim).unwrap_or("");
+    if pass.is_empty() {
+        return Ok((zip_path, count, bytes, false));
+    }
+    let enc_bytes = wrap_backup_zip_encrypted(&bytes, pass)?;
+    let enc_name = zip_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(|s| format!("{s}_CIFRADO.zip"))
+        .unwrap_or_else(|| "BACKUP_HADRON_CIFRADO.zip".to_string());
+    let enc_path = zip_path
+        .parent()
+        .unwrap_or(&st.root)
+        .join(&enc_name);
+    atomic_write_bytes(&enc_path, &enc_bytes)?;
+    if enc_path != zip_path {
+        let _ = fs::remove_file(&zip_path);
+    }
+    Ok((enc_path, count, enc_bytes, true))
+}
+
+pub fn restore_manual_backup_bytes_with_password(
+    zip_bytes: &[u8],
+    source_name: &str,
+    password: Option<&str>,
+    st: &WorkspaceStorage,
+    app: Option<&tauri::AppHandle>,
+) -> Result<Value, String> {
+    let (plain, was_encrypted) = unwrap_backup_zip_if_encrypted(zip_bytes, password)?;
+    let mut res = restore_manual_backup_bytes(&plain, source_name, st, app)?;
+    if let Some(obj) = res.as_object_mut() {
+        obj.insert("was_encrypted".into(), json!(was_encrypted));
+    }
+    Ok(res)
+}
+
+pub fn restore_selective_backup_bytes_with_password(
+    zip_bytes: &[u8],
+    source_name: &str,
+    modules: &[String],
+    mode: &str,
+    password: Option<&str>,
+    st: &WorkspaceStorage,
+    app: Option<&tauri::AppHandle>,
+) -> Result<Value, String> {
+    let (plain, was_encrypted) = unwrap_backup_zip_if_encrypted(zip_bytes, password)?;
+    let mut res = restore_selective_backup_bytes(&plain, source_name, modules, mode, st, app)?;
+    if let Some(obj) = res.as_object_mut() {
+        obj.insert("was_encrypted".into(), json!(was_encrypted));
+    }
+    Ok(res)
+}
 
 #[cfg(test)]
 mod tests {

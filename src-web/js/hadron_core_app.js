@@ -2503,8 +2503,45 @@
         return url;
       }
 
-      document.getElementById('btnClientPdf').addEventListener('click', () => {
+      document.getElementById('btnClientPdf').addEventListener('click', async () => {
         const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
+
+        // Motor PDF binario real (application/pdf) en Windows, macOS, Linux y Android
+        if (typeof window !== 'undefined' && window.__TAURI__ && (p.code || p.id)) {
+          try {
+            const key = encodeURIComponent(p.code || p.id);
+            const resp = await fetch(`/api/export/pdf-exposure/${key}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({})
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || data.status !== 'ok') {
+              throw new Error(data.detail || data.message || 'No se pudo generar el PDF de Exposición.');
+            }
+            refreshExportsHistory();
+            const isMobile = document.documentElement.dataset.viewport === 'mobile' || document.body.classList.contains('hadron-mobile');
+            if (isMobile) {
+              toast(`PDF Exposición listo (2 pág.): ${data.filename || 'Exposicion.pdf'}`, 'success');
+            } else {
+              if (data.path) {
+                try {
+                  await fetch('/api/open-path', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: data.path, reveal: false })
+                  });
+                } catch (_) {}
+              }
+              toast(`PDF Exposición guardado en exportaciones (${data.filename || 'Exposicion.pdf'}).`, 'success');
+            }
+            return;
+          } catch (err) {
+            toast('Error generando PDF de Exposición: ' + String(err && err.message ? err.message : err), 'error');
+            return;
+          }
+        }
+
         const m = computeMetrics(p), t = p.tracking || {};
         const today = window.fmtHadronDate ? window.fmtHadronDate(new Date()) : new Date().toLocaleDateString('es-AR');
         const convVisInq = m.totalVisits > 0 ? ((m.totalInq / m.totalVisits) * 100).toFixed(2) : '0.00';
@@ -2627,39 +2664,7 @@
             setTimeout(restoreTitle, 1500);
           }, 160);
         };
-        if (document.documentElement.dataset.viewport === 'mobile' || document.body.classList.contains('hadron-mobile')) {
-          (async () => {
-            try {
-              const printEl = document.getElementById('printArea');
-              const fname = `${safeAddressFile}.html`;
-              const fullDoc = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${esc(cleanAddressTitle)}</title><style>body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#fff;color:#111;margin:0;padding:16px;} .cu-p-card{border:1px solid #d1d1d6;border-radius:10px;background:#fff;} @media print{.no-print{display:none!important;}}</style></head><body><div class="no-print" style="margin-bottom:12px;text-align:right;"><button onclick="window.print()" style="background:#0a84ff;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-weight:700;">Guardar / Imprimir PDF</button></div>${printEl ? printEl.innerHTML : ''}</body></html>`;
-              try {
-                const b64 = btoa(unescape(encodeURIComponent(fullDoc)));
-                await fetch('/api/mobile/save-doc', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ subdir: 'pdfs', filename: fname, contentBase64: b64 })
-                });
-              } catch (_) {}
-              const blob = new Blob([fullDoc], { type: 'text/html;charset=utf-8' });
-              const file = new File([blob], fname, { type: 'text/html' });
-              if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                await navigator.share({ title: cleanAddressTitle, files: [file] });
-              } else {
-                const u = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = u; a.download = fname;
-                document.body.appendChild(a); a.click();
-                setTimeout(() => { a.remove(); URL.revokeObjectURL(u); }, 2500);
-              }
-              toast('Exposición guardada en Documentos/HADRON/pdfs/ para compartir o imprimir a PDF.', 'success');
-            } catch (_) {
-              printWithAddressTitle();
-            }
-          })();
-        } else {
-          printWithAddressTitle();
-        }
+        printWithAddressTitle();
       });
 
       

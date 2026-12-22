@@ -1,3 +1,14 @@
+## [1.6.0-nightly.1] - 2026-12-21
+### Sprint A (T-01 y T-02) — Seguridad Base, P2P Confiable en 2 Fases y Vinculación por QR
+- **Saneamiento y seguridad base (`Cargo.toml`, `tauri.conf.json`, `constants.rs`, `commands.rs`):**
+  - Resuelto conflicto Git en `Cargo.toml` y sincronizado SemVer `1.6.0-nightly.1` en los 5 archivos del repositorio.
+  - Activada Content Security Policy (CSP) en `tauri.conf.json` y lista blanca estricta de esquemas (`http`, `https`, `mailto`, `tel`) en `cmd_open_url`.
+- **Motor P2P Iroh confiable y QR (`p2p_sync.rs`, `hadron_v150_sync_hub.js`, `hadron_v160_qr.js`):**
+  - Refresco instantáneo de dispositivos vinculados en ambos equipos mediante evento IPC `hadron:p2p-changed` y retorno inmediato de `paired_peers`.
+  - Corregido el estado trabado en *"App cerrada / En espera"* al limpiar `last_offline_peers` en sincronizaciones entrantes y distinguir timeouts de transferencia de dispositivos apagados.
+  - Protocolo en 2 fases retrocompatible: convergencia inicial completa al vincular (reportando error real si falla en vez de silenciarlo) y sonda liviana de 0 bytes cuando no hay cambios locales.
+  - Nueva vinculación por **código QR 100 % offline** (generador SVG local + escáner por cámara `BarcodeDetector` en PC y Android).
+
 ## [1.5.1] - 2026-12-21 (Versión Estable)
 ### Sincronización P2P definitiva, Tombstones de borrado y UX Móvil
 - **Sincronización de tareas y borrados propagados (`storage.rs`, `backups.rs`, `p2p_sync.rs`, `hadron_v7_tasks_events.js`):**

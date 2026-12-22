@@ -232,21 +232,143 @@ jobs:
                       )
               if "usesCleartextTraffic" not in xml:
                   xml = xml.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+              if "hadron.fileprovider" not in xml and "</application>" in xml:
+                  provider_xml = (
+                      '        <provider\n'
+                      '            android:name="androidx.core.content.FileProvider"\n'
+                      '            android:authorities="${applicationId}.hadron.fileprovider"\n'
+                      '            android:exported="false"\n'
+                      '            android:grantUriPermissions="true">\n'
+                      '            <meta-data\n'
+                      '                android:name="android.support.FILE_PROVIDER_PATHS"\n'
+                      '                android:resource="@xml/hadron_file_paths" />\n'
+                      '        </provider>\n'
+                      '    </application>'
+                  )
+                  xml = xml.replace("</application>", provider_xml, 1)
               manifest.write_text(xml, encoding="utf-8")
-              print("[OK] AndroidManifest.xml parcheado con permisos Wi-Fi/Multicast y cleartext LAN")
+              print("[OK] AndroidManifest.xml parcheado con permisos Wi-Fi/Multicast, cleartext LAN y FileProvider")
+
+          fp_xml = pathlib.Path("gen/android/app/src/main/res/xml/hadron_file_paths.xml")
+          fp_xml.parent.mkdir(parents=True, exist_ok=True)
+          fp_xml.write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<paths xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <files-path name="hadron_files" path="." />\n'
+              '    <cache-path name="hadron_cache" path="." />\n'
+              '    <external-files-path name="hadron_ext_files" path="." />\n'
+              '    <external-path name="hadron_external" path="." />\n'
+              '</paths>\n',
+              encoding="utf-8",
+          )
+          print("[OK] hadron_file_paths.xml creado para FileProvider")
 
           for kt in pathlib.Path("gen/android/app/src/main/java").rglob("MainActivity.kt"):
               src = kt.read_text(encoding="utf-8")
-              if "MulticastLock" not in src:
+              if "HadronAndroidBridge" not in src:
                   pkg_match = re.match(r"(package\s+[^\n]+\n)", src)
                   pkg_line = pkg_match.group(1) if pkg_match else ""
                   patched = (
                       f"{pkg_line}"
                       "import android.content.Context\n"
+                      "import android.content.Intent\n"
                       "import android.net.wifi.WifiManager\n"
-                      "import android.os.Bundle\n\n"
+                      "import android.os.Bundle\n"
+                      "import android.webkit.JavascriptInterface\n"
+                      "import android.webkit.WebView\n"
+                      "import androidx.core.content.FileProvider\n"
+                      "import java.io.File\n\n"
+                      "class HadronNativeBridge(private val activity: MainActivity) {\n"
+                      "  private fun guessMime(path: String, fallback: String): String {\n"
+                      "    val clean = fallback.trim()\n"
+                      "    if (clean.isNotEmpty() && clean != \"*/*\") return clean\n"
+                      "    val lower = path.lowercase()\n"
+                      "    return when {\n"
+                      "      lower.endsWith(\".pdf\") -> \"application/pdf\"\n"
+                      "      lower.endsWith(\".xlsx\") -> \"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\"\n"
+                      "      lower.endsWith(\".xls\") -> \"application/vnd.ms-excel\"\n"
+                      "      lower.endsWith(\".zip\") -> \"application/zip\"\n"
+                      "      lower.endsWith(\".csv\") -> \"text/csv\"\n"
+                      "      lower.endsWith(\".txt\") -> \"text/plain\"\n"
+                      "      else -> \"*/*\"\n"
+                      "    }\n"
+                      "  }\n\n"
+                      "  private fun resolveUri(path: String): android.net.Uri {\n"
+                      "    val src = File(path)\n"
+                      "    if (!src.exists() || !src.isFile) {\n"
+                      "      throw IllegalArgumentException(\"Archivo no encontrado: $path\")\n"
+                      "    }\n"
+                      "    val authority = \"${activity.packageName}.hadron.fileprovider\"\n"
+                      "    return try {\n"
+                      "      FileProvider.getUriForFile(activity, authority, src)\n"
+                      "    } catch (_: IllegalArgumentException) {\n"
+                      "      val stageDir = File(activity.cacheDir, \"hadron_open\")\n"
+                      "      stageDir.mkdirs()\n"
+                      "      val staged = File(stageDir, src.name)\n"
+                      "      src.copyTo(staged, overwrite = true)\n"
+                      "      FileProvider.getUriForFile(activity, authority, staged)\n"
+                      "    }\n"
+                      "  }\n\n"
+                      "  @JavascriptInterface\n"
+                      "  fun isAvailable(): Boolean = true\n\n"
+                      "  @JavascriptInterface\n"
+                      "  fun openFile(path: String, mimeType: String): String {\n"
+                      "    return try {\n"
+                      "      val uri = resolveUri(path)\n"
+                      "      val mime = guessMime(path, mimeType)\n"
+                      "      val intent = Intent(Intent.ACTION_VIEW).apply {\n"
+                      "        setDataAndType(uri, mime)\n"
+                      "        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)\n"
+                      "      }\n"
+                      "      activity.runOnUiThread {\n"
+                      "        try {\n"
+                      "          activity.startActivity(intent)\n"
+                      "        } catch (_: Throwable) {\n"
+                      "          try {\n"
+                      "            activity.startActivity(Intent.createChooser(intent, \"Abrir con...\"))\n"
+                      "          } catch (_: Throwable) {}\n"
+                      "        }\n"
+                      "      }\n"
+                      "      \"{\\\"status\\\":\\\"ok\\\",\\\"action\\\":\\\"view\\\",\\\"mime\\\":\\\"$mime\\\"}\"\n"
+                      "    } catch (e: Throwable) {\n"
+                      "      val msg = (e.message ?: \"Error al abrir archivo\").replace(\"\\\"\", \"'\")\n"
+                      "      \"{\\\"status\\\":\\\"error\\\",\\\"message\\\":\\\"$msg\\\"}\"\n"
+                      "    }\n"
+                      "  }\n\n"
+                      "  @JavascriptInterface\n"
+                      "  fun shareFile(path: String, mimeType: String, title: String): String {\n"
+                      "    return try {\n"
+                      "      val uri = resolveUri(path)\n"
+                      "      val mime = guessMime(path, mimeType)\n"
+                      "      val shareIntent = Intent(Intent.ACTION_SEND).apply {\n"
+                      "        type = mime\n"
+                      "        putExtra(Intent.EXTRA_STREAM, uri)\n"
+                      "        if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)\n"
+                      "        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)\n"
+                      "      }\n"
+                      "      val chooser = Intent.createChooser(shareIntent, if (title.isNotBlank()) title else \"Compartir archivo\").apply {\n"
+                      "        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)\n"
+                      "      }\n"
+                      "      activity.runOnUiThread {\n"
+                      "        try {\n"
+                      "          activity.startActivity(chooser)\n"
+                      "        } catch (_: Throwable) {}\n"
+                      "      }\n"
+                      "      \"{\\\"status\\\":\\\"ok\\\",\\\"action\\\":\\\"share\\\",\\\"mime\\\":\\\"$mime\\\"}\"\n"
+                      "    } catch (e: Throwable) {\n"
+                      "      val msg = (e.message ?: \"Error al compartir archivo\").replace(\"\\\"\", \"'\")\n"
+                      "      \"{\\\"status\\\":\\\"error\\\",\\\"message\\\":\\\"$msg\\\"}\"\n"
+                      "    }\n"
+                      "  }\n"
+                      "}\n\n"
                       "class MainActivity : TauriActivity() {\n"
                       "  private var multicastLock: WifiManager.MulticastLock? = null\n\n"
+                      "  override fun onWebViewCreate(webView: WebView) {\n"
+                      "    super.onWebViewCreate(webView)\n"
+                      "    try {\n"
+                      "      webView.addJavascriptInterface(HadronNativeBridge(this), \"HadronAndroidBridge\")\n"
+                      "    } catch (_: Throwable) {}\n"
+                      "  }\n\n"
                       "  override fun onCreate(savedInstanceState: Bundle?) {\n"
                       "    super.onCreate(savedInstanceState)\n"
                       "    try {\n"
@@ -266,7 +388,7 @@ jobs:
                       "}\n"
                   )
                   kt.write_text(patched, encoding="utf-8")
-                  print(f"[OK] {kt} parcheado con WifiManager.MulticastLock")
+                  print(f"[OK] {kt} parcheado con WifiManager.MulticastLock y HadronAndroidBridge (ACTION_VIEW/FileProvider)")
           PYEOF
           cargo tauri icon icons/icon.png
           cargo tauri android build --apk

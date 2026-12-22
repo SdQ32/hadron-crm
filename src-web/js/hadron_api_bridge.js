@@ -346,12 +346,27 @@
       if (window.HadronSetLoading) {
         window.HadronSetLoading(true, 'Restaurando módulos seleccionados...', 'Verificando SHA-256 y aplicando cambios en SQLite', 62, 'Paso 3 de 4 · Escribiendo en base de datos');
       }
-      return await window.__TAURI__.core.invoke('cmd_backup_restore_selective_bytes', {
-        filename: file.name || 'backup.zip',
-        zipBase64: arrayBufferToBase64(buf),
+      const b64 = arrayBufferToBase64(buf);
+      const fname = file.name || 'backup.zip';
+      let res = await window.__TAURI__.core.invoke('cmd_backup_restore_selective_bytes', {
+        filename: fname,
+        zipBase64: b64,
         modules: Array.isArray(modules) ? modules : [],
-        mode: mode || 'merge'
+        mode: mode || 'merge',
+        password: null
       });
+      if (res && res.status === 'password_required') {
+        const pwd = window.prompt('Este respaldo .ZIP está cifrado. Ingresá la contraseña para descifrarlo:');
+        if (!pwd) return { status: 'cancelled' };
+        res = await window.__TAURI__.core.invoke('cmd_backup_restore_selective_bytes', {
+          filename: fname,
+          zipBase64: b64,
+          modules: Array.isArray(modules) ? modules : [],
+          mode: mode || 'merge',
+          password: pwd
+        });
+      }
+      return res;
     } catch (err) {
       return { detail: String(err || 'Error en recuperación selectiva') };
     }
@@ -370,10 +385,23 @@
       if (window.HadronSetLoading) {
         window.HadronSetLoading(true, 'Restaurando respaldo completo...', 'Verificando SHA-256 y restaurando SQLite, fotos, notas, inmobiliaria y diccionario', 64, 'Paso 3 de 4 · Desempaquetando y migrando datos');
       }
-      return await window.__TAURI__.core.invoke('cmd_backup_restore_bytes', {
-        filename: file.name || 'backup.zip',
-        zipBase64: arrayBufferToBase64(buf)
+      const b64 = arrayBufferToBase64(buf);
+      const fname = file.name || 'backup.zip';
+      let res = await window.__TAURI__.core.invoke('cmd_backup_restore_bytes', {
+        filename: fname,
+        zipBase64: b64,
+        password: null
       });
+      if (res && res.status === 'password_required') {
+        const pwd = window.prompt('Este respaldo .ZIP está cifrado. Ingresá la contraseña para descifrarlo:');
+        if (!pwd) return { status: 'cancelled' };
+        res = await window.__TAURI__.core.invoke('cmd_backup_restore_bytes', {
+          filename: fname,
+          zipBase64: b64,
+          password: pwd
+        });
+      }
+      return res;
     } catch (err) {
       return { detail: String(err || 'Error restaurando ZIP en Android') };
     }
@@ -468,8 +496,17 @@
     if (url === '/api/logs/export' && m === 'POST') return { cmd: 'cmd_export_logs', args: {} };
     if (url === '/api/notifications/due' && m === 'GET') return { cmd: 'cmd_notifications_due', args: {} };
     if (url === '/api/notifications/send' && m === 'POST') return { cmd: 'cmd_send_native_notification', args: { title: (bodyObj && bodyObj.title) || '', body: (bodyObj && bodyObj.body) || '' } };
-    if (url === '/api/backup/export' && m === 'POST') return { cmd: 'cmd_backup_export', args: {} };
-    if (url === '/api/backup/restore' && m === 'POST') return { cmd: 'cmd_backup_restore', args: {} };
+    if (url === '/api/backup/export' && m === 'POST') return {
+      cmd: 'cmd_backup_export',
+      args: { password: (bodyObj && bodyObj.password) ? String(bodyObj.password) : null }
+    };
+    if (url === '/api/backup/restore' && m === 'POST') return {
+      cmd: 'cmd_backup_restore',
+      args: {
+        password: (bodyObj && bodyObj.password) ? String(bodyObj.password) : null,
+        zipPath: (bodyObj && bodyObj.zipPath) ? String(bodyObj.zipPath) : null
+      }
+    };
     if (url === '/api/sync/preview' && m === 'POST') return { cmd: 'cmd_sync_preview_zip', args: {} };
     if (url === '/api/sync/preview-bytes' && m === 'POST') return {
       cmd: 'cmd_sync_preview_bytes',
@@ -492,14 +529,17 @@
         filename: (bodyObj && bodyObj.filename) || 'sync_package.zip',
         zipBase64: (bodyObj && bodyObj.zipBase64) || '',
         modules: (bodyObj && Array.isArray(bodyObj.modules)) ? bodyObj.modules : [],
-        mode: (bodyObj && bodyObj.mode) || 'smart_merge'
+        mode: (bodyObj && bodyObj.mode) || 'smart_merge',
+        password: (bodyObj && bodyObj.password) ? String(bodyObj.password) : null
       }
     };
     if (url === '/api/backup/restore-selective' && m === 'POST') return {
       cmd: 'cmd_backup_restore_selective',
       args: {
         modules: Array.isArray(bodyObj && bodyObj.modules) ? bodyObj.modules : [],
-        mode: (bodyObj && bodyObj.mode) || 'merge'
+        mode: (bodyObj && bodyObj.mode) || 'merge',
+        password: (bodyObj && bodyObj.password) ? String(bodyObj.password) : null,
+        zipPath: (bodyObj && bodyObj.zipPath) ? String(bodyObj.zipPath) : null
       }
     };
     if (url === '/api/storage/optimize' && m === 'POST') return { cmd: 'cmd_optimize_storage', args: {} };
@@ -613,7 +653,6 @@
     if (url === '/api/p2p/sync-now' && m === 'POST') return { cmd: 'cmd_p2p_sync_now', args: {} };
     if (url === '/api/p2p/unpair' && m === 'POST') return { cmd: 'cmd_p2p_unpair', args: { endpointId: String((bodyObj && bodyObj.endpointId) || '') } };
     if (url === '/api/p2p/auto-sync' && m === 'POST') return { cmd: 'cmd_p2p_set_auto_sync', args: { enabled: Boolean(bodyObj && bodyObj.enabled) } };
-    if (url === '/api/mobile/save-doc' && m === 'POST') return { cmd: 'cmd_save_mobile_document', args: { subdir: String((bodyObj && bodyObj.subdir) || 'pdfs'), filename: String((bodyObj && bodyObj.filename) || 'documento.html'), contentBase64: String((bodyObj && bodyObj.contentBase64) || '') } };
     if (url === '/api/export/excel-calendar' && m === 'POST') return { cmd: 'cmd_export_excel', args: { kind: 'calendar', code: '' } };
     if (url === '/api/export/excel-clients' && m === 'POST') return { cmd: 'cmd_export_excel', args: { kind: 'clients', code: '' } };
     if (url === '/api/export/excel-inquiries' && m === 'POST') return { cmd: 'cmd_export_excel', args: { kind: 'inquiries', code: '' } };
@@ -624,8 +663,71 @@
     if (clientExcelMatch && m === 'POST') {
       return { cmd: 'cmd_export_excel', args: { kind: 'client', code: decodeURIComponent(clientExcelMatch[1]) } };
     }
+    const pdfCommercialMatch = url.match(/^\/api\/export\/pdf-commercial\/(.+)$/);
+    if (pdfCommercialMatch && m === 'POST') {
+      return {
+        cmd: 'cmd_export_pdf',
+        args: {
+          kind: 'commercial',
+          code: decodeURIComponent(pdfCommercialMatch[1]),
+          includeBroker: typeof (bodyObj && bodyObj.includeBroker) === 'boolean' ? bodyObj.includeBroker : null
+        }
+      };
+    }
+    const pdfExposureMatch = url.match(/^\/api\/export\/pdf-exposure\/(.+)$/);
+    if (pdfExposureMatch && m === 'POST') {
+      return {
+        cmd: 'cmd_export_pdf',
+        args: {
+          kind: 'exposure',
+          code: decodeURIComponent(pdfExposureMatch[1]),
+          includeBroker: null
+        }
+      };
+    }
+
+    // Scraper WebView nativo aislado (Sprint B · T-05/T-06)
+    if (url === '/api/scraper/start' && m === 'POST') {
+      return {
+        cmd: 'cmd_scraper_start_queue',
+        args: { urls: Array.isArray(bodyObj && bodyObj.urls) ? bodyObj.urls : [] }
+      };
+    }
+    if (url === '/api/scraper/status' && m === 'GET') {
+      return { cmd: 'cmd_scraper_status', args: {} };
+    }
+    if (url === '/api/scraper/close' && m === 'POST') {
+      return { cmd: 'cmd_scraper_close', args: {} };
+    }
 
     return null;
+  }
+
+  function hasAndroidNativeBridge() {
+    return typeof window !== 'undefined'
+      && window.HadronAndroidBridge
+      && typeof window.HadronAndroidBridge.openFile === 'function';
+  }
+
+  function openAndroidNativeFile(path, mime, mode, title) {
+    if (!hasAndroidNativeBridge() || !path) return { ok: false, reason: 'no_bridge' };
+    try {
+      const raw = mode === 'share' && typeof window.HadronAndroidBridge.shareFile === 'function'
+        ? window.HadronAndroidBridge.shareFile(String(path), String(mime || '*/*'), String(title || 'Compartir archivo'))
+        : window.HadronAndroidBridge.openFile(String(path), String(mime || '*/*'));
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return { ok: Boolean(parsed && parsed.status === 'ok'), result: parsed };
+    } catch (err) {
+      return { ok: false, reason: String(err && err.message ? err.message : err) };
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.HadronNativeFiles = {
+      hasAndroidBridge: hasAndroidNativeBridge,
+      openFile: (path, mime, title) => openAndroidNativeFile(path, mime, 'view', title),
+      shareFile: (path, mime, title) => openAndroidNativeFile(path, mime, 'share', title)
+    };
   }
 
   if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
@@ -683,25 +785,82 @@
               delete res.zip_base64;
             }
 
-            if (route.cmd === 'cmd_export_excel' && res && res.xlsx_base64) {
-              try {
-                const bytes = base64ToUint8Array(res.xlsx_base64);
-                const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-                const blob = new Blob([bytes], { type: mime });
-                const file = new File([blob], res.filename || 'HADRON_Export.xlsx', { type: mime });
-                if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                  await navigator.share({ title: res.filename || 'Excel HADRON', files: [file] });
-                } else {
-                  const dlUrl = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = dlUrl;
-                  a.download = res.filename || 'HADRON_Export.xlsx';
-                  document.body.appendChild(a);
-                  a.click();
-                  setTimeout(() => { a.remove(); URL.revokeObjectURL(dlUrl); }, 2500);
-                }
-              } catch (_) {}
+            if (route.cmd === 'cmd_open_path' && res && res.mobile_local_path) {
+              const nativeAttempt = openAndroidNativeFile(
+                res.mobile_local_path,
+                res.mime || '*/*',
+                res.action || 'view',
+                ''
+              );
+              res = Object.assign({}, res, { android_native_opened: nativeAttempt.ok });
+            }
+
+            if (route.cmd === 'cmd_export_excel' && res && (res.xlsx_base64 || res.path)) {
+              const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+              const openedNative = hasAndroidNativeBridge() && res.path
+                ? openAndroidNativeFile(res.path, mime, 'view', res.filename || 'Excel HADRON').ok
+                : false;
+              if (!openedNative && res.xlsx_base64) {
+                try {
+                  const bytes = base64ToUint8Array(res.xlsx_base64);
+                  const blob = new Blob([bytes], { type: mime });
+                  const file = new File([blob], res.filename || 'HADRON_Export.xlsx', { type: mime });
+                  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({ title: res.filename || 'Excel HADRON', files: [file] });
+                  } else {
+                    const dlUrl = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = dlUrl;
+                    a.download = res.filename || 'HADRON_Export.xlsx';
+                    document.body.appendChild(a);
+                    a.click();
+                    setTimeout(() => { a.remove(); URL.revokeObjectURL(dlUrl); }, 2500);
+                  }
+                } catch (_) {}
+              }
+              if (openedNative) res = Object.assign({}, res, { android_native_opened: true });
               delete res.xlsx_base64;
+            }
+
+            if (route.cmd === 'cmd_export_pdf' && res && (res.pdf_base64 || res.path)) {
+              const mime = 'application/pdf';
+              const openedNative = hasAndroidNativeBridge() && res.path
+                ? openAndroidNativeFile(res.path, mime, 'view', res.filename || 'PDF HADRON').ok
+                : false;
+              if (!openedNative && res.pdf_base64) {
+                try {
+                  const bytes = base64ToUint8Array(res.pdf_base64);
+                  const blob = new Blob([bytes], { type: mime });
+                  const fname = res.filename || 'HADRON.pdf';
+                  const file = new File([blob], fname, { type: mime });
+                  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({ title: fname, files: [file] });
+                  } else {
+                    const dlUrl = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = dlUrl;
+                    a.download = fname;
+                    document.body.appendChild(a);
+                    a.click();
+                    setTimeout(() => { a.remove(); URL.revokeObjectURL(dlUrl); }, 2500);
+                  }
+                } catch (_) {}
+              }
+              if (openedNative) {
+                res = Object.assign({}, res, { android_native_opened: true });
+              }
+              delete res.pdf_base64;
+            }
+
+            if (
+              ['cmd_backup_restore', 'cmd_backup_restore_selective', 'cmd_backup_restore_bytes', 'cmd_backup_restore_selective_bytes'].includes(route.cmd) &&
+              res && res.status === 'password_required'
+            ) {
+              const enteredPass = window.prompt('Este respaldo .ZIP está cifrado. Ingresá la contraseña para descifrarlo:');
+              if (!enteredPass) return makeJsonResponse({ status: 'cancelled' }, 200);
+              const retryArgs = Object.assign({}, route.args, { password: enteredPass });
+              if (res.zip_path) retryArgs.zipPath = res.zip_path;
+              res = await window.__TAURI__.core.invoke(route.cmd, retryArgs);
             }
 
             if (route.cmd === 'cmd_backup_restore' && res && res.status === 'use_file_picker') {

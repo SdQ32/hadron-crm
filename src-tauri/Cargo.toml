@@ -1,6 +1,6 @@
 [package]
 name = "hadron"
-version = "1.5.1"
+version = "1.6.0-nightly.1"
 description = "HADRON — CRM Inmobiliario Local-First Multiplataforma (Windows, macOS y Android)"
 authors = ["HADRON CRM Contributors"]
 license = "GPL-3.0-only"

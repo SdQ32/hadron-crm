@@ -50,6 +50,12 @@ pub struct HadronConfig {
     pub p2p_paired_peers: Option<Vec<P2pPairedPeer>>,
     #[serde(default)]
     pub p2p_auto_sync: Option<bool>,
+    #[serde(default)]
+    pub backup_encrypt_default: Option<bool>,
+    #[serde(default)]
+    pub vault_key_salt_hex: Option<String>,
+    #[serde(default)]
+    pub vault_key_check_hash: Option<String>,
 }
 
 impl HadronConfig {
@@ -58,6 +64,8 @@ impl HadronConfig {
         let mut copy = self.clone();
         copy.p2p_secret_hex = None;
         copy.p2p_paired_peers = None;
+        copy.vault_key_salt_hex = None;
+        copy.vault_key_check_hash = None;
         copy
     }
 }
