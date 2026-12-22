@@ -1,4 +1,4 @@
-## [1.6.0-nightly.4] - 2026-12-22
+## [1.6.0-nightly.5] - 2026-12-22
 ### Correcciones críticas de QA (PC + Android) y rediseño integral de PDFs
 - **Capturador de portales WebView (`commands.rs`, `web_scraper.rs`):** Comandos de apertura/cierre pasados a modo asíncrono (`async fn`) eliminando el deadlock de WebView2 en Windows, con User-Agent de escritorio y cierre limpio.
 - **Android — Cámara QR y apertura nativa de PDFs (`release-multiplatform.yml`, `hadron_v150_sync_hub.js`):** Permiso `CAMERA` en manifiesto, solicitud única al iniciar por primera vez + re-solicitud al escanear QR, `WebChromeClient.onPermissionRequest` en `MainActivity.kt`, y copia al caché de `FileProvider` con `ClipData` + `grantUriPermission` para abrir PDFs sin errores.

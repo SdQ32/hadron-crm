@@ -1600,7 +1600,12 @@ fn extract_commercial_specs(prop: &Value) -> Vec<(String, String)> {
     let mut specs: Vec<(String, String)> = Vec::new();
     let mut seen_keys: HashSet<String> = HashSet::new();
 
-    let mut push_unique = |label: &str, val: String| {
+    fn push_unique(
+        specs: &mut Vec<(String, String)>,
+        seen_keys: &mut HashSet<String>,
+        label: &str,
+        val: String,
+    ) {
         let v = val.trim().to_string();
         if v.is_empty() || v == "—" || v == "-" {
             return;
@@ -1610,14 +1615,14 @@ fn extract_commercial_specs(prop: &Value) -> Vec<(String, String)> {
             return;
         }
         specs.push((label.to_string(), v));
-    };
+    }
 
     let ptype = {
         let t = str_field(prop, "propertyType");
         if t.is_empty() { str_field(prop, "type") } else { t }
     };
-    push_unique("Tipología", ptype);
-    push_unique("Operación", str_field(prop, "operationType"));
+    push_unique(&mut specs, &mut seen_keys, "Tipología", ptype);
+    push_unique(&mut specs, &mut seen_keys, "Operación", str_field(prop, "operationType"));
 
     // Dirección completa + localidad (nunca solo la localidad)
     let addr = str_field(prop, "address").trim().to_string();
@@ -1634,20 +1639,20 @@ fn extract_commercial_specs(prop: &Value) -> Vec<(String, String)> {
         (true, false) => loc,
         (true, true) => String::new(),
     };
-    push_unique("Ubicación", full_ub);
+    push_unique(&mut specs, &mut seen_keys, "Ubicación", full_ub);
 
     // Apto Crédito: se resuelve una sola vez y bloquea duplicados contradictorios desde `features`
     let has_apt_field = prop.get("aptCredit").is_some();
     if bool_field(prop, "aptCredit") {
-        push_unique("Apto Crédito", "Sí — Hipotecario".to_string());
+        push_unique(&mut specs, &mut seen_keys, "Apto Crédito", "Sí — Hipotecario".to_string());
     } else if has_apt_field {
         seen_keys.insert("apto credito".to_string());
     }
 
     if bool_field(prop, "acceptsSwap") {
-        push_unique("Permuta", "Sí — Evalúa permuta".to_string());
+        push_unique(&mut specs, &mut seen_keys, "Permuta", "Sí — Evalúa permuta".to_string());
     }
-    push_unique("Expensas", str_field(prop, "expenses"));
+    push_unique(&mut specs, &mut seen_keys, "Expensas", str_field(prop, "expenses"));
 
     let forbidden = Regex::new(
         r"(?i)c[oó]digo|raiz|propietario|due[ñn]o|escritura|papeles|comisi[oó]n|servicio",
@@ -1673,7 +1678,7 @@ fn extract_commercial_specs(prop: &Value) -> Vec<(String, String)> {
                 if norm == "direccion" || norm == "localidad" || norm == "ubicacion" {
                     continue;
                 }
-                push_unique(kt, vt.to_string());
+                push_unique(&mut specs, &mut seen_keys, kt, vt.to_string());
             }
         }
     }

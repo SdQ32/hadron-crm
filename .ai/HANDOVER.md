@@ -1,7 +1,7 @@
 # HANDOVER — HADRON CRM
 - **Fecha:** 2026-12-21
 - **Rama:** `nightly` (Base estable cerrada: `v1.5.1`)
-- **Versión objetivo:** `v1.6.0-nightly.4`
+- **Versión objetivo:** `v1.6.0-nightly.5`
 - **Stack:** Tauri 2.0 | Rust | SQLite WAL | Vanilla JS/CSS | Windows (PowerShell / NSIS) & Android (APK) | GPL-3.0-only
 - **Repo local:** `C:\Users\Nahuel\Desktop\proyecto HADRON\HADRON`
 - **Compilación / CI:** Sin Node/Python/Cargo locales en Windows; validación y builds (Windows `.exe` + Android `.apk`) vía GitHub Desktop + GitHub Actions.
@@ -11,7 +11,7 @@
 ### Sprint A (`T-01`–`T-04`) + Sprint B (`T-05`–`T-06`) — Completados y compilados (`v1.6.0-nightly.3`)
 - CSP activa, whitelist en `cmd_open_url`, P2P Iroh 2 fases + QR offline, apertura nativa Android, motor PDF 1.4 binario real (2 formatos oficiales), sanitizador PDF (`security.rs`), cifrado `.ZIP` (`HENC1`) y capturador WebView aislado multi-portal (`web_scraper.rs` + `hadron_v160_scraper_queue.js`).
 
-### QA & Rediseño Editorial (`v1.6.0-nightly.4`) — Cerrado en disco, listo para commit/push y CI
+### QA & Rediseño Editorial (`v1.6.0-nightly.5`) — Cerrado en disco, listo para commit/push y CI
 - **[x] Capturador de portales (fix deadlock Windows WebView2):** `cmd_scraper_start_queue` y `cmd_scraper_close` migrados a `pub async fn` con `tauri::async_runtime::spawn_blocking` (`commands.rs`), User-Agent de escritorio estándar y manejo limpio de `WindowEvent::CloseRequested` + `Destroyed` (`web_scraper.rs`).
 - **[x] Android APK (cámara QR + visor PDF nativo):** Permiso `CAMERA` en `AndroidManifest.xml` con pedido único en primer arranque + `WebChromeClient.onPermissionRequest` en `MainActivity.kt` y chequeo previo desde `hadron_v150_sync_hub.js`; apertura PDF vía staging en `cacheDir/hadron_open/` con `ClipData.newRawUri` y `grantUriPermission` por paquete resolvedor (`.github/workflows/release-multiplatform.yml`).
 - **[x] Contraseñas de respaldo `.ZIP`:** Campo compacto (`w-48 sm:w-56`) y modal Cupertino *in-app* (`promptBackupPasswordInApp` en `hadron_api_bridge.js`) reemplazando `window.prompt`.
