@@ -1,10 +1,8 @@
 use crate::backups::{
     create_manual_backup_zip_with_password, decode_base64, encode_base64,
     preview_sync_diff_bytes, restore_manual_backup_bytes_with_password,
-    restore_selective_backup_bytes_with_password,
+    restore_selective_backup_bytes, restore_selective_backup_bytes_with_password,
 };
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use crate::backups::restore_selective_backup_zip;
 use crate::exports::{export_excel_by_kind, list_exports_history};
 use crate::pdf_export::{export_commercial_pdf, export_exposure_pdf};
 use crate::parser_media::{clean_services_with_context, extract_property_factors, ingest_named_buffers, ingest_paths, sanitize_property_description, split_and_clean_features_and_surfaces};

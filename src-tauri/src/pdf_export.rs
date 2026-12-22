@@ -634,10 +634,6 @@ fn pdf_winansi_literal(input: &str) -> String {
             '™' => 0x99,
             '›' => 0x9B,
             '\u{00A0}'..='\u{00FF}' => ch as u8,
-            '²' => 0xB2,
-            '³' => 0xB3,
-            '°' => 0xB0,
-            '·' => 0xB7,
             _ => b'?',
         };
         match byte {
@@ -2237,7 +2233,7 @@ mod tests {
 
     #[test]
     fn brand_theme_partial_json_uses_defaults() {
-        let partial = r#"{"primary_hex":"#002244","watermark_opacity":0.12}"#;
+        let partial = r##"{"primary_hex":"#002244","watermark_opacity":0.12}"##;
         let theme: BrandTheme = serde_json::from_str(partial).expect("parse partial BrandTheme");
         assert_eq!(theme.primary_hex, "#002244");
         assert_eq!(theme.accent_hex, "#0A84FF");
