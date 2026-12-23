@@ -1,3 +1,7 @@
+## [1.6.0-nightly.10] - 2026-12-23
+### Corrección de auditoría IPC (ANILLO-3)
+- Corregida la invocación en `analyzeValuationStrategyWithGemini` (`src-web/js/hadron_api_bridge.js`) para usar `cmd_load_state` en lugar de `cmd_load_db`/`cmd_get_config`.
+
 ## [1.6.0-nightly.9] - 2026-12-23
 ### Sincronización P2P (Android ↔ Windows)
 - **Comandos P2P no bloqueantes y vinculación atómica**: `cmd_p2p_create_ticket`, `cmd_p2p_pair_ticket` y `cmd_p2p_sync_now` corren en `spawn_blocking`; la vinculación valida persistencia en ambos extremos antes de responder `ok` y dispara la sincronización inicial en segundo plano para evitar bloqueos en "Vinculando y sincronizando".

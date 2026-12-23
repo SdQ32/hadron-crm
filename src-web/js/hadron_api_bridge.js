@@ -277,17 +277,17 @@
   }
 
   async function analyzeValuationStrategyWithGemini(nativeFetch, code) {
-    const db = await window.__TAURI__.core.invoke('cmd_load_db');
-    const cfg = await window.__TAURI__.core.invoke('cmd_get_config');
+    const state = await window.__TAURI__.core.invoke('cmd_load_state', {});
+    const cfg = (state && state.config) || {};
     const apiKey = (cfg.gemini_api_key || '').trim();
     const model = (cfg.gemini_model || 'gemini-2.0-flash').trim();
     if (!apiKey) {
       throw new Error('Configurá tu API Key de Gemini en Opciones para analizar estrategias con IA.');
     }
-    const prop = (db.properties || []).find((p) => String(p.code || '').toUpperCase() === String(code || '').toUpperCase());
+    const prop = (state.properties || []).find((p) => String(p.code || '').toUpperCase() === String(code || '').toUpperCase());
     if (!prop) throw new Error('Propiedad no encontrada.');
 
-    const propInqs = (db.inquiries || []).filter((q) => String(q.propertyCode || '').toUpperCase() === String(code || '').toUpperCase());
+    const propInqs = (state.inquiries || []).filter((q) => String(q.propertyCode || '').toUpperCase() === String(code || '').toUpperCase());
     const byChannel = {};
     propInqs.forEach((q) => {
       const ch = q.channel || 'Otro';
@@ -297,7 +297,7 @@
     const tr = prop.tracking || {};
     const visitPeriods = Array.isArray(tr.visitPeriods) ? tr.visitPeriods : [];
     const totalVisits = visitPeriods.reduce((acc, vp) => acc + (Number(vp.visits) || Number(vp.clicks) || Number(vp.count) || 0), 0);
-    const propTasks = (db.tasks || []).filter((t) => String(t.linkedProperties || '').toUpperCase().includes(String(code || '').toUpperCase()));
+    const propTasks = (state.tasks || []).filter((t) => String(t.linkedProperties || '').toUpperCase().includes(String(code || '').toUpperCase()));
     const showings = propTasks.filter((t) => /muestra|visita/i.test(String(t.title || ''))).length;
 
     const prompt = [
