@@ -794,13 +794,11 @@
         document.getElementById('fAgent').value = prop.agent || '';
         document.getElementById('fDescription').value = prop.description || '';
         document.getElementById('fValuationNotes').value = prop.valuationNotes || '';
-        const segPresetEl = document.getElementById('segValuationPreset');
         const segNotesEl = document.getElementById('segValuationNotes');
-        if (segPresetEl) segPresetEl.value = prop.valuationPreset || 'custom';
         if (segNotesEl) {
           segNotesEl.value = prop.valuationNotes || '';
-          segNotesEl.disabled = (prop.valuationPreset === 'none');
-          segNotesEl.classList.toggle('opacity-40', prop.valuationPreset === 'none');
+          segNotesEl.disabled = false;
+          segNotesEl.classList.remove('opacity-40');
         }
 
         document.getElementById('servicesPills').innerHTML = (prop.services || '').split(/\s*[-,•|]\s*/).map(s => s.trim()).filter(Boolean)
@@ -2451,46 +2449,65 @@
         });
       });
 
-      const SEG_VALUATION_PRESETS = {
-        mantener: 'La propiedad presenta un nivel de consultas y exposición acorde al segmento actual. Se recomienda sostener el valor publicado y continuar con la estrategia de difusión activa en portales y cartera directa.',
-        ajuste_precio: 'Dado el volumen de impresiones versus consultas calificadas registradas en el período, se sugiere evaluar una revisión del valor de publicación para potenciar la tasa de visitas presenciales.',
-        refuerzo_difusion: 'Se sugiere reforzar el posicionamiento comercial mediante actualización de material fotográfico, pauta destacada en portales líderes y reenvío dirigido a compradores calificados en cartera.',
-        en_negociacion: 'La propiedad cuenta con interesados avanzados y visitas recientes en instancia de evaluación. Se mantiene seguimiento cercano para concretar propuesta formal de cierre.',
-      };
-      const segPresetSel = document.getElementById('segValuationPreset');
       const segNotesTa = document.getElementById('segValuationNotes');
-      if (segPresetSel) {
-        segPresetSel.addEventListener('change', e => {
-          const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
-          const preset = e.target.value || 'custom';
-          p.valuationPreset = preset;
-          if (preset === 'none') {
-            if (segNotesTa) { segNotesTa.disabled = true; segNotesTa.classList.add('opacity-40'); }
-          } else {
-            if (segNotesTa) { segNotesTa.disabled = false; segNotesTa.classList.remove('opacity-40'); }
-            if (SEG_VALUATION_PRESETS[preset]) {
-              p.valuationNotes = SEG_VALUATION_PRESETS[preset];
-              if (segNotesTa) segNotesTa.value = p.valuationNotes;
-              const fValEl = document.getElementById('fValuationNotes');
-              if (fValEl) fValEl.value = p.valuationNotes;
-            }
-          }
-          markDirty();
-        });
-      }
       if (segNotesTa) {
         segNotesTa.addEventListener('input', e => {
           const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
           p.valuationNotes = e.target.value;
-          if (p.valuationPreset === 'none') {
-            p.valuationPreset = 'custom';
-            if (segPresetSel) segPresetSel.value = 'custom';
-          }
+          p.valuationPreset = e.target.value.trim() ? 'custom' : 'none';
           const fValEl = document.getElementById('fValuationNotes');
           if (fValEl && fValEl.value !== e.target.value) fValEl.value = e.target.value;
           markDirty();
         });
       }
+      document.getElementById('btnSegCopyValuation')?.addEventListener('click', async () => {
+        const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
+        const fValEl = document.getElementById('fValuationNotes');
+        const txt = String((fValEl && fValEl.value) || p.valuationNotes || '').trim();
+        if (!txt) {
+          toast('No hay notas de tasación cargadas en la Ficha Técnica.', true);
+          return;
+        }
+        if (segNotesTa) segNotesTa.value = txt;
+        p.valuationNotes = txt;
+        p.valuationPreset = 'custom';
+        markDirty();
+        try {
+          if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(txt);
+          toast('Notas de tasación copiadas al informe y portapapeles ✓');
+        } catch (_) {
+          toast('Notas de tasación cargadas en el informe ✓');
+        }
+      });
+      document.getElementById('btnSegGeminiStrategy')?.addEventListener('click', async () => {
+        const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
+        const btn = document.getElementById('btnSegGeminiStrategy');
+        const origHtml = btn ? btn.innerHTML : '';
+        if (btn) { btn.disabled = true; btn.textContent = 'Analizando mercado...'; }
+        try {
+          if (typeof saveAll === 'function') await saveAll(true);
+          const r = await fetch(`/api/gemini/valuation-strategy/${encodeURIComponent(p.code)}`, { method: 'POST' });
+          const d = await r.json();
+          if (!r.ok || d.detail || !d.strategyText) {
+            throw new Error(d.detail || 'No se pudo generar el análisis con Gemini.');
+          }
+          p.valuationNotes = d.strategyText;
+          p.valuationPreset = 'custom';
+          if (segNotesTa) segNotesTa.value = d.strategyText;
+          const fValEl = document.getElementById('fValuationNotes');
+          if (fValEl) fValEl.value = d.strategyText;
+          markDirty();
+          toast('Propuesta comercial generada con Gemini + búsqueda web ✓');
+        } catch (err) {
+          toast(String(err.message || err), true);
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+            if (window.lucide?.createIcons) try { window.lucide.createIcons(); } catch (_) {}
+          }
+        }
+      });
 
       ['fPropType', 'fOpType'].forEach(id => document.getElementById(id).addEventListener('change', () => {
         const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;

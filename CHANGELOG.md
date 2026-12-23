@@ -1,3 +1,14 @@
+## [1.6.0-nightly.9] - 2026-12-23
+### Sincronización P2P (Android ↔ Windows)
+- **Comandos P2P no bloqueantes y vinculación atómica**: `cmd_p2p_create_ticket`, `cmd_p2p_pair_ticket` y `cmd_p2p_sync_now` corren en `spawn_blocking`; la vinculación valida persistencia en ambos extremos antes de responder `ok` y dispara la sincronización inicial en segundo plano para evitar bloqueos en "Vinculando y sincronizando".
+- **Hidratación desde dispositivo con datos tras borrar Desktop**: Si una base local está vacía (0 registros) y el par remoto trae datos, `smart_merge` ignora tombstones locales y la sincronización manual/inicial fuerza envío completo (sin sonda vacía), transfiriendo todos los datos desde Android a Windows.
+- **Refresco en tiempo real**: El evento `hadron:p2p-changed` actualiza la lista de pares y recarga la UI automáticamente al aplicar cambios remotos.
+
+### Exportaciones Excel y PDF de Exposición
+- **Legibilidad y ajuste dinámico de celdas Excel**: Tipografía `Calibri 9.5pt`, números/monedas sin salto de línea y altura de fila dinámica según el texto envuelto en todas las hojas.
+- **Excel Global con hoja `Notas`**: Se agregó la 7.ª hoja (`Notas`) con Nombre, Categoría, Etiquetas, Vínculos Entrantes (`[[...]]`), Vínculos Salientes y fecha de actualización, sin volcar el texto interno completo.
+- **PDF de Exposición — Tasación y Estrategia con Gemini + Web**: Se reemplazó el selector de plantillas fijas por los botones **Copiar notas de tasación** y **Analizar con Gemini** (con búsqueda web en tiempo real y fuentes consultadas).
+
 ## [1.6.0-nightly.8] - 2026-12-22
 ### Correcciones de tests Rust
 - Agregado campo `skip_photos: None` en el test unitario de `WireHeader` en `p2p_sync.rs`.

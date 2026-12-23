@@ -85,8 +85,8 @@ fn nested_str(v: &Value, k1: &str, k2: &str) -> String {
 
 fn fmt_banner() -> Format {
     Format::new()
-        .set_font_name("Segoe UI")
-        .set_font_size(14)
+        .set_font_name("Calibri")
+        .set_font_size(13)
         .set_bold()
         .set_font_color(Color::White)
         .set_background_color(Color::RGB(NAVY_DEEP))
@@ -98,7 +98,7 @@ fn fmt_banner() -> Format {
 
 fn fmt_subtitle() -> Format {
     Format::new()
-        .set_font_name("Segoe UI")
+        .set_font_name("Calibri")
         .set_font_size(9.5)
         .set_italic()
         .set_font_color(Color::RGB(TEXT_MUTED))
@@ -111,8 +111,8 @@ fn fmt_subtitle() -> Format {
 
 fn fmt_section() -> Format {
     Format::new()
-        .set_font_name("Segoe UI")
-        .set_font_size(11)
+        .set_font_name("Calibri")
+        .set_font_size(10.5)
         .set_bold()
         .set_font_color(Color::RGB(NAVY_DEEP))
         .set_background_color(Color::RGB(SLATE_LIGHT))
@@ -125,7 +125,7 @@ fn fmt_section() -> Format {
 
 fn fmt_header() -> Format {
     Format::new()
-        .set_font_name("Segoe UI")
+        .set_font_name("Calibri")
         .set_font_size(10)
         .set_bold()
         .set_font_color(Color::White)
@@ -141,11 +141,12 @@ fn fmt_header() -> Format {
 
 fn fmt_cell(zebra: bool) -> Format {
     let f = Format::new()
-        .set_font_name("Segoe UI")
-        .set_font_size(10)
+        .set_font_name("Calibri")
+        .set_font_size(9.5)
         .set_font_color(Color::RGB(TEXT_BODY))
         .set_border(FormatBorder::Thin)
         .set_border_color(Color::RGB(BORDER_COLOR))
+        .set_align(FormatAlign::Left)
         .set_align(FormatAlign::VerticalCenter)
         .set_text_wrap();
     if zebra {
@@ -162,17 +163,26 @@ fn fmt_bold_cell(zebra: bool) -> Format {
 }
 
 fn fmt_num_cell(zebra: bool, pattern: &str) -> Format {
-    fmt_cell(zebra)
+    let f = Format::new()
+        .set_font_name("Calibri")
+        .set_font_size(9.5)
+        .set_font_color(Color::RGB(TEXT_BODY))
+        .set_border(FormatBorder::Thin)
+        .set_border_color(Color::RGB(BORDER_COLOR))
         .set_num_format(pattern)
         .set_align(FormatAlign::Right)
+        .set_align(FormatAlign::VerticalCenter);
+    if zebra {
+        f.set_background_color(Color::RGB(ZEBRA))
+    } else {
+        f.set_background_color(Color::White)
+    }
 }
 
 fn fmt_currency_cell(zebra: bool, pattern: &str) -> Format {
-    fmt_cell(zebra)
+    fmt_num_cell(zebra, pattern)
         .set_bold()
         .set_font_color(Color::RGB(EMERALD_TXT))
-        .set_num_format(pattern)
-        .set_align(FormatAlign::Right)
 }
 
 fn fmt_status_cell(zebra: bool, status: &str) -> Format {
@@ -185,8 +195,8 @@ fn fmt_status_cell(zebra: bool, status: &str) -> Format {
         || low == "a"
     {
         Format::new()
-            .set_font_name("Segoe UI")
-            .set_font_size(10)
+            .set_font_name("Calibri")
+            .set_font_size(9.5)
             .set_bold()
             .set_font_color(Color::RGB(EMERALD_TXT))
             .set_background_color(Color::RGB(EMERALD_BG))
@@ -194,6 +204,7 @@ fn fmt_status_cell(zebra: bool, status: &str) -> Format {
             .set_border_color(Color::RGB(BORDER_COLOR))
             .set_align(FormatAlign::Center)
             .set_align(FormatAlign::VerticalCenter)
+            .set_text_wrap()
     } else if low.contains("reserv")
         || low.contains("pendient")
         || low.contains("paus")
@@ -201,8 +212,8 @@ fn fmt_status_cell(zebra: bool, status: &str) -> Format {
         || low.contains("alta")
     {
         Format::new()
-            .set_font_name("Segoe UI")
-            .set_font_size(10)
+            .set_font_name("Calibri")
+            .set_font_size(9.5)
             .set_bold()
             .set_font_color(Color::RGB(AMBER_TXT))
             .set_background_color(Color::RGB(AMBER_BG))
@@ -210,6 +221,7 @@ fn fmt_status_cell(zebra: bool, status: &str) -> Format {
             .set_border_color(Color::RGB(BORDER_COLOR))
             .set_align(FormatAlign::Center)
             .set_align(FormatAlign::VerticalCenter)
+            .set_text_wrap()
     } else {
         fmt_cell(zebra).set_align(FormatAlign::Center)
     }
@@ -297,6 +309,49 @@ fn set_widths(ws: &mut Worksheet, widths: &[f64]) {
     }
 }
 
+fn calc_row_height(cells: &[(&str, f64)], min_h: f64, max_h: f64) -> f64 {
+    let mut max_lines: usize = 1;
+    for (txt, col_w) in cells {
+        let trimmed = txt.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let chars_per_line = (col_w - 2.5).max(8.0) as usize;
+        let mut lines = 0usize;
+        for raw_line in trimmed.split('\n') {
+            let len = raw_line.chars().count();
+            lines += if len == 0 {
+                1
+            } else {
+                (len + chars_per_line - 1) / chars_per_line
+            };
+        }
+        if lines > max_lines {
+            max_lines = lines;
+        }
+    }
+    (max_lines as f64 * 14.5 + 8.0).clamp(min_h, max_h)
+}
+
+fn extract_wikilinks(body: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = body;
+    while let Some(start) = rest.find("[[") {
+        let after = &rest[start + 2..];
+        if let Some(end) = after.find("]]") {
+            let raw = after[..end].trim();
+            let target = raw.split('|').next().unwrap_or(raw).trim();
+            if !target.is_empty() && !out.iter().any(|x| x.eq_ignore_ascii_case(target)) {
+                out.push(target.to_string());
+            }
+            rest = &after[end + 2..];
+        } else {
+            break;
+        }
+    }
+    out
+}
+
 fn sum_visit_periods(p: &Value) -> f64 {
     p.get("tracking")
         .and_then(|t| t.get("visitPeriods"))
@@ -347,7 +402,7 @@ pub fn export_excel_by_kind(
         "inquiries" => (format!("CONSULTAS_{stamp}.xlsx"), build_inquiries_wb(&db)?),
         "agenda" => (format!("AGENDA_SEMANAL_{stamp}.xlsx"), build_agenda_wb(&db)?),
         "sold" => (format!("VENDIDO_GRAFICAS_{stamp}.xlsx"), build_sold_wb(&db)?),
-        "global" => (format!("EXCEL_GLOBAL_{stamp}.xlsx"), build_global_wb(&db)?),
+        "global" => (format!("EXCEL_GLOBAL_{stamp}.xlsx"), build_global_wb(&db, st)?),
         _ => (
             format!("CARTELERA_PROPIEDADES_{stamp}.xlsx"),
             build_executive_wb(&db)?,
@@ -564,7 +619,18 @@ fn build_executive_wb(db: &Value) -> Result<Workbook, String> {
 
         for (i, p) in props.iter().enumerate() {
             let r = (4 + i) as u32;
-            let _ = ws.set_row_height(r, 24);
+            let dyn_h = calc_row_height(
+                &[
+                    (&str_field(p, "address"), 28.0),
+                    (&str_field(p, "surfaces"), 24.0),
+                    (&str_field(p, "features"), 26.0),
+                    (&str_field(p, "description"), 40.0),
+                    (&str_field(p, "valuationNotes"), 28.0),
+                ],
+                24.0,
+                110.0,
+            );
+            let _ = ws.set_row_height(r, dyn_h);
             let z = i % 2 == 1;
             let code = str_field(p, "code");
             let mk = {
@@ -697,7 +763,16 @@ fn build_executive_wb(db: &Value) -> Result<Workbook, String> {
 
         for (i, p) in props.iter().enumerate() {
             let r = (4 + i) as u32;
-            let _ = ws.set_row_height(r, 22);
+            let dyn_h = calc_row_height(
+                &[
+                    (&str_field(p, "address"), 28.0),
+                    (&str_field(p, "mpTitle"), 32.0),
+                    (&str_field(p, "mpNotes"), 32.0),
+                ],
+                22.0,
+                86.0,
+            );
+            let _ = ws.set_row_height(r, dyn_h);
             let z = i % 2 == 1;
             let code = str_field(p, "code");
             let visits_sum = sum_visit_periods(p);
@@ -912,7 +987,16 @@ fn build_calendar_wb(db: &Value) -> Result<Workbook, String> {
 
     for (i, t) in tasks.iter().enumerate() {
         let r = (4 + i) as u32;
-        let _ = ws.set_row_height(r, 22);
+        let dyn_h = calc_row_height(
+            &[
+                (&str_field(t, "title"), 30.0),
+                (&str_field_any(t, &["details", "notes"]), 38.0),
+                (&str_field(t, "linkedProperties"), 22.0),
+            ],
+            22.0,
+            90.0,
+        );
+        let _ = ws.set_row_height(r, dyn_h);
         let z = i % 2 == 1;
         let is_ev = str_field_any(t, &["itemType", "kind"]) == "event";
         let done = t.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -1002,7 +1086,17 @@ fn build_clients_wb(db: &Value) -> Result<Workbook, String> {
 
     for (i, cl) in clients.iter().enumerate() {
         let r = (4 + i) as u32;
-        let _ = ws.set_row_height(r, 22);
+        let dyn_h = calc_row_height(
+            &[
+                (&str_field(cl, "name"), 26.0),
+                (&str_field_any(cl, &["roles", "type"]), 22.0),
+                (&str_field(cl, "linkedProperties"), 26.0),
+                (&str_field(cl, "notes"), 36.0),
+            ],
+            22.0,
+            90.0,
+        );
+        let _ = ws.set_row_height(r, dyn_h);
         let z = i % 2 == 1;
         let grade = str_field_any(cl, &["rating", "grade"]);
         let role_txt = str_field_any(cl, &["roles", "type"]);
@@ -1066,7 +1160,16 @@ fn build_inquiries_wb(db: &Value) -> Result<Workbook, String> {
 
     for (i, inq) in inqs.iter().enumerate() {
         let r = (4 + i) as u32;
-        let _ = ws.set_row_height(r, 22);
+        let dyn_h = calc_row_height(
+            &[
+                (&str_field(inq, "name"), 24.0),
+                (&str_field(inq, "zone"), 18.0),
+                (&str_field(inq, "notes"), 36.0),
+            ],
+            22.0,
+            90.0,
+        );
+        let _ = ws.set_row_height(r, dyn_h);
         let z = i % 2 == 1;
         let _ = ws.write_string_with_format(r, 0, str_field(inq, "date"), &fmt_cell(z));
         let _ = ws.write_string_with_format(r, 1, str_field(inq, "name"), &fmt_bold_cell(z));
@@ -1126,7 +1229,15 @@ fn build_agenda_wb(db: &Value) -> Result<Workbook, String> {
             let ws_start = str_field(wk, "weekStart");
             if let Some(actions) = wk.get("actions").and_then(|v| v.as_array()) {
                 for act in actions {
-                    let _ = ws.set_row_height(r, 22);
+                    let dyn_h = calc_row_height(
+                        &[
+                            (&str_field(act, "action"), 32.0),
+                            (&str_field(act, "notes"), 40.0),
+                        ],
+                        22.0,
+                        90.0,
+                    );
+                    let _ = ws.set_row_height(r, dyn_h);
                     let z = (r % 2) == 1;
                     let _ = ws.write_string_with_format(r, 0, &ws_start, &fmt_bold_cell(z));
                     let _ = ws.write_string_with_format(r, 1, str_field(act, "date"), &fmt_cell(z));
@@ -1195,7 +1306,15 @@ fn build_sold_wb(db: &Value) -> Result<Workbook, String> {
 
         for (i, s) in sold.iter().enumerate() {
             let r = (4 + i) as u32;
-            let _ = ws.set_row_height(r, 22);
+            let dyn_h = calc_row_height(
+                &[
+                    (&str_field(s, "address"), 28.0),
+                    (&str_field(s, "notes"), 32.0),
+                ],
+                22.0,
+                86.0,
+            );
+            let _ = ws.set_row_height(r, dyn_h);
             let z = i % 2 == 1;
             let ptype = {
                 let t = str_field(s, "propertyType");
@@ -1313,7 +1432,7 @@ fn build_sold_wb(db: &Value) -> Result<Workbook, String> {
     Ok(wb)
 }
 
-fn build_global_wb(db: &Value) -> Result<Workbook, String> {
+fn build_global_wb(db: &Value, st: &WorkspaceStorage) -> Result<Workbook, String> {
     let mut wb = Workbook::new();
     let props = db
         .get("properties")
@@ -1345,6 +1464,10 @@ fn build_global_wb(db: &Value) -> Result<Workbook, String> {
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
+    let notes_list = crate::notes::list_notes_and_categories(st)
+        .ok()
+        .and_then(|v| v.get("notes").and_then(|n| n.as_array()).cloned())
+        .unwrap_or_default();
     let now_txt = Local::now().format("%d/%m/%Y %H:%M").to_string();
 
     let agenda_action_count: usize = agenda
@@ -1364,10 +1487,10 @@ fn build_global_wb(db: &Value) -> Result<Workbook, String> {
         write_banner(
             ws,
             "  EXCEL GLOBAL — TODAS LAS BASES DE DATOS",
-            &format!("  Exportado el {now_txt} · Libro unificado de 6 módulos"),
+            &format!("  Exportado el {now_txt} · Libro unificado de 7 módulos"),
             3,
         );
-        set_widths(ws, &[28.0, 16.0, 24.0, 42.0]);
+        set_widths(ws, &[28.0, 16.0, 24.0, 48.0]);
         let _ = ws.set_row_height(3, 28);
         for (c, h) in ["Módulo", "Registros", "Hoja", "Descripción"]
             .iter()
@@ -1375,7 +1498,7 @@ fn build_global_wb(db: &Value) -> Result<Workbook, String> {
         {
             let _ = ws.write_string_with_format(3, c as u16, *h, &fmt_header());
         }
-        let rows: [(&str, usize, &str, &str); 6] = [
+        let rows: [(&str, usize, &str, &str); 7] = [
             (
                 "Cartelera de Propiedades",
                 props.len(),
@@ -1411,6 +1534,12 @@ fn build_global_wb(db: &Value) -> Result<Workbook, String> {
                 tasks.len(),
                 "Calendario_Tareas",
                 "Eventos, vencimientos, prioridades y recordatorios",
+            ),
+            (
+                "Notas y Conocimiento",
+                notes_list.len(),
+                "Notas",
+                "Índice de notas con categoría, etiquetas y vínculos entrantes/salientes",
             ),
         ];
         for (idx, (m, cnt, sheet, desc)) in rows.iter().enumerate() {
@@ -1464,7 +1593,16 @@ fn build_global_wb(db: &Value) -> Result<Workbook, String> {
         let _ = ws.set_freeze_panes(4, 2);
         for (i, p) in props.iter().enumerate() {
             let r = (4 + i) as u32;
-            let _ = ws.set_row_height(r, 22);
+            let dyn_h = calc_row_height(
+                &[
+                    (&str_field(p, "address"), 28.0),
+                    (&str_field(p, "surfaces"), 22.0),
+                    (&str_field(p, "betweenStreets"), 20.0),
+                ],
+                22.0,
+                86.0,
+            );
+            let _ = ws.set_row_height(r, dyn_h);
             let z = i % 2 == 1;
             let mk = {
                 let s = nested_str(p, "tracking", "marketStatus");
@@ -1545,7 +1683,16 @@ fn build_global_wb(db: &Value) -> Result<Workbook, String> {
         let _ = ws.set_freeze_panes(4, 2);
         for (i, cl) in clients.iter().enumerate() {
             let r = (4 + i) as u32;
-            let _ = ws.set_row_height(r, 22);
+            let dyn_h = calc_row_height(
+                &[
+                    (&str_field(cl, "name"), 26.0),
+                    (&str_field(cl, "linkedProperties"), 24.0),
+                    (&str_field(cl, "notes"), 34.0),
+                ],
+                22.0,
+                86.0,
+            );
+            let _ = ws.set_row_height(r, dyn_h);
             let z = i % 2 == 1;
             let grade = str_field_any(cl, &["rating", "grade"]);
             let _ = ws.write_string_with_format(r, 0, &grade, &fmt_status_cell(z, &grade));
@@ -1602,7 +1749,16 @@ fn build_global_wb(db: &Value) -> Result<Workbook, String> {
         let _ = ws.set_freeze_panes(4, 2);
         for (i, q) in inqs.iter().enumerate() {
             let r = (4 + i) as u32;
-            let _ = ws.set_row_height(r, 22);
+            let dyn_h = calc_row_height(
+                &[
+                    (&str_field(q, "name"), 24.0),
+                    (&str_field(q, "zone"), 18.0),
+                    (&str_field(q, "notes"), 34.0),
+                ],
+                22.0,
+                86.0,
+            );
+            let _ = ws.set_row_height(r, dyn_h);
             let z = i % 2 == 1;
             let _ = ws.write_string_with_format(r, 0, str_field(q, "date"), &fmt_cell(z));
             let _ = ws.write_string_with_format(r, 1, str_field(q, "name"), &fmt_bold_cell(z));
@@ -1659,7 +1815,15 @@ fn build_global_wb(db: &Value) -> Result<Workbook, String> {
             let ws_start = str_field(wk, "weekStart");
             if let Some(actions) = wk.get("actions").and_then(|v| v.as_array()) {
                 for act in actions {
-                    let _ = ws.set_row_height(r, 22);
+                    let dyn_h = calc_row_height(
+                        &[
+                            (&str_field(act, "action"), 32.0),
+                            (&str_field(act, "notes"), 40.0),
+                        ],
+                        22.0,
+                        86.0,
+                    );
+                    let _ = ws.set_row_height(r, dyn_h);
                     let z = (r % 2) == 1;
                     let _ = ws.write_string_with_format(r, 0, &ws_start, &fmt_bold_cell(z));
                     let _ = ws.write_string_with_format(r, 1, str_field(act, "date"), &fmt_cell(z));
@@ -1709,7 +1873,15 @@ fn build_global_wb(db: &Value) -> Result<Workbook, String> {
         let _ = ws.set_freeze_panes(4, 2);
         for (i, s) in sold.iter().enumerate() {
             let r = (4 + i) as u32;
-            let _ = ws.set_row_height(r, 22);
+            let dyn_h = calc_row_height(
+                &[
+                    (&str_field(s, "address"), 28.0),
+                    (&str_field(s, "notes"), 32.0),
+                ],
+                22.0,
+                86.0,
+            );
+            let _ = ws.set_row_height(r, dyn_h);
             let z = i % 2 == 1;
             let _ = ws.write_string_with_format(r, 0, str_field(s, "date"), &fmt_cell(z));
             let _ = ws.write_string_with_format(r, 1, str_field(s, "code"), &fmt_bold_cell(z));
@@ -1784,7 +1956,15 @@ fn build_global_wb(db: &Value) -> Result<Workbook, String> {
         let _ = ws.set_freeze_panes(4, 1);
         for (i, t) in tasks.iter().enumerate() {
             let r = (4 + i) as u32;
-            let _ = ws.set_row_height(r, 22);
+            let dyn_h = calc_row_height(
+                &[
+                    (&str_field(t, "title"), 30.0),
+                    (&str_field_any(t, &["details", "notes"]), 36.0),
+                ],
+                22.0,
+                86.0,
+            );
+            let _ = ws.set_row_height(r, dyn_h);
             let z = i % 2 == 1;
             let is_ev = str_field_any(t, &["itemType", "kind"]) == "event";
             let done = t.get("done").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -1825,6 +2005,86 @@ fn build_global_wb(db: &Value) -> Result<Workbook, String> {
             );
         }
         let _ = ws.autofilter(3, 0, (3 + tasks.len()).max(4) as u32, last_col);
+    }
+
+    // 8. Notas (índice con categoría, etiquetas y vínculos entrantes/salientes, sin texto interno)
+    {
+        let ws = wb.add_worksheet();
+        let _ = ws.set_name("Notas");
+        let headers = [
+            "Nombre",
+            "Categoría",
+            "Etiquetas",
+            "Vínculos Entrantes",
+            "Vínculos Salientes",
+            "Actualizada",
+        ];
+        let last_col = (headers.len() - 1) as u16;
+        write_banner(
+            ws,
+            "  NOTAS Y BASE DE CONOCIMIENTO",
+            &format!("  {} notas · Índice de vínculos sin texto interno · {now_txt}", notes_list.len()),
+            last_col,
+        );
+        set_widths(ws, &[30.0, 20.0, 22.0, 32.0, 32.0, 18.0]);
+        let _ = ws.set_row_height(3, 28);
+        for (c, h) in headers.iter().enumerate() {
+            let _ = ws.write_string_with_format(3, c as u16, *h, &fmt_header());
+        }
+        let _ = ws.set_freeze_panes(4, 1);
+
+        let mut outgoing_per_idx: Vec<Vec<String>> = Vec::with_capacity(notes_list.len());
+        let mut incoming_map: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for note in &notes_list {
+            let title = str_field(note, "title");
+            let body = str_field(note, "body");
+            let outs = extract_wikilinks(&body);
+            for target in &outs {
+                let entry = incoming_map.entry(target.to_lowercase()).or_default();
+                if !title.is_empty() && !entry.iter().any(|x| x.eq_ignore_ascii_case(&title)) {
+                    entry.push(title.clone());
+                }
+            }
+            outgoing_per_idx.push(outs);
+        }
+
+        for (i, note) in notes_list.iter().enumerate() {
+            let r = (4 + i) as u32;
+            let z = i % 2 == 1;
+            let title = str_field(note, "title");
+            let cat = {
+                let c = str_field(note, "category");
+                if c.is_empty() { "General".to_string() } else { c }
+            };
+            let tags = str_field(note, "tags");
+            let in_links = incoming_map
+                .get(&title.to_lowercase())
+                .map(|v| v.join(", "))
+                .unwrap_or_default();
+            let out_links = outgoing_per_idx
+                .get(i)
+                .map(|v| v.join(", "))
+                .unwrap_or_default();
+            let updated = str_field_any(note, &["updated_at", "updatedAt", "modified_at"]);
+            let dyn_h = calc_row_height(
+                &[
+                    (&title, 30.0),
+                    (&tags, 22.0),
+                    (&in_links, 32.0),
+                    (&out_links, 32.0),
+                ],
+                22.0,
+                86.0,
+            );
+            let _ = ws.set_row_height(r, dyn_h);
+            let _ = ws.write_string_with_format(r, 0, &title, &fmt_bold_cell(z));
+            let _ = ws.write_string_with_format(r, 1, &cat, &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 2, &tags, &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 3, &in_links, &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 4, &out_links, &fmt_cell(z));
+            let _ = ws.write_string_with_format(r, 5, &updated, &fmt_cell(z));
+        }
+        let _ = ws.autofilter(3, 0, (3 + notes_list.len()).max(4) as u32, last_col);
     }
 
     Ok(wb)

@@ -778,6 +778,45 @@ pub fn restore_selective_backup_bytes(
         let mut tombstone_map: std::collections::HashMap<(String, String), String> =
             std::collections::HashMap::new();
         if !replace_mode {
+            let local_core_count: usize = [
+                "properties",
+                "clients",
+                "inquiries",
+                "tasks",
+                "sold_records",
+                "weekly_activity",
+            ]
+            .iter()
+            .map(|k| {
+                live_obj
+                    .get(*k)
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.len())
+                    .unwrap_or(0)
+            })
+            .sum();
+            let incoming_core_count: usize = [
+                "properties",
+                "clients",
+                "inquiries",
+                "tasks",
+                "sold_records",
+                "weekly_activity",
+            ]
+            .iter()
+            .map(|k| {
+                backup_db
+                    .get(*k)
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.len())
+                    .unwrap_or(0)
+            })
+            .sum();
+            // Si la base local fue vaciada/reseteada (0 registros) y el par remoto trae datos,
+            // ignorar los tombstones locales para hidratar limpiamente desde el par remoto.
+            let local_empty_hydrating =
+                smart_merge && local_core_count == 0 && incoming_core_count > 0;
+
             let mut collect_tombs = |arr_opt: Option<&Vec<Value>>| {
                 if let Some(arr) = arr_opt {
                     for t in arr {
@@ -797,7 +836,9 @@ pub fn restore_selective_backup_bytes(
                     }
                 }
             };
-            collect_tombs(live_obj.get("tombstones").and_then(|v| v.as_array()));
+            if !local_empty_hydrating {
+                collect_tombs(live_obj.get("tombstones").and_then(|v| v.as_array()));
+            }
             collect_tombs(backup_db.get("tombstones").and_then(|v| v.as_array()));
             let mut merged_tombs: Vec<Value> = tombstone_map
                 .iter()

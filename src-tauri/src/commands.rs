@@ -2866,21 +2866,34 @@ pub fn cmd_p2p_status(app: tauri::AppHandle) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn cmd_p2p_create_ticket(
+pub async fn cmd_p2p_create_ticket(
     app: tauri::AppHandle,
     device_name: Option<String>,
 ) -> Result<Value, String> {
-    crate::p2p_sync::create_pairing_ticket(&app, device_name)
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::p2p_sync::create_pairing_ticket(&app_clone, device_name)
+    })
+    .await
+    .map_err(|e| format!("Error generando ticket P2P: {e}"))?
 }
 
 #[tauri::command]
-pub fn cmd_p2p_pair_ticket(app: tauri::AppHandle, ticket: String) -> Result<Value, String> {
-    crate::p2p_sync::pair_with_ticket(&app, &ticket)
+pub async fn cmd_p2p_pair_ticket(app: tauri::AppHandle, ticket: String) -> Result<Value, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::p2p_sync::pair_with_ticket(&app_clone, &ticket)
+    })
+    .await
+    .map_err(|e| format!("Error vinculando dispositivo P2P: {e}"))?
 }
 
 #[tauri::command]
-pub fn cmd_p2p_sync_now(app: tauri::AppHandle) -> Result<Value, String> {
-    crate::p2p_sync::sync_now(&app)
+pub async fn cmd_p2p_sync_now(app: tauri::AppHandle) -> Result<Value, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::p2p_sync::sync_now(&app_clone))
+        .await
+        .map_err(|e| format!("Error ejecutando sincronización P2P: {e}"))?
 }
 
 #[tauri::command]

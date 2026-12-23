@@ -276,6 +276,86 @@
     return { status: 'ok', postText };
   }
 
+  async function analyzeValuationStrategyWithGemini(nativeFetch, code) {
+    const db = await window.__TAURI__.core.invoke('cmd_load_db');
+    const cfg = await window.__TAURI__.core.invoke('cmd_get_config');
+    const apiKey = (cfg.gemini_api_key || '').trim();
+    const model = (cfg.gemini_model || 'gemini-2.0-flash').trim();
+    if (!apiKey) {
+      throw new Error('Configurá tu API Key de Gemini en Opciones para analizar estrategias con IA.');
+    }
+    const prop = (db.properties || []).find((p) => String(p.code || '').toUpperCase() === String(code || '').toUpperCase());
+    if (!prop) throw new Error('Propiedad no encontrada.');
+
+    const propInqs = (db.inquiries || []).filter((q) => String(q.propertyCode || '').toUpperCase() === String(code || '').toUpperCase());
+    const byChannel = {};
+    propInqs.forEach((q) => {
+      const ch = q.channel || 'Otro';
+      byChannel[ch] = (byChannel[ch] || 0) + 1;
+    });
+    const channelSummary = Object.entries(byChannel).map(([k, v]) => `${k}: ${v}`).join(', ') || 'Sin consultas registradas';
+    const tr = prop.tracking || {};
+    const visitPeriods = Array.isArray(tr.visitPeriods) ? tr.visitPeriods : [];
+    const totalVisits = visitPeriods.reduce((acc, vp) => acc + (Number(vp.visits) || Number(vp.clicks) || Number(vp.count) || 0), 0);
+    const propTasks = (db.tasks || []).filter((t) => String(t.linkedProperties || '').toUpperCase().includes(String(code || '').toUpperCase()));
+    const showings = propTasks.filter((t) => /muestra|visita/i.test(String(t.title || ''))).length;
+
+    const prompt = [
+      'Actuá como un corredor inmobiliario matriculado senior en Argentina especializado en estrategia comercial y valuación.',
+      'Usá búsqueda web en tiempo real para verificar referencias actuales de mercado, precios por m² en la zona indicada y dinámica de demanda local.',
+      'Con TODOS los datos del inmueble y su seguimiento comercial, redactá un texto breve (1 a 2 párrafos concretos, máximo 160 palabras) destinado al propietario en un Informe de Exposición Comercial.',
+      'Reglas estrictas:',
+      '- Proponé de forma clara cómo avanzar con la comercialización (mantener precio, ajustar valor, reforzar difusión o negociar) justificando con los datos del inmueble y contexto de mercado actual.',
+      '- Si usás referencias de mercado encontradas en la web, incluí al final una línea breve: "Fuentes consultadas: ..." con el nombre de los portales/medios.',
+      '- Tono profesional, empático y ejecutivo en español rioplatense. NO uses markdown (**negritas**, títulos # ni viñetas), devolvé texto limpio listo para imprimir en PDF.',
+      '',
+      `Tipología y operación: ${prop.propertyType || ''} · ${prop.operationType || ''}`,
+      `Ubicación: ${prop.address || ''} ${prop.betweenStreets ? '(entre ' + prop.betweenStreets + ')' : ''} - ${prop.neighborhood || ''} ${prop.location || ''}`,
+      `Valor publicado: ${prop.price || ''} (USD: ${prop.priceUsd || 0} / ARS: ${prop.priceArs || 0})`,
+      `Expensas: ${prop.expensesAmount ? (prop.expensesCurrency || 'ARS') + ' ' + prop.expensesAmount : 'No informadas'}`,
+      `Superficies: ${prop.surfaces || 'No informadas'}`,
+      `Características: ${prop.features || 'No informadas'}`,
+      `Servicios: ${prop.services || 'No informados'}`,
+      `Apto crédito: ${prop.aptCredit ? 'Sí' : 'No'} | Acepta permuta: ${prop.acceptsSwap ? 'Sí' : 'No'}`,
+      `Estado de mercado: ${tr.marketStatus || 'Activa'} | Publicación: ${prop.mpStatus || 'Pendiente'} (${prop.mpDate || 'sin fecha'})`,
+      `Métricas de seguimiento: ${totalVisits} visitas web acumuladas | ${propInqs.length} consultas (${channelSummary}) | ${showings} muestras presenciales registradas`,
+      `Notas de tasación previas: ${prop.valuationNotes || 'Ninguna'}`,
+      `Descripción: ${(prop.description || '').slice(0, 700)}`
+    ].join('\n');
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const r = await nativeFetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        tools: [{ google_search: {} }]
+      })
+    });
+    const d = await r.json();
+    if (!r.ok) {
+      throw new Error((d && d.error && d.error.message) || 'Error consultando Gemini API.');
+    }
+    const cand = d?.candidates?.[0];
+    let strategyText = (cand?.content?.parts || []).map((pt) => pt.text || '').join('\n').trim();
+    strategyText = strategyText
+      .replace(/^(?:aqu[ií]\s+ten[eé]s|claro|por\s+supuesto|a\s+continuaci[oó]n)[^\n]*\n+/i, '')
+      .replace(/\*\*/g, '')
+      .trim();
+    const chunks = cand?.groundingMetadata?.groundingChunks || [];
+    const webSources = chunks
+      .map((c) => c?.web?.title || c?.web?.uri)
+      .filter(Boolean)
+      .filter((v, i, arr) => arr.indexOf(v) === i)
+      .slice(0, 3);
+    if (webSources.length && !/fuentes\s+consultadas/i.test(strategyText)) {
+      strategyText += `\nFuentes consultadas: ${webSources.join(' · ')}`;
+    }
+    if (!strategyText) throw new Error('Gemini no devolvió análisis.');
+    logContractAudit('GEMINI_STRATEGY', 'Analizar estrategia comercial con Gemini + Web', `Generados ${strategyText.length} caracteres para ${code}`, 'OK');
+    return { status: 'ok', strategyText, sources: webSources };
+  }
+
   async function shareOrDownloadZip(filename, zipBase64) {
     try {
       const bytes = base64ToUint8Array(zipBase64);
@@ -630,10 +710,14 @@
       return { cmd: 'cmd_open_property_photos_folder', args: { code: decodeURIComponent(openPhotosMatch[1]) } };
     }
 
-    // Gemini refine
+    // Gemini refine & valuation strategy
     const geminiMatch = url.match(/^\/api\/gemini\/refine\/([^/]+)$/);
     if (geminiMatch && m === 'POST') {
       return { cmd: '__GEMINI_REFINE__', args: { code: decodeURIComponent(geminiMatch[1]) } };
+    }
+    const geminiStratMatch = url.match(/^\/api\/gemini\/valuation-strategy\/([^/]+)$/);
+    if (geminiStratMatch && m === 'POST') {
+      return { cmd: '__GEMINI_VALUATION_STRATEGY__', args: { code: decodeURIComponent(geminiStratMatch[1]) } };
     }
 
     // Excel exports
@@ -855,6 +939,9 @@
             }
             if (route.cmd === '__GEMINI_REFINE__') {
               return makeJsonResponse(await refinePropertyWithGemini(nativeFetch, route.args.code), 200);
+            }
+            if (route.cmd === '__GEMINI_VALUATION_STRATEGY__') {
+              return makeJsonResponse(await analyzeValuationStrategyWithGemini(nativeFetch, route.args.code), 200);
             }
             if (route.cmd === '__FORM_PHOTOS__') {
               const files = await formDataToUploadedPayloads(init && init.body);

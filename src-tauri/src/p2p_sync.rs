@@ -447,26 +447,39 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
         };
 
         let reply = if code_ok || is_peer_trusted(&app, &remote_id) {
-            let _ = upsert_paired_peer(&app, &remote_id, &hdr.device_name, hdr.relay_url.clone(), false);
-            mark_peer_online_and_emit(&app, &hdr.device_name, "paired");
-            if let Ok(st) = WorkspaceStorage::for_app(&app) {
-                append_structured_log(
-                    &st.log_file(),
-                    "INFO",
-                    "P2P_PAIR",
-                    "Dispositivo vinculado por P2P",
-                    &format!("{} ({})", hdr.device_name, remote_id),
-                );
-            }
-            WireReplyHeader {
-                status: "ok".to_string(),
-                message: Some("Dispositivo vinculado correctamente".to_string()),
-                device_name: Some(local_name),
-                relay_url: local_relay,
-                applied: false,
-                unchanged: false,
-                db_sha256: None,
-                payload_sha256: None,
+            match upsert_paired_peer(&app, &remote_id, &hdr.device_name, hdr.relay_url.clone(), false) {
+                Ok(_) => {
+                    mark_peer_online_and_emit(&app, &hdr.device_name, "paired");
+                    if let Ok(st) = WorkspaceStorage::for_app(&app) {
+                        append_structured_log(
+                            &st.log_file(),
+                            "INFO",
+                            "P2P_PAIR",
+                            "Dispositivo vinculado por P2P",
+                            &format!("{} ({})", hdr.device_name, remote_id),
+                        );
+                    }
+                    WireReplyHeader {
+                        status: "ok".to_string(),
+                        message: Some("Dispositivo vinculado correctamente".to_string()),
+                        device_name: Some(local_name),
+                        relay_url: local_relay,
+                        applied: false,
+                        unchanged: false,
+                        db_sha256: None,
+                        payload_sha256: None,
+                    }
+                }
+                Err(save_err) => WireReplyHeader {
+                    status: "error".to_string(),
+                    message: Some(format!("El equipo remoto no pudo guardar la vinculación: {save_err}")),
+                    device_name: Some(local_name),
+                    relay_url: local_relay,
+                    applied: false,
+                    unchanged: false,
+                    db_sha256: None,
+                    payload_sha256: None,
+                },
             }
         } else {
             WireReplyHeader {
@@ -490,7 +503,7 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
     if !is_peer_trusted(&app, &remote_id) {
         let reply = WireReplyHeader {
             status: "error".to_string(),
-            message: Some("Dispositivo no autorizado. Vinculalo primero con un ticket.".to_string()),
+            message: Some("El otro equipo ya no tiene este dispositivo vinculado (p. ej. se borraron sus datos). Desvinculá y volvé a escanear el QR.".to_string()),
             device_name: Some(local_name),
             relay_url: local_relay,
             applied: false,
@@ -632,6 +645,7 @@ async fn sync_with_single_peer(
     ep: &Endpoint,
     app: &tauri::AppHandle,
     peer: &P2pPairedPeer,
+    force_full: bool,
 ) -> Result<bool, String> {
     let addr = build_peer_addr(&peer.endpoint_id, peer.relay_url.as_deref())?;
     let (local_name, local_relay, last_synced_hash, is_metered) = {
@@ -663,11 +677,11 @@ async fn sync_with_single_peer(
         .await
         .map_err(|e| format!("No se pudo abrir canal P2P: {e}"))?;
 
-    // Fase 2 (delta/sonda liviana): si ya convergimos al menos una vez con este par
-    // y no hubo cambios locales desde el último sync, enviamos solo el hash (0 bytes de cuerpo).
-    // Si es primera convergencia o hubo cambios locales, enviamos el paquete completo.
+    // Fase 2 (delta/sonda liviana): solo omitimos cuerpo en sync automático si ya convergimos.
+    // En sincronización manual o inicial (force_full), siempre enviamos nuestro paquete completo
+    // para que un dispositivo recién limpiado reciba los datos de inmediato.
     let send_empty_probe =
-        peer.last_sync_at.is_some() && last_synced_hash.as_deref() == Some(local_db_hash.as_str());
+        !force_full && peer.last_sync_at.is_some() && last_synced_hash.as_deref() == Some(local_db_hash.as_str());
     let req_hdr = WireHeader {
         op: "sync_exchange".to_string(),
         device_name: local_name,
@@ -740,11 +754,21 @@ async fn sync_with_single_peer(
     );
 
     let now_str = Local::now().format("%d/%m/%Y %H:%M").to_string();
+    let probe_diverged = send_empty_probe
+        && !reply_hdr.unchanged
+        && reply_hdr.db_sha256.as_deref() != Some(local_db_hash.as_str());
     if let Ok(mut g) = p2p_state().lock() {
         g.last_sync_at = Some(now_str);
         g.last_error = None;
-        g.last_synced_db_hash = reply_hdr.db_sha256.or(Some(local_db_hash));
-        g.dirty_since = None;
+        if probe_diverged {
+            // El remoto tenía un estado distinto (ej. base borrada) y solo enviamos sonda vacía:
+            // forzar reenvío completo en el próximo ciclo inmediato.
+            g.last_synced_db_hash = None;
+            g.dirty_since = Some(Instant::now());
+        } else {
+            g.last_synced_db_hash = reply_hdr.db_sha256.or(Some(local_db_hash));
+            g.dirty_since = None;
+        }
         let p_low = peer.device_name.trim().to_lowercase();
         let r_low = remote_name.trim().to_lowercase();
         g.last_offline_peers.retain(|n| {
@@ -782,7 +806,11 @@ fn is_peer_offline_error(err: &str) -> bool {
         || low.contains("refused")
 }
 
-async fn run_sync_all_peers(ep: &Endpoint, app: &tauri::AppHandle) -> Result<Value, String> {
+async fn run_sync_all_peers(
+    ep: &Endpoint,
+    app: &tauri::AppHandle,
+    force_full: bool,
+) -> Result<Value, String> {
     let already_syncing = {
         let mut g = p2p_state().lock().map_err(|_| "Estado P2P bloqueado".to_string())?;
         if g.syncing {
@@ -804,7 +832,7 @@ async fn run_sync_all_peers(ep: &Endpoint, app: &tauri::AppHandle) -> Result<Val
     let mut errors: Vec<String> = Vec::new();
 
     for peer in &peers {
-        match sync_with_single_peer(ep, app, peer).await {
+        match sync_with_single_peer(ep, app, peer, force_full).await {
             Ok(did_change) => {
                 synced += 1;
                 if did_change {
@@ -969,7 +997,7 @@ pub fn start_background_if_needed(app: tauri::AppHandle) {
             if auto_enabled && has_peers && (dirty_ready || periodic_due) {
                 ran_initial = true;
                 last_periodic = Instant::now();
-                let _ = run_sync_all_peers(&ep, &app_bg).await;
+                let _ = run_sync_all_peers(&ep, &app_bg, false).await;
             }
         }
     });
@@ -1132,7 +1160,9 @@ pub fn pair_with_ticket(app: &tauri::AppHandle, ticket_raw: &str) -> Result<Valu
     let app_clone = app.clone();
     let ticket_clone = ticket.clone();
 
-    let (remote_name, remote_relay, initial_synced, initial_sync_error, paired_peers) = rt.block_on(async move {
+    let ep_for_bg = ep.clone();
+    let app_for_bg = app.clone();
+    let (remote_name, remote_relay, paired_peers, new_peer) = rt.block_on(async move {
         if current_relay_string(&ep).is_none() {
             let _ = tokio::time::timeout(Duration::from_secs(3), ep.online()).await;
         }
@@ -1179,13 +1209,9 @@ pub fn pair_with_ticket(app: &tauri::AppHandle, ticket_raw: &str) -> Result<Valu
 
         let peer_name = reply.device_name.unwrap_or_else(|| ticket_clone.name.clone());
         let peer_relay = reply.relay_url.or_else(|| ticket_clone.relay.clone());
-        let mut peers_now = upsert_paired_peer(&app_clone, &ticket_clone.id, &peer_name, peer_relay.clone(), false)?;
+        let peers_now = upsert_paired_peer(&app_clone, &ticket_clone.id, &peer_name, peer_relay.clone(), false)?;
         mark_peer_online_and_emit(&app_clone, &peer_name, "paired");
 
-        // Breve pausa para que el par remoto cierre limpiamente la conexión de vinculación
-        tokio::time::sleep(Duration::from_millis(250)).await;
-
-        // Fase 1: Convergencia inicial inmediata para igualar ambos dispositivos
         let new_peer = P2pPairedPeer {
             endpoint_id: ticket_clone.id.clone(),
             device_name: peer_name.clone(),
@@ -1193,19 +1219,21 @@ pub fn pair_with_ticket(app: &tauri::AppHandle, ticket_raw: &str) -> Result<Valu
             added_at: Local::now().format("%d/%m/%Y %H:%M").to_string(),
             last_sync_at: None,
         };
-        let (synced_ok, sync_err) = match sync_with_single_peer(&ep, &app_clone, &new_peer).await {
-            Ok(_) => {
-                if let Some(updated) = WorkspaceStorage::load_config(&app_clone).p2p_paired_peers {
-                    peers_now = updated;
-                }
-                (true, None)
-            }
-            Err(e) => (false, Some(e)),
-        };
-        Ok::<(String, Option<String>, bool, Option<String>, Vec<P2pPairedPeer>), String>(
-            (peer_name, peer_relay, synced_ok, sync_err, peers_now),
+        Ok::<(String, Option<String>, Vec<P2pPairedPeer>, P2pPairedPeer), String>(
+            (peer_name, peer_relay, peers_now, new_peer),
         )
     })?;
+
+    // Fase 1 asíncrona: disparar convergencia inicial en segundo plano sin trabar el botón de vincular
+    rt.spawn(async move {
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        if let Err(err) = sync_with_single_peer(&ep_for_bg, &app_for_bg, &new_peer, true).await {
+            if let Ok(mut g) = p2p_state().lock() {
+                g.last_error = Some(format!("{}: {}", new_peer.device_name, err));
+            }
+            mark_peer_online_and_emit(&app_for_bg, &new_peer.device_name, "sync_error");
+        }
+    });
 
     Ok(json!({
         "status": "ok",
@@ -1215,8 +1243,9 @@ pub fn pair_with_ticket(app: &tauri::AppHandle, ticket_raw: &str) -> Result<Valu
             "relay_url": remote_relay,
         },
         "paired_peers": paired_peers,
-        "initial_synced": initial_synced,
-        "initial_sync_error": initial_sync_error,
+        "initial_synced": false,
+        "initial_sync_started": true,
+        "initial_sync_error": Value::Null,
     }))
 }
 
@@ -1235,7 +1264,7 @@ pub fn sync_now(app: &tauri::AppHandle) -> Result<Value, String> {
         (ep, rt)
     };
     let app_clone = app.clone();
-    rt.block_on(async move { run_sync_all_peers(&ep, &app_clone).await })
+    rt.block_on(async move { run_sync_all_peers(&ep, &app_clone, true).await })
 }
 
 pub fn unpair_peer(app: &tauri::AppHandle, endpoint_id: &str) -> Result<Value, String> {

@@ -366,8 +366,14 @@
   function startGlobalP2pWatcher() {
     if (!p2pEventBound && window.__TAURI__?.event?.listen) {
       p2pEventBound = true;
-      window.__TAURI__.event.listen('hadron:p2p-changed', () => {
+      window.__TAURI__.event.listen('hadron:p2p-changed', (ev) => {
         refreshP2pStatus();
+        const kind = ev?.payload?.kind || '';
+        if (kind === 'paired' && ev?.payload?.device_name) {
+          showToastMsg(`Dispositivo vinculado: ${ev.payload.device_name} ✓`);
+        } else if (kind === 'synced_applied' && typeof window.HadronHotRefreshFromDisk === 'function') {
+          window.HadronHotRefreshFromDisk({ silent: true, force: true });
+        }
       }).catch(() => {});
     }
     if (globalP2pPollTimer) return;
@@ -536,6 +542,8 @@
         }
         if (data.initial_synced) {
           setP2pMsg(`Vinculado con ${peerName} ✓ Ambos dispositivos quedaron igualados.`, false);
+        } else if (data.initial_sync_started) {
+          setP2pMsg(`Vinculado con ${peerName} ✓ Sincronizando datos en segundo plano...`, false);
         } else if (data.initial_sync_error) {
           setP2pMsg(`Vinculado con ${peerName}, pero la sincronización inicial demoró: ${data.initial_sync_error}. Tocá "Sincronizar ahora".`, 'warn');
         } else {
