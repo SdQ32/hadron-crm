@@ -1286,6 +1286,7 @@ mod tests {
             relay_url: None,
             db_sha256: Some("abc".to_string()),
             payload_sha256: Some("def".to_string()),
+            skip_photos: None,
         };
         let body = b"zip-payload-demo";
         let frame = encode_frame(&hdr, body).expect("encode");

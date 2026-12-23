@@ -1,3 +1,7 @@
+## [1.6.0-nightly.8] - 2026-12-22
+### Correcciones de tests Rust
+- Agregado campo `skip_photos: None` en el test unitario de `WireHeader` en `p2p_sync.rs`.
+
 ## [1.6.0-nightly.7] - 2026-12-22
 ### Correcciones de compilación Rust
 - Eliminada llamada `set_gridlines_visible` en `exports.rs` (las grillas ya vienen activas por defecto en `rust_xlsxwriter`).
