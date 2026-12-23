@@ -1,3 +1,7 @@
+## [1.6.0-nightly.11] - 2026-12-23
+### Corrección de compilación Rust
+- Actualizada la firma de `build_global_wb` en `src-tauri/src/exports.rs` para aceptar `Option<&WorkspaceStorage>`, resolviendo la llamada desde `export_excel_bytes_by_kind` (`E0061`).
+
 ## [1.6.0-nightly.10] - 2026-12-23
 ### Corrección de auditoría IPC (ANILLO-3)
 - Corregida la invocación en `analyzeValuationStrategyWithGemini` (`src-web/js/hadron_api_bridge.js`) para usar `cmd_load_state` en lugar de `cmd_load_db`/`cmd_get_config`.

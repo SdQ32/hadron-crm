@@ -402,7 +402,7 @@ pub fn export_excel_by_kind(
         "inquiries" => (format!("CONSULTAS_{stamp}.xlsx"), build_inquiries_wb(&db)?),
         "agenda" => (format!("AGENDA_SEMANAL_{stamp}.xlsx"), build_agenda_wb(&db)?),
         "sold" => (format!("VENDIDO_GRAFICAS_{stamp}.xlsx"), build_sold_wb(&db)?),
-        "global" => (format!("EXCEL_GLOBAL_{stamp}.xlsx"), build_global_wb(&db, st)?),
+        "global" => (format!("EXCEL_GLOBAL_{stamp}.xlsx"), build_global_wb(&db, Some(st))?),
         _ => (
             format!("CARTELERA_PROPIEDADES_{stamp}.xlsx"),
             build_executive_wb(&db)?,
@@ -424,7 +424,7 @@ pub fn export_excel_bytes_by_kind(db: &Value, kind: &str) -> Result<Vec<u8>, Str
         "inquiries" => build_inquiries_wb(db)?,
         "agenda" => build_agenda_wb(db)?,
         "sold" => build_sold_wb(db)?,
-        "global" => build_global_wb(db)?,
+        "global" => build_global_wb(db, None)?,
         _ => build_executive_wb(db)?,
     };
     wb.save_to_buffer()
@@ -1432,7 +1432,7 @@ fn build_sold_wb(db: &Value) -> Result<Workbook, String> {
     Ok(wb)
 }
 
-fn build_global_wb(db: &Value, st: &WorkspaceStorage) -> Result<Workbook, String> {
+fn build_global_wb(db: &Value, st: Option<&WorkspaceStorage>) -> Result<Workbook, String> {
     let mut wb = Workbook::new();
     let props = db
         .get("properties")
@@ -1464,8 +1464,8 @@ fn build_global_wb(db: &Value, st: &WorkspaceStorage) -> Result<Workbook, String
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
-    let notes_list = crate::notes::list_notes_and_categories(st)
-        .ok()
+    let notes_list = st
+        .and_then(|s| crate::notes::list_notes_and_categories(s).ok())
         .and_then(|v| v.get("notes").and_then(|n| n.as_array()).cloned())
         .unwrap_or_default();
     let now_txt = Local::now().format("%d/%m/%Y %H:%M").to_string();
