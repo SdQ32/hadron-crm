@@ -2894,6 +2894,11 @@ pub fn cmd_p2p_set_auto_sync(app: tauri::AppHandle, enabled: bool) -> Result<Val
 }
 
 #[tauri::command]
+pub fn cmd_p2p_set_metered(metered: bool) -> Result<Value, String> {
+    Ok(crate::p2p_sync::set_metered_network(metered))
+}
+
+#[tauri::command]
 pub async fn cmd_scraper_start_queue(
     app: tauri::AppHandle,
     urls: Vec<String>,

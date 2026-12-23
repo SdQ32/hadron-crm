@@ -1,3 +1,21 @@
+## [1.6.0-nightly.6] - 2026-12-22
+### Capturador de Portales y Cartera Local
+- **Recordatorio ZonaProp**: Aviso en la barra de captura al detectar ZonaProp para abrir "Ver todas las fotos" y pulsar "Re-escanear".
+- **Descarga de fotos en segundo plano**: Al capturar una propiedad la cola avanza al instante mientras las fotos se descargan en paralelo en Rust y actualizan la cartelera en vivo sin necesidad de `Ctrl+R`.
+- **Navegación directa a Cartelera Local**: Al finalizar la cola ("Capturar y Finalizar"), el sistema redirige automáticamente a la cartelera local actualizada.
+- **Limpieza de carruseles y textos**: Se excluyen fotos de secciones de recomendaciones ("Encontrá propiedades similares", "Más recomendaciones para vos") y se elimina `consultas@consumidor.gob.ar` de las descripciones.
+- **Mapas y Roles de Clientes**: Habilitado `tile.openstreetmap.org` en CSP para mapas de fichas y PDF, y alineados los roles del formulario "Nuevo Cliente".
+
+### Rediseño Editorial de PDFs y Exportaciones Excel
+- **PDF Ficha Comercial**: Paleta editorial propia (azul marino, esmeralda para valores, dorado y sombras translúcidas), foto principal a ancho completo, galería centrada, `Medidas` limpias sin truncar, `Orientación/Operación` en terrenos, separadores `---` en Markdown, mapa visual debajo de especificaciones principales, sin links web en la descripción y sin páginas en blanco.
+- **PDF Exposición a Clientes**: Miniatura circular de la propiedad en el encabezado, iconos vectoriales minimalistas por canal de consulta, estética unificada y submenú de *Observaciones de tasación y estrategia comercial* en la pestaña Seguimiento (con presets o opción *Ninguna*).
+- **Exportaciones Excel**: Estética editorial unificada en todos los libros (Cartelera, Global, Calendario, Clientes, Consultas, Agenda Semanal y Vendido), con formato esmeralda en montos, etiquetas de estado, totales y corrección de campos faltantes en Excel Global.
+
+### Android, Sincronización Inteligente y Optimización de RAM
+- **Android**: Corrección de apertura de PDFs con `fsync` y validación previa vía `FileProvider`, eliminación de copias residuales en `Documents/HADRON` al desinstalar, y ocultamiento del calendario semanal roto en vista móvil (escritorio `>= 1024px` intacto).
+- **Sincronización P2P inteligente**: Sync reactivo (debounce de 4 s tras cambios locales) y ahorro de datos móviles (en 4G/5G sincroniza solo base y notas sin descargar fotos pesadas, completando las fotos automáticamente al volver a Wi-Fi).
+- **Consumo de RAM**: Caché LRU acotada de fotos en frontend (máx. 36 entradas + `lazy/async`), caché SQLite ajustada y runtime P2P con 1 hilo de trabajo.
+
 ## [1.6.0-nightly.5] - 2026-12-22
 ### Correcciones críticas de QA (PC + Android) y rediseño integral de PDFs
 - **Capturador de portales WebView (`commands.rs`, `web_scraper.rs`):** Comandos de apertura/cierre pasados a modo asíncrono (`async fn`) eliminando el deadlock de WebView2 en Windows, con User-Agent de escritorio y cierre limpio.

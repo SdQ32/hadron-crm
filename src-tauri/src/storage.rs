@@ -80,24 +80,12 @@ impl WorkspaceStorage {
         cfg!(any(target_os = "android", target_os = "ios"))
     }
 
-    /// Carpeta pública espejo `Documentos/HADRON/` en Android para que PDFs, Excel,
-    /// paquetes de migración y un snapshot de datos sean accesibles desde el gestor de archivos.
+    /// En Android no duplicamos archivos en `/storage/emulated/0/Documents/` para evitar
+    /// residuos huérfanos tras desinstalar la app: todo vive dentro del almacenamiento
+    /// propio de la aplicación (borrado automáticamente por Android al desinstalar) y
+    /// se abre/comparte de forma segura vía FileProvider.
     pub fn public_mirror_dir() -> Option<PathBuf> {
-        if cfg!(target_os = "android") {
-            let primary = PathBuf::from("/storage/emulated/0/Documents/HADRON");
-            if fs::create_dir_all(&primary).is_ok() {
-                return Some(primary);
-            }
-            if let Some(doc_dir) = dirs::document_dir() {
-                let fb = doc_dir.join("HADRON");
-                if fs::create_dir_all(&fb).is_ok() {
-                    return Some(fb);
-                }
-            }
-            None
-        } else {
-            None
-        }
+        None
     }
 
     /// Copia de forma segura (best-effort) un archivo al espejo público `Documentos/HADRON/<subdir>/<filename>`.
@@ -266,8 +254,9 @@ impl WorkspaceStorage {
              PRAGMA busy_timeout = 5000;
              PRAGMA synchronous = NORMAL;
              PRAGMA foreign_keys = ON;
-             PRAGMA temp_store = MEMORY;
-             PRAGMA cache_size = -2000;",
+             PRAGMA temp_store = DEFAULT;
+             PRAGMA cache_size = -1024;
+             PRAGMA mmap_size = 0;",
         )
         .map_err(|e| format!("Error configurando PRAGMA: {e}"))?;
         Ok(conn)

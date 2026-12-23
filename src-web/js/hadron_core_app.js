@@ -794,6 +794,14 @@
         document.getElementById('fAgent').value = prop.agent || '';
         document.getElementById('fDescription').value = prop.description || '';
         document.getElementById('fValuationNotes').value = prop.valuationNotes || '';
+        const segPresetEl = document.getElementById('segValuationPreset');
+        const segNotesEl = document.getElementById('segValuationNotes');
+        if (segPresetEl) segPresetEl.value = prop.valuationPreset || 'custom';
+        if (segNotesEl) {
+          segNotesEl.value = prop.valuationNotes || '';
+          segNotesEl.disabled = (prop.valuationPreset === 'none');
+          segNotesEl.classList.toggle('opacity-40', prop.valuationPreset === 'none');
+        }
 
         document.getElementById('servicesPills').innerHTML = (prop.services || '').split(/\s*[-,•|]\s*/).map(s => s.trim()).filter(Boolean)
           .map(s => `<span class="px-2 py-0.5 text-[11px] bg-[#30d158]/15 text-[#30d158] border border-[#30d158]/30 rounded-full">${esc(s)}</span>`).join('');
@@ -2435,9 +2443,54 @@
         document.getElementById(id).addEventListener('input', e => {
           const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
           p[key] = e.target.value; markDirty();
+          if (key === 'valuationNotes') {
+            const segNotesEl = document.getElementById('segValuationNotes');
+            if (segNotesEl && segNotesEl.value !== e.target.value) segNotesEl.value = e.target.value;
+          }
           if (['mpStatus','code','address','price','services'].includes(key)) renderAll();
         });
       });
+
+      const SEG_VALUATION_PRESETS = {
+        mantener: 'La propiedad presenta un nivel de consultas y exposición acorde al segmento actual. Se recomienda sostener el valor publicado y continuar con la estrategia de difusión activa en portales y cartera directa.',
+        ajuste_precio: 'Dado el volumen de impresiones versus consultas calificadas registradas en el período, se sugiere evaluar una revisión del valor de publicación para potenciar la tasa de visitas presenciales.',
+        refuerzo_difusion: 'Se sugiere reforzar el posicionamiento comercial mediante actualización de material fotográfico, pauta destacada en portales líderes y reenvío dirigido a compradores calificados en cartera.',
+        en_negociacion: 'La propiedad cuenta con interesados avanzados y visitas recientes en instancia de evaluación. Se mantiene seguimiento cercano para concretar propuesta formal de cierre.',
+      };
+      const segPresetSel = document.getElementById('segValuationPreset');
+      const segNotesTa = document.getElementById('segValuationNotes');
+      if (segPresetSel) {
+        segPresetSel.addEventListener('change', e => {
+          const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
+          const preset = e.target.value || 'custom';
+          p.valuationPreset = preset;
+          if (preset === 'none') {
+            if (segNotesTa) { segNotesTa.disabled = true; segNotesTa.classList.add('opacity-40'); }
+          } else {
+            if (segNotesTa) { segNotesTa.disabled = false; segNotesTa.classList.remove('opacity-40'); }
+            if (SEG_VALUATION_PRESETS[preset]) {
+              p.valuationNotes = SEG_VALUATION_PRESETS[preset];
+              if (segNotesTa) segNotesTa.value = p.valuationNotes;
+              const fValEl = document.getElementById('fValuationNotes');
+              if (fValEl) fValEl.value = p.valuationNotes;
+            }
+          }
+          markDirty();
+        });
+      }
+      if (segNotesTa) {
+        segNotesTa.addEventListener('input', e => {
+          const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
+          p.valuationNotes = e.target.value;
+          if (p.valuationPreset === 'none') {
+            p.valuationPreset = 'custom';
+            if (segPresetSel) segPresetSel.value = 'custom';
+          }
+          const fValEl = document.getElementById('fValuationNotes');
+          if (fValEl && fValEl.value !== e.target.value) fValEl.value = e.target.value;
+          markDirty();
+        });
+      }
 
       ['fPropType', 'fOpType'].forEach(id => document.getElementById(id).addEventListener('change', () => {
         const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;

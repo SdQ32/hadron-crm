@@ -10,7 +10,7 @@
 //!   archivos `.db` / `-wal` crudos.
 
 use crate::backups::{
-    create_p2p_sync_zip_bytes, decode_base64, encode_base64, restore_selective_backup_bytes,
+    create_p2p_sync_zip_bytes_opts, decode_base64, encode_base64, restore_selective_backup_bytes,
 };
 use crate::constants::APP_VERSION;
 use crate::storage::{append_structured_log, P2pPairedPeer, WorkspaceStorage};
@@ -29,8 +29,8 @@ const P2P_ALPN: &[u8] = b"hadron-crm-p2p/1";
 const TICKET_PREFIX: &str = "hadron-p2p:v1:";
 const MAX_FRAME_BYTES: usize = 256 * 1024 * 1024; // 256 MB
 const PAIRING_CODE_TTL_SECS: u64 = 15 * 60;
-const AUTO_SYNC_INTERVAL_SECS: u64 = 90;
-const LOCAL_CHANGE_DEBOUNCE_SECS: u64 = 8;
+const AUTO_SYNC_INTERVAL_SECS: u64 = 180;
+const LOCAL_CHANGE_DEBOUNCE_SECS: u64 = 4;
 
 const ALL_P2P_MODULES: [&str; 9] = [
     "properties",
@@ -66,6 +66,8 @@ struct WireHeader {
     db_sha256: Option<String>,
     #[serde(default)]
     payload_sha256: Option<String>,
+    #[serde(default)]
+    skip_photos: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -102,6 +104,8 @@ struct P2pState {
     last_remote_update_seq: u64,
     last_synced_db_hash: Option<String>,
     dirty_since: Option<Instant>,
+    metered_network: bool,
+    photos_deferred_for_wifi: bool,
     endpoint: Option<Endpoint>,
     runtime: Option<Arc<tokio::runtime::Runtime>>,
     app_handle: Option<tauri::AppHandle>,
@@ -124,6 +128,8 @@ impl Default for P2pState {
             last_remote_update_seq: 0,
             last_synced_db_hash: None,
             dirty_since: None,
+            metered_network: false,
+            photos_deferred_for_wifi: false,
             endpoint: None,
             runtime: None,
             app_handle: None,
@@ -356,10 +362,13 @@ fn apply_incoming_zip_blocking(app: &tauri::AppHandle, zip_bytes: &[u8]) -> Resu
     Ok(changed)
 }
 
-fn build_local_zip_blocking(app: &tauri::AppHandle) -> Result<(Vec<u8>, String, String), String> {
+fn build_local_zip_blocking(
+    app: &tauri::AppHandle,
+    include_photos: bool,
+) -> Result<(Vec<u8>, String, String), String> {
     let st = WorkspaceStorage::for_app(app)?;
     let cfg = WorkspaceStorage::load_config(app);
-    let (zip_bytes, db_sha256) = create_p2p_sync_zip_bytes(&st, Some(&cfg))?;
+    let (zip_bytes, db_sha256) = create_p2p_sync_zip_bytes_opts(&st, Some(&cfg), include_photos)?;
     let payload_sha256 = sha256_hex(&zip_bytes);
     Ok((zip_bytes, db_sha256, payload_sha256))
 }
@@ -518,14 +527,15 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
         let app_clone = app.clone();
         let body_owned = body.to_vec();
         let remote_db_hash = hdr.db_sha256.clone();
+        let reply_include_photos = !hdr.skip_photos.unwrap_or(false);
 
         let exchange_res = tokio::task::spawn_blocking(move || -> Result<(bool, Vec<u8>, String, String), String> {
-            let (_, before_db_hash, _) = build_local_zip_blocking(&app_clone)?;
+            let (_, before_db_hash, _) = build_local_zip_blocking(&app_clone, false)?;
             let mut applied = false;
             if !body_owned.is_empty() && remote_db_hash.as_deref() != Some(before_db_hash.as_str()) {
                 applied = apply_incoming_zip_blocking(&app_clone, &body_owned)?;
             }
-            let (after_zip, after_db_hash, after_payload_hash) = build_local_zip_blocking(&app_clone)?;
+            let (after_zip, after_db_hash, after_payload_hash) = build_local_zip_blocking(&app_clone, reply_include_photos)?;
             Ok((applied, after_zip, after_db_hash, after_payload_hash))
         })
         .await;
@@ -624,20 +634,21 @@ async fn sync_with_single_peer(
     peer: &P2pPairedPeer,
 ) -> Result<bool, String> {
     let addr = build_peer_addr(&peer.endpoint_id, peer.relay_url.as_deref())?;
-    let app_for_zip = app.clone();
-    let (local_zip, local_db_hash, local_payload_hash) =
-        tokio::task::spawn_blocking(move || build_local_zip_blocking(&app_for_zip))
-            .await
-            .map_err(|e| format!("Error preparando datos P2P: {e}"))??;
-
-    let (local_name, local_relay, last_synced_hash) = {
+    let (local_name, local_relay, last_synced_hash, is_metered) = {
         let g = p2p_state().lock().map_err(|_| "Estado P2P bloqueado".to_string())?;
         (
             g.device_name.clone(),
             g.relay_url.clone(),
             g.last_synced_db_hash.clone(),
+            g.metered_network,
         )
     };
+    let include_photos = !is_metered;
+    let app_for_zip = app.clone();
+    let (local_zip, local_db_hash, local_payload_hash) =
+        tokio::task::spawn_blocking(move || build_local_zip_blocking(&app_for_zip, include_photos))
+            .await
+            .map_err(|e| format!("Error preparando datos P2P: {e}"))??;
 
     if current_relay_string(ep).is_none() {
         let _ = tokio::time::timeout(Duration::from_secs(3), ep.online()).await;
@@ -669,7 +680,15 @@ async fn sync_with_single_peer(
         } else {
             Some(local_payload_hash)
         },
+        skip_photos: if is_metered { Some(true) } else { None },
     };
+    if let Ok(mut g) = p2p_state().lock() {
+        if is_metered {
+            g.photos_deferred_for_wifi = true;
+        } else {
+            g.photos_deferred_for_wifi = false;
+        }
+    }
     let req_body: &[u8] = if send_empty_probe { &[] } else { &local_zip };
     let req_frame = encode_frame(&req_hdr, req_body)?;
     send.write_all(&req_frame)
@@ -849,7 +868,7 @@ pub fn start_background_if_needed(app: tauri::AppHandle) {
     }
 
     let rt = match tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
+        .worker_threads(1)
         .thread_name("hadron-p2p")
         .enable_all()
         .build()
@@ -960,6 +979,20 @@ pub fn notify_local_change() {
     if let Ok(mut g) = p2p_state().lock() {
         g.dirty_since = Some(Instant::now());
     }
+}
+
+pub fn set_metered_network(metered: bool) -> Value {
+    let mut triggered_wifi_catchup = false;
+    if let Ok(mut g) = p2p_state().lock() {
+        let was_metered = g.metered_network;
+        g.metered_network = metered;
+        if was_metered && !metered && g.photos_deferred_for_wifi {
+            g.last_synced_db_hash = None;
+            g.dirty_since = Some(Instant::now());
+            triggered_wifi_catchup = true;
+        }
+    }
+    json!({ "status": "ok", "metered": metered, "wifi_catchup": triggered_wifi_catchup })
 }
 
 pub fn get_p2p_status(app: &tauri::AppHandle) -> Value {

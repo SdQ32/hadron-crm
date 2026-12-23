@@ -75,7 +75,7 @@ pub fn verify_nonce_ct(expected: &str, provided: &str) -> bool {
 mod desktop_impl {
     use super::{detect_portal_from_url, sanitize_queue_urls, verify_nonce_ct, SCRAPER_WINDOW_LABEL};
     use crate::backups::decode_base64;
-    use crate::parser_media::ingest_scraped_property;
+    use crate::parser_media::{attach_scraped_photos_to_property, ingest_scraped_property};
     use crate::storage::{append_structured_log, WorkspaceStorage};
     use serde_json::{json, Value};
     use sha2::{Digest, Sha256};
@@ -502,9 +502,29 @@ mod desktop_impl {
                 }
             };
 
-            let raw_photos = collect_scraped_photos(&payload);
-            match ingest_scraped_property(&st, &payload, raw_photos, Some(app)) {
+            // Guardado inmediato de texto/datos para avanzar al siguiente aviso sin esperar descargas
+            match ingest_scraped_property(&st, &payload, Vec::new(), Some(app)) {
                 Ok(captured) => {
+                    let saved_code = captured
+                        .get("code")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let bg_payload = payload.clone();
+                    let bg_app = app.clone();
+                    if !saved_code.is_empty() {
+                        std::thread::spawn(move || {
+                            if let Ok(st_bg) = WorkspaceStorage::for_app(&bg_app) {
+                                let bg_photos = collect_scraped_photos(&bg_payload);
+                                let _ = attach_scraped_photos_to_property(
+                                    &st_bg,
+                                    &saved_code,
+                                    bg_photos,
+                                    Some(&bg_app),
+                                );
+                            }
+                        });
+                    }
                     let resp = advance_queue_after_action(app, true, Some(captured), None);
                     send_http_json(&mut stream, "200 OK", &resp);
                 }
@@ -759,6 +779,26 @@ mod desktop_impl {
     return u;
   }
 
+  function isInsideRecommendedSection(el) {
+    let node = el;
+    let depth = 0;
+    const badAttrRe = /(similar|recommend|recomendad|related|relacionad|posting-card|postingcard|ui-recommendations|poly-card|suggestions|nearby|cercan|other-properties|otras-propiedades|destacad|featured-list|cross-selling|carousel-card|card-container)/i;
+    const badHeadingRe = /(propiedades similares|m[aá]s recomendaciones|tambi[eé]n te puede|te pueden interesar|otros usuarios|avisos similares|inmuebles relacionados|parecidas)/i;
+    while (node && node !== document.body && depth < 12) {
+      const cls = typeof node.className === 'string' ? node.className : '';
+      const id = node.id || '';
+      const qa = (node.getAttribute && (node.getAttribute('data-qa') || node.getAttribute('data-testid') || node.getAttribute('aria-label'))) || '';
+      if (badAttrRe.test(cls) || badAttrRe.test(id) || badAttrRe.test(qa)) return true;
+      if (node.tagName === 'SECTION' || node.tagName === 'ASIDE') {
+        const hd = node.querySelector('h2, h3, h4');
+        if (hd && badHeadingRe.test(hd.textContent || '')) return true;
+      }
+      node = node.parentElement;
+      depth++;
+    }
+    return false;
+  }
+
   function collectPhotoUrls(portal, ldList) {
     const urls = [];
     const seen = new Set();
@@ -772,30 +812,25 @@ mod desktop_impl {
       }
     };
 
-    for (const ld of ldList) {
-      const imgs = ld && ld.image;
-      if (typeof imgs === 'string') pushUrl(imgs);
-      else if (Array.isArray(imgs)) {
-        imgs.forEach((it) => pushUrl(typeof it === 'string' ? it : (it && it.url)));
-      }
-    }
-
-    const ogImg = document.querySelector('meta[property="og:image"]');
-    if (ogImg) pushUrl(ogImg.getAttribute('content'));
-
-    const selectors = [
-      '.ui-pdp-gallery__figure img',
+    // Priorizar galería principal y lightbox/modal (ej. al tocar 'Ver todas las fotos' en ZonaProp)
+    const gallerySelectors = [
       '[data-qa="GALLERY_IMAGE"] img',
+      '[class*="Multimedia"] img',
+      '[class*="multimedia"] img',
+      '[class*="gallery-modal"] img',
+      '[class*="GalleryModal"] img',
+      '[role="dialog"] img',
+      '.ui-pdp-gallery__figure img',
+      '.ui-pdp-gallery img',
       '.gallery-content img',
       '.property-gallery img',
-      'picture img',
-      'img'
+      '.hero-gallery img',
+      '.fotorama img',
+      '.swiper-slide img'
     ];
-    for (const sel of selectors) {
+    for (const sel of gallerySelectors) {
       document.querySelectorAll(sel).forEach((img) => {
-        const w = img.naturalWidth || img.width || 0;
-        const h = img.naturalHeight || img.height || 0;
-        if (sel === 'img' && (w < 320 || h < 220)) return;
+        if (isInsideRecommendedSection(img)) return;
         const cand = img.getAttribute('data-zoom')
           || img.getAttribute('data-src')
           || img.getAttribute('data-flickity-lazyload')
@@ -803,7 +838,32 @@ mod desktop_impl {
           || img.src;
         pushUrl(cand);
       });
-      if (urls.length >= 18) break;
+    }
+
+    // Complementar con JSON-LD y og:image de la publicación actual
+    for (const ld of ldList) {
+      const imgs = ld && ld.image;
+      if (typeof imgs === 'string') pushUrl(imgs);
+      else if (Array.isArray(imgs)) {
+        imgs.forEach((it) => pushUrl(typeof it === 'string' ? it : (it && it.url)));
+      }
+    }
+    const ogImg = document.querySelector('meta[property="og:image"]');
+    if (ogImg) pushUrl(ogImg.getAttribute('content'));
+
+    // Fallback acotado solo si la galería principal trajo menos de 3 fotos (siempre excluyendo recomendados)
+    if (urls.length < 3) {
+      document.querySelectorAll('main img, article img, picture img').forEach((img) => {
+        if (isInsideRecommendedSection(img)) return;
+        const w = img.naturalWidth || img.width || 0;
+        const h = img.naturalHeight || img.height || 0;
+        if (w < 420 || h < 280) return;
+        const cand = img.getAttribute('data-zoom')
+          || img.getAttribute('data-src')
+          || img.currentSrc
+          || img.src;
+        pushUrl(cand);
+      });
     }
 
     return urls.slice(0, 20);
@@ -962,7 +1022,8 @@ mod desktop_impl {
       }
     }
 
-    const bodyText = cleanText((document.body && document.body.innerText) || '').slice(0, 22000);
+    const stripBoilerplate = (txt) => String(txt || '').replace(/consultas@consumidor\.gob\.ar/gi, '').trim();
+    const bodyText = stripBoilerplate(cleanText((document.body && document.body.innerText) || '').slice(0, 22000));
     const parsedPrice = parsePriceNumbers(res.price_raw || res.title || bodyText.slice(0, 1500));
     const photoUrls = collectPhotoUrls(portal, ldList);
 
@@ -982,7 +1043,7 @@ mod desktop_impl {
       surfaces: res.surfaces || '',
       features: res.features || '',
       services: '',
-      description: res.description || '',
+      description: stripBoilerplate(res.description || ''),
       raw_text: bodyText,
       lat,
       lng,
@@ -1117,6 +1178,9 @@ mod desktop_impl {
       cntPhotos.textContent = String(pCount);
       setDot(dotPhotos, pCount >= 3 ? 'ok' : (pCount > 0 ? 'warn' : 'err'));
       setDot(dotDesc, latestData.description && latestData.description.length >= 40 ? 'ok' : 'warn');
+      if (latestData.portal === 'ZonaProp' && !elMsg.dataset.userLocked) {
+        showMsg('Tip ZonaProp: tocá "Ver todas las fotos" en la publicación y luego "Re-escanear" para sumar la galería completa.', '#ffd60a');
+      }
     }
 
     async function refreshQueueMeta() {
@@ -1159,11 +1223,11 @@ mod desktop_impl {
     btnCapture.addEventListener('click', async () => {
       btnCapture.disabled = true;
       btnSkip.disabled = true;
+      elMsg.dataset.userLocked = '1';
       refreshScan();
-      showMsg('Descargando fotos HD y guardando en HADRON...', '#30d158');
+      showMsg('Guardando ficha y encolando descarga de fotos en segundo plano...', '#30d158');
       try {
-        const photosBase64 = await fetchPhotosAsBase64(latestData.photo_urls || []);
-        const payload = Object.assign({}, latestData, { photos_base64: photosBase64 });
+        const payload = Object.assign({}, latestData, { photos_base64: [] });
         const resp = await fetch(API_BASE + '/capture', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Hadron-Nonce': NONCE },
@@ -1176,11 +1240,12 @@ mod desktop_impl {
         const savedCode = (data.captured && data.captured.code) || 'OK';
         showMsg(
           data.queue_done
-            ? ('¡Guardada ' + savedCode + '! Cola finalizada, cerrando ventana...')
-            : ('¡Guardada ' + savedCode + '! Cargando siguiente publicación...'),
+            ? ('¡Guardada ' + savedCode + '! Finalizando y abriendo cartelera (fotos descargándose en segundo plano)...')
+            : ('¡Guardada ' + savedCode + '! Cargando siguiente publicación (fotos en segundo plano)...'),
           '#30d158'
         );
       } catch (err) {
+        delete elMsg.dataset.userLocked;
         showMsg('No se pudo capturar: ' + String(err && err.message ? err.message : err), '#ff453a');
         btnCapture.disabled = false;
         btnSkip.disabled = false;

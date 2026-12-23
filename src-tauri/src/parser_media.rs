@@ -2564,6 +2564,16 @@ pub fn ingest_scraped_property(
         }
     }
 
+    let clean_consumer_email = |s: &str| -> String {
+        let re = Regex::new(r"(?i)consultas@consumidor\.gob\.ar").ok();
+        let out = match re {
+            Some(r) => r.replace_all(s, "").to_string(),
+            None => s.to_string(),
+        };
+        out.trim().to_string()
+    };
+    let description = clean_consumer_email(&description);
+
     let mut encoded_photos: Vec<(Value, Vec<u8>)> = Vec::new();
     for (idx, (img_name, bytes)) in raw_photos.into_iter().enumerate() {
         if bytes.len() < 2048 {
@@ -2582,6 +2592,19 @@ pub fn ingest_scraped_property(
     }
     let encoded_photos = deduplicate_photos(encoded_photos, IMG_MIN_PHOTOS_TARGET);
     let photos_count = encoded_photos.len();
+
+    // Limpiar también cualquier correo de Defensa del Consumidor que haya quedado en el objeto final
+    if let Some(obj) = prop_val.as_object_mut() {
+        for k in ["description", "postText", "email", "contactEmail", "notes"] {
+            if let Some(v) = obj.get(k).and_then(|x| x.as_str()).map(|s| s.to_string()) {
+                let cleaned = clean_consumer_email(&v);
+                obj.insert(k.into(), json!(cleaned));
+            }
+        }
+        if !description.is_empty() {
+            obj.insert("description".into(), json!(description));
+        }
+    }
 
     let final_code = prop_val
         .get("code")
@@ -2625,6 +2648,71 @@ pub fn ingest_scraped_property(
     Ok(out)
 }
 
+/// Adjunta fotos HD descargadas en segundo plano a una propiedad ya capturada por el scraper.
+pub fn attach_scraped_photos_to_property(
+    st: &WorkspaceStorage,
+    code: &str,
+    raw_photos: Vec<(String, Vec<u8>)>,
+    app: Option<&tauri::AppHandle>,
+) -> Result<usize, String> {
+    if raw_photos.is_empty() {
+        return Ok(0);
+    }
+    let mut encoded_photos: Vec<(Value, Vec<u8>)> = Vec::new();
+    for (idx, (img_name, bytes)) in raw_photos.into_iter().enumerate() {
+        if bytes.len() < 2048 {
+            continue;
+        }
+        if let Some(rec) = analyze_and_encode_image(
+            &bytes,
+            &img_name,
+            false,
+            IMG_MIN_WIDTH_PX,
+            IMG_MIN_HEIGHT_PX,
+            idx,
+        ) {
+            encoded_photos.push(rec);
+        }
+    }
+    let encoded_photos = deduplicate_photos(encoded_photos, IMG_MIN_PHOTOS_TARGET);
+    if encoded_photos.is_empty() {
+        return Ok(0);
+    }
+
+    let mut db = st.load_database()?;
+    let target_prop = db
+        .get("properties")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter().find(|p| {
+                p.get("code")
+                    .and_then(|v| v.as_str())
+                    .map(|c| c.eq_ignore_ascii_case(code))
+                    .unwrap_or(false)
+            })
+        })
+        .cloned();
+
+    let Some(prop_val) = target_prop else {
+        return Ok(0);
+    };
+
+    let saved_count = encoded_photos.len();
+    let (_added, id) = upsert_property_in_db(st, &mut db, prop_val, encoded_photos);
+    st.save_database(&db)?;
+
+    if let Some(a) = app {
+        let _ = a.emit(
+            "hadron:scraper-photos-ready",
+            json!({
+                "code": code,
+                "id": id,
+                "photos_count": saved_count
+            }),
+        );
+    }
+    Ok(saved_count)
+}
 
 #[cfg(test)]
 mod tests {

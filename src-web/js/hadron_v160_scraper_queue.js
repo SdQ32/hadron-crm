@@ -73,19 +73,38 @@
 
   async function hotRefreshPortfolio(captured) {
     try {
+      if (window.HadronApp && typeof window.HadronApp.hotRefreshFromDisk === 'function') {
+        await window.HadronApp.hotRefreshFromDisk();
+        if (captured && captured.id && window.HadronApp.state) {
+          window.HadronApp.state.selectedId = captured.id;
+          if (typeof window.HadronApp.renderAll === 'function') window.HadronApp.renderAll();
+        }
+        return;
+      }
       const stRes = await fetch('/api/state');
       if (!stRes.ok) return;
       const fresh = await stRes.json();
-      if (typeof state !== 'undefined' && state) {
-        state.properties = fresh.properties || [];
-        if (fresh.next_raiz_code) state.nextRaizCode = fresh.next_raiz_code;
-        if (captured && captured.id) state.selectedId = captured.id;
-      }
-      if (typeof renderAll === 'function') renderAll();
-      if (window.HadronApp && typeof window.HadronApp.syncEverything === 'function') {
-        window.HadronApp.syncEverything();
+      if (window.HadronApp && window.HadronApp.state) {
+        window.HadronApp.state.properties = fresh.properties || [];
+        if (fresh.next_raiz_code) window.HadronApp.state.nextRaizCode = fresh.next_raiz_code;
+        if (captured && captured.id) window.HadronApp.state.selectedId = captured.id;
+        if (typeof window.HadronApp.renderAll === 'function') window.HadronApp.renderAll();
       }
     } catch (_) {}
+  }
+
+  function goToLocalPortfolio() {
+    const modal = document.getElementById(MODAL_ID);
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+    if (window.HadronApp && typeof window.HadronApp.switchMainTab === 'function') {
+      window.HadronApp.switchMainTab('propiedades');
+    } else {
+      const propBtn = document.querySelector('.main-tab-btn[data-main-tab="propiedades"]');
+      if (propBtn) propBtn.click();
+    }
   }
 
   function ensureModal() {
@@ -290,9 +309,20 @@
     }
     listenersBound = true;
 
-    window.__TAURI__.event.listen('hadron:scraper-queue-updated', (ev) => {
-      if (ev && ev.payload) {
-        renderQueueStatus(ev.payload);
+    let wasActive = false;
+    window.__TAURI__.event.listen('hadron:scraper-queue-updated', async (ev) => {
+      const snap = ev && ev.payload ? ev.payload : null;
+      if (!snap) return;
+      renderQueueStatus(snap);
+      const finishedWithCaptures = wasActive && !snap.active && (snap.captured_count || 0) > 0;
+      wasActive = Boolean(snap.active);
+      if (finishedWithCaptures) {
+        await hotRefreshPortfolio(null);
+        goToLocalPortfolio();
+        notifyUser(
+          `Captura finalizada (${snap.captured_count} propiedad/es en cartelera). Las fotos HD terminan de cargarse en segundo plano.`,
+          'success'
+        );
       }
     });
 
@@ -300,9 +330,20 @@
       const cap = ev && ev.payload ? ev.payload : {};
       await hotRefreshPortfolio(cap);
       notifyUser(
-        `¡Propiedad ${cap.code || ''} capturada desde ${cap.portal || 'Portal'} (${cap.photos_count || 0} fotos)!`,
+        `Propiedad ${cap.code || ''} agregada desde ${cap.portal || 'Portal'}. Descargando fotos en segundo plano...`,
         'success'
       );
+    });
+
+    window.__TAURI__.event.listen('hadron:scraper-photos-ready', async (ev) => {
+      const info = ev && ev.payload ? ev.payload : {};
+      await hotRefreshPortfolio(null);
+      if (info.photos_count > 0) {
+        notifyUser(
+          `Fotos HD listas para ${info.code || 'propiedad'} (${info.photos_count} fotos).`,
+          'info'
+        );
+      }
     });
   }
 

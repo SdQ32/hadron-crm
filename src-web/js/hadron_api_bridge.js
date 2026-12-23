@@ -69,6 +69,7 @@
     document.getElementById('wizSaveProfile').addEventListener('click', () => finish(true));
   }
 
+  const MAX_PHOTO_CACHE_ENTRIES = 36;
   const photoDataUrlCache = new Map();
 
   function detectRuntime() {
@@ -136,7 +137,12 @@
   // Hidrata automáticamente cualquier <img src="/api/photo/folder/file"> usando Rust
   async function resolvePhotoDataUrl(folderName, fileName) {
     const key = `${folderName}::${fileName}`;
-    if (photoDataUrlCache.has(key)) return photoDataUrlCache.get(key);
+    if (photoDataUrlCache.has(key)) {
+      const cached = photoDataUrlCache.get(key);
+      photoDataUrlCache.delete(key);
+      photoDataUrlCache.set(key, cached);
+      return cached;
+    }
     try {
       const res = await window.__TAURI__.core.invoke('cmd_read_photo_data_url', {
         folderName,
@@ -144,6 +150,11 @@
       });
       if (res && res.data_url) {
         photoDataUrlCache.set(key, res.data_url);
+        while (photoDataUrlCache.size > MAX_PHOTO_CACHE_ENTRIES) {
+          const oldestKey = photoDataUrlCache.keys().next().value;
+          if (oldestKey === undefined) break;
+          photoDataUrlCache.delete(oldestKey);
+        }
         return res.data_url;
       }
     } catch (_) {}
@@ -154,6 +165,8 @@
     if (detectRuntime() !== 'tauri' || !rootNode || !rootNode.querySelectorAll) return;
     const imgs = rootNode.tagName === 'IMG' ? [rootNode] : Array.from(rootNode.querySelectorAll('img[src^="/api/photo/"]'));
     imgs.forEach(async (img) => {
+      img.loading = 'lazy';
+      img.decoding = 'async';
       const src = img.getAttribute('src') || '';
       const m = src.match(/^\/api\/photo\/([^/?#]+)\/([^?#]+)/);
       if (!m || img.dataset.hadronPhotoHydrated === src) return;
@@ -891,21 +904,24 @@
 
             if (route.cmd === 'cmd_export_excel' && res && (res.xlsx_base64 || res.path)) {
               const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+              if (hasAndroidNativeBridge() && res.path) {
+                await new Promise(r => setTimeout(r, 60));
+              }
               const openedNative = hasAndroidNativeBridge() && res.path
-                ? openAndroidNativeFile(res.path, mime, 'view', res.filename || 'Excel HADRON').ok
+                ? openAndroidNativeFile(res.path, mime, 'view', res.filename || 'Excel').ok
                 : false;
               if (!openedNative && res.xlsx_base64) {
                 try {
                   const bytes = base64ToUint8Array(res.xlsx_base64);
                   const blob = new Blob([bytes], { type: mime });
-                  const file = new File([blob], res.filename || 'HADRON_Export.xlsx', { type: mime });
+                  const file = new File([blob], res.filename || 'Exportacion.xlsx', { type: mime });
                   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                    await navigator.share({ title: res.filename || 'Excel HADRON', files: [file] });
+                    await navigator.share({ title: res.filename || 'Excel', files: [file] });
                   } else {
                     const dlUrl = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = dlUrl;
-                    a.download = res.filename || 'HADRON_Export.xlsx';
+                    a.download = res.filename || 'Exportacion.xlsx';
                     document.body.appendChild(a);
                     a.click();
                     setTimeout(() => { a.remove(); URL.revokeObjectURL(dlUrl); }, 2500);
@@ -918,8 +934,11 @@
 
             if (route.cmd === 'cmd_export_pdf' && res && (res.pdf_base64 || res.path)) {
               const mime = 'application/pdf';
+              if (hasAndroidNativeBridge() && res.path) {
+                await new Promise(r => setTimeout(r, 60));
+              }
               const openedNative = hasAndroidNativeBridge() && res.path
-                ? openAndroidNativeFile(res.path, mime, 'view', res.filename || 'PDF HADRON').ok
+                ? openAndroidNativeFile(res.path, mime, 'view', res.filename || 'Documento PDF').ok
                 : false;
               if (!openedNative && res.pdf_base64) {
                 try {
@@ -1024,15 +1043,43 @@
     }, true);
   }
 
+  function startMeteredNetworkMonitor() {
+    if (detectRuntime() !== 'tauri') return;
+    let lastMetered = null;
+    const report = () => {
+      try {
+        let metered = false;
+        if (window.HadronAndroidBridge && typeof window.HadronAndroidBridge.isMeteredNetwork === 'function') {
+          metered = Boolean(window.HadronAndroidBridge.isMeteredNetwork());
+        } else if (navigator.connection) {
+          const t = String(navigator.connection.type || '').toLowerCase();
+          metered = t === 'cellular' || Boolean(navigator.connection.saveData);
+        }
+        if (metered !== lastMetered) {
+          lastMetered = metered;
+          window.__TAURI__.core.invoke('cmd_p2p_set_metered', { metered }).catch(() => {});
+        }
+      } catch (_) {}
+    };
+    report();
+    window.addEventListener('online', report);
+    if (navigator.connection && typeof navigator.connection.addEventListener === 'function') {
+      navigator.connection.addEventListener('change', report);
+    }
+    setInterval(report, 30000);
+  }
+
   if (typeof document !== 'undefined') {
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', () => {
         startPhotoObserver();
         wireExternalWebLink();
+        startMeteredNetworkMonitor();
       });
     } else {
       startPhotoObserver();
       wireExternalWebLink();
+      startMeteredNetworkMonitor();
     }
   }
 

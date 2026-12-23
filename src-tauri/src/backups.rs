@@ -1198,6 +1198,15 @@ pub fn create_p2p_sync_zip_bytes(
     st: &WorkspaceStorage,
     cfg: Option<&HadronConfig>,
 ) -> Result<(Vec<u8>, String), String> {
+    create_p2p_sync_zip_bytes_opts(st, cfg, true)
+}
+
+/// Variante con control de fotos (`include_photos = false` para ahorrar datos móviles 4G/5G).
+pub fn create_p2p_sync_zip_bytes_opts(
+    st: &WorkspaceStorage,
+    cfg: Option<&HadronConfig>,
+    include_photos: bool,
+) -> Result<(Vec<u8>, String), String> {
     let db = st.load_database()?;
     let props = db
         .get("properties")
@@ -1228,7 +1237,7 @@ pub fn create_p2p_sync_zip_bytes(
 
     let props_dir = st.root.join("propiedades");
     let mut media_files: Vec<(String, PathBuf)> = Vec::new();
-    if props_dir.is_dir() {
+    if include_photos && props_dir.is_dir() {
         for folder in &active_folders {
             let fpath = props_dir.join(folder);
             if fpath.is_dir() {

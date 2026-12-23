@@ -465,6 +465,24 @@
                   <div class="relative h-52"><canvas id="chartChannels"></canvas></div>
                 </div>
               </div>
+
+              <!-- Submenú de Observaciones de Tasación y Estrategia para PDF de Exposición -->
+              <div class="cu-elevated p-4 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-white">Observaciones de tasación y estrategia (PDF Exposición)</h3>
+                    <p class="text-[10.5px] text-[#98989d]">Sincronizado con <em>Notas de tasación</em> de Ficha Técnica. Elegí una plantilla, redactá tu nota o elegí <strong>Ninguna</strong>.</p>
+                  </div>
+                  <select id="segValuationPreset" class="cu-input px-2.5 py-1.5 text-xs">
+                    <option value="custom">Texto propio (Notas de tasación)</option>
+                    <option value="aligned">Alineada a mercado y comparables</option>
+                    <option value="review_price">Sugerir revisión de valor publicado</option>
+                    <option value="high_interest">Alta demanda y tracción de visitas</option>
+                    <option value="none">Ninguna (no mostrar en el PDF)</option>
+                  </select>
+                </div>
+                <textarea id="segValuationNotes" rows="2" placeholder="Observaciones que saldrán impresas en el informe de exposición..." class="cu-input w-full px-3 py-1.5 text-xs"></textarea>
+              </div>
             </div>
 
             <!-- SUB-TAB 2: MARKETPLACE -->
@@ -2337,7 +2355,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.0-nightly.5</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.0-nightly.6</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>

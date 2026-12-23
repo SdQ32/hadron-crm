@@ -92,6 +92,7 @@ pub fn run() {
             commands::cmd_p2p_sync_now,
             commands::cmd_p2p_unpair,
             commands::cmd_p2p_set_auto_sync,
+            commands::cmd_p2p_set_metered,
             commands::cmd_scraper_start_queue,
             commands::cmd_scraper_status,
             commands::cmd_scraper_close

@@ -719,9 +719,9 @@
 
     const wrap = document.createElement('div');
     wrap.id = 'clAddRolesWrap';
-    wrap.className = 'col-span-full w-full flex flex-col gap-1.5 py-0.5';
+    wrap.className = 'col-span-full w-full pt-1';
     wrap.innerHTML =
-      `<label class="block text-[10px] font-semibold uppercase tracking-wider text-[#98989d]">Roles del cliente (podés seleccionar varios)</label>` +
+      `<label class="block text-[10px] font-semibold uppercase tracking-wider text-[#98989d] mb-1.5">Roles del cliente (podés seleccionar varios)</label>` +
       `<div class="flex flex-wrap gap-1.5">` +
       ALL_ROLES.map((role, idx) => `
         <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs cursor-pointer transition ${idx === 0 ? 'bg-[#0a84ff]/25 border-[#0a84ff]/60 text-white font-semibold' : 'bg-white/5 border-white/10 text-[#aeaeb2] hover:bg-white/10'}">
@@ -729,7 +729,9 @@
           <span>${esc(role)}</span>
         </label>`).join('') +
       `</div>`;
-    sel.insertAdjacentElement('afterend', wrap);
+    // Insertar al final de la primera fila completa (después de clEmail) para no desfasar la grilla de 6 columnas
+    const anchor = document.getElementById('clEmail') || sel;
+    anchor.insertAdjacentElement('afterend', wrap);
 
     const syncHiddenSelect = () => {
       const checked = Array.from(wrap.querySelectorAll('.cl-add-role-chk:checked')).map(x => x.value);

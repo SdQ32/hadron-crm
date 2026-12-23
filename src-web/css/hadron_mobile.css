@@ -1535,8 +1535,11 @@ html[data-viewport="mobile"] #sectionAgenda:not(.hidden) {
   padding: 0 !important;
 }
 
+/* v1.6.0-nightly.6: Ocultar calendario semanal roto en móvil (escritorio >= 1024px intacto) */
 html[data-viewport="mobile"] #sectionAgenda #wkBoardColsGrid,
-html[data-viewport="mobile"] #sectionAgenda > .cu-card:first-child {
+html[data-viewport="mobile"] #sectionAgenda > .cu-card:first-child,
+html[data-viewport="mobile"] #mobileGcalAgenda .hm-gcal-strip,
+html[data-viewport="mobile"] #mobileGcalAgenda .hm-wk-sticky-top {
   display: none !important;
 }
 
