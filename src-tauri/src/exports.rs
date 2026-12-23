@@ -289,7 +289,6 @@ fn write_banner(ws: &mut Worksheet, title: &str, subtitle: &str, last_col: u16) 
     let _ = ws.set_row_height(2, 8);
     let _ = ws.merge_range(0, 0, 0, last_col, title, &fmt_banner());
     let _ = ws.merge_range(1, 0, 1, last_col, subtitle, &fmt_subtitle());
-    ws.set_gridlines_visible(true);
 }
 
 fn set_widths(ws: &mut Worksheet, widths: &[f64]) {

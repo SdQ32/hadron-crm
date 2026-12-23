@@ -1,3 +1,9 @@
+## [1.6.0-nightly.7] - 2026-12-22
+### Correcciones de compilación Rust
+- Eliminada llamada `set_gridlines_visible` en `exports.rs` (las grillas ya vienen activas por defecto en `rust_xlsxwriter`).
+- Agregado campo `skip_photos: None` en el inicializador `WireHeader` del emparejamiento P2P (`p2p_sync.rs`).
+- Corregido uso calificado `regex::Regex::new` en `parser_media.rs` para eliminar `consultas@consumidor.gob.ar`.
+
 ## [1.6.0-nightly.6] - 2026-12-22
 ### Capturador de Portales y Cartera Local
 - **Recordatorio ZonaProp**: Aviso en la barra de captura al detectar ZonaProp para abrir "Ver todas las fotos" y pulsar "Re-escanear".

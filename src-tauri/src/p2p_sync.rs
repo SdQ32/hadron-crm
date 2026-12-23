@@ -1154,6 +1154,7 @@ pub fn pair_with_ticket(app: &tauri::AppHandle, ticket_raw: &str) -> Result<Valu
             relay_url: local_relay,
             db_sha256: None,
             payload_sha256: None,
+            skip_photos: None,
         };
         let frame = encode_frame(&req, &[])?;
         send.write_all(&frame)

@@ -2565,7 +2565,7 @@ pub fn ingest_scraped_property(
     }
 
     let clean_consumer_email = |s: &str| -> String {
-        let re = Regex::new(r"(?i)consultas@consumidor\.gob\.ar").ok();
+        let re = regex::Regex::new(r"(?i)consultas@consumidor\.gob\.ar").ok();
         let out = match re {
             Some(r) => r.replace_all(s, "").to_string(),
             None => s.to_string(),
