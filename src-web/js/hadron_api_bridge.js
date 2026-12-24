@@ -69,6 +69,7 @@
     document.getElementById('wizSaveProfile').addEventListener('click', () => finish(true));
   }
 
+  const MAX_PHOTO_CACHE_ENTRIES = 36;
   const photoDataUrlCache = new Map();
 
   function detectRuntime() {
@@ -136,7 +137,12 @@
   // Hidrata automáticamente cualquier <img src="/api/photo/folder/file"> usando Rust
   async function resolvePhotoDataUrl(folderName, fileName) {
     const key = `${folderName}::${fileName}`;
-    if (photoDataUrlCache.has(key)) return photoDataUrlCache.get(key);
+    if (photoDataUrlCache.has(key)) {
+      const cached = photoDataUrlCache.get(key);
+      photoDataUrlCache.delete(key);
+      photoDataUrlCache.set(key, cached);
+      return cached;
+    }
     try {
       const res = await window.__TAURI__.core.invoke('cmd_read_photo_data_url', {
         folderName,
@@ -144,6 +150,11 @@
       });
       if (res && res.data_url) {
         photoDataUrlCache.set(key, res.data_url);
+        while (photoDataUrlCache.size > MAX_PHOTO_CACHE_ENTRIES) {
+          const oldestKey = photoDataUrlCache.keys().next().value;
+          if (oldestKey === undefined) break;
+          photoDataUrlCache.delete(oldestKey);
+        }
         return res.data_url;
       }
     } catch (_) {}
@@ -154,6 +165,8 @@
     if (detectRuntime() !== 'tauri' || !rootNode || !rootNode.querySelectorAll) return;
     const imgs = rootNode.tagName === 'IMG' ? [rootNode] : Array.from(rootNode.querySelectorAll('img[src^="/api/photo/"]'));
     imgs.forEach(async (img) => {
+      img.loading = 'lazy';
+      img.decoding = 'async';
       const src = img.getAttribute('src') || '';
       const m = src.match(/^\/api\/photo\/([^/?#]+)\/([^?#]+)/);
       if (!m || img.dataset.hadronPhotoHydrated === src) return;
@@ -211,11 +224,75 @@
     return cached;
   }
 
+  async function callGeminiWithFallback(nativeFetch, apiKey, preferredModel, prompt, allowSearch) {
+    const cleanPref = String(preferredModel || '').trim();
+    const baseModels = [
+      cleanPref && cleanPref !== 'gemini-3.5-flash-lite' ? cleanPref : '',
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-2.0-flash-lite',
+      'gemini-2.0-flash'
+    ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+
+    const attempts = [];
+    if (allowSearch) {
+      attempts.push({ model: baseModels[0], useSearch: true });
+      if (baseModels[0] !== 'gemini-2.5-flash') {
+        attempts.push({ model: 'gemini-2.5-flash', useSearch: true });
+      }
+    }
+    for (const m of baseModels) {
+      attempts.push({ model: m, useSearch: false });
+    }
+
+    let lastErr = 'Error consultando Gemini API.';
+    for (const att of attempts) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(att.model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const bodyObj = { contents: [{ parts: [{ text: prompt }] }] };
+      if (att.useSearch) {
+        bodyObj.tools = [{ google_search: {} }];
+      }
+      let r;
+      let d;
+      try {
+        r = await nativeFetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyObj)
+        });
+        d = await r.json();
+      } catch (netErr) {
+        lastErr = String(netErr.message || netErr);
+        continue;
+      }
+      if (r.ok && d?.candidates?.[0]) {
+        const cand = d.candidates[0];
+        const text = (cand?.content?.parts || []).map((pt) => pt.text || '').join('\n').trim();
+        const chunks = cand?.groundingMetadata?.groundingChunks || [];
+        const webSources = chunks
+          .map((c) => c?.web?.title || c?.web?.uri)
+          .filter(Boolean)
+          .filter((v, i, arr) => arr.indexOf(v) === i)
+          .slice(0, 3);
+        if (text) {
+          return { text, webSources, modelUsed: att.model, usedSearch: att.useSearch };
+        }
+      }
+      const msg = (d && d.error && d.error.message) || `HTTP ${r.status}`;
+      lastErr = msg;
+      const retryable = r.status === 429 || r.status === 404 || r.status === 400 || r.status === 403 || /quota|rate|not found|unsupported/i.test(msg);
+      if (!retryable) {
+        throw new Error(msg);
+      }
+    }
+    throw new Error(lastErr);
+  }
+
   async function refinePropertyWithGemini(nativeFetch, code) {
     const state = await window.__TAURI__.core.invoke('cmd_load_state', {});
     const cfg = (state && state.config) || {};
     const apiKey = (cfg.gemini_api_key || '').trim();
-    const model = (cfg.gemini_model || 'gemini-2.0-flash').trim();
+    const model = (cfg.gemini_model || 'gemini-2.5-flash').trim();
     if (!apiKey) {
       throw new Error('Configurá tu API Key de Gemini en Opciones para depurar fichas con IA.');
     }
@@ -240,18 +317,8 @@
       `Descripción original: ${prop.description || ''}`
     ].join('\n');
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const r = await nativeFetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
-    });
-    const d = await r.json();
-    if (!r.ok) {
-      throw new Error((d && d.error && d.error.message) || 'Error consultando Gemini API.');
-    }
-    let postText = d?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
-    // Eliminar cualquier preámbulo conversacional, separadores ---, códigos internos o líneas de contacto
+    const res = await callGeminiWithFallback(nativeFetch, apiKey, model, prompt, false);
+    let postText = res.text || '';
     postText = postText
       .replace(/^(?:aqu[ií]\s+ten[eé]s|claro|por\s+supuesto|a\s+continuaci[oó]n|te\s+dejo|propuesta\s+de)[^\n]*\n+/i, '')
       .replace(/^[-*_]{3,}\s*\n+/gm, '')
@@ -259,8 +326,73 @@
       .replace(/^\s*(?:C[oó]digo|Ref\.?|Contacto|WhatsApp)\s*:[^\n]*\n?/gim, '')
       .trim();
     if (!postText) throw new Error('Gemini no devolvió texto.');
-    logContractAudit('GEMINI_REFINE', 'Depurar texto comercial con Gemini API', `Generados ${postText.length} caracteres para ${code}`, 'OK');
+    logContractAudit('GEMINI_REFINE', 'Depurar texto comercial con Gemini API', `Generados ${postText.length} caracteres para ${code} (${res.modelUsed})`, 'OK');
     return { status: 'ok', postText };
+  }
+
+  async function analyzeValuationStrategyWithGemini(nativeFetch, code) {
+    const state = await window.__TAURI__.core.invoke('cmd_load_state', {});
+    const cfg = (state && state.config) || {};
+    const apiKey = (cfg.gemini_api_key || '').trim();
+    const model = (cfg.gemini_model || 'gemini-2.5-flash').trim();
+    if (!apiKey) {
+      throw new Error('Configurá tu API Key de Gemini en Opciones para analizar estrategias con IA.');
+    }
+    const prop = (state.properties || []).find((p) => String(p.code || '').toUpperCase() === String(code || '').toUpperCase());
+    if (!prop) throw new Error('Propiedad no encontrada.');
+
+    const propInqs = (state.inquiries || []).filter((q) => String(q.propertyCode || '').toUpperCase() === String(code || '').toUpperCase());
+    const byChannel = {};
+    propInqs.forEach((q) => {
+      const ch = q.channel || 'Otro';
+      byChannel[ch] = (byChannel[ch] || 0) + 1;
+    });
+    const channelSummary = Object.entries(byChannel).map(([k, v]) => `${k}: ${v}`).join(', ') || 'Sin consultas registradas';
+    const tr = prop.tracking || {};
+    const visitPeriods = Array.isArray(tr.visitPeriods) ? tr.visitPeriods : [];
+    const totalVisits = visitPeriods.reduce((acc, vp) => acc + (Number(vp.visits) || Number(vp.clicks) || Number(vp.count) || 0), 0);
+    const propTasks = (state.tasks || []).filter((t) => String(t.linkedProperties || '').toUpperCase().includes(String(code || '').toUpperCase()));
+    const showings = propTasks.filter((t) => /muestra|visita/i.test(String(t.title || ''))).length;
+
+    const prompt = [
+      'Actuá como un corredor inmobiliario matriculado senior en Argentina especializado en estrategia comercial y valuación.',
+      'Si disponés de búsqueda web, verificá referencias actuales de mercado y precios por m² en la zona indicada; si no, fundamentá con los datos comerciales y métricas de exposición provistos.',
+      'Con TODOS los datos del inmueble y su seguimiento comercial, redactá un texto breve (1 a 2 párrafos concretos, máximo 160 palabras) destinado al propietario en un Informe de Exposición Comercial.',
+      'Reglas estrictas:',
+      '- Proponé de forma clara cómo avanzar con la comercialización (mantener precio, ajustar valor, reforzar difusión o negociar) justificando con los datos del inmueble y métricas de consultas/visitas.',
+      '- Si usás referencias de mercado encontradas en la web, incluí al final una línea breve: "Fuentes consultadas: ..." con el nombre de los portales/medios.',
+      '- Tono profesional, empático y ejecutivo en español rioplatense. NO uses markdown (**negritas**, títulos # ni viñetas), devolvé texto limpio listo para imprimir en PDF.',
+      '',
+      `Tipología y operación: ${prop.propertyType || ''} · ${prop.operationType || ''}`,
+      `Ubicación: ${prop.address || ''} ${prop.betweenStreets ? '(entre ' + prop.betweenStreets + ')' : ''} - ${prop.neighborhood || ''} ${prop.location || ''}`,
+      `Valor publicado: ${prop.price || ''} (USD: ${prop.priceUsd || 0} / ARS: ${prop.priceArs || 0})`,
+      `Expensas: ${prop.expensesAmount ? (prop.expensesCurrency || 'ARS') + ' ' + prop.expensesAmount : 'No informadas'}`,
+      `Superficies: ${prop.surfaces || 'No informadas'}`,
+      `Características: ${prop.features || 'No informadas'}`,
+      `Servicios: ${prop.services || 'No informados'}`,
+      `Apto crédito: ${prop.aptCredit ? 'Sí' : 'No'} | Acepta permuta: ${prop.acceptsSwap ? 'Sí' : 'No'}`,
+      `Estado de mercado: ${tr.marketStatus || 'Activa'} | Publicación: ${prop.mpStatus || 'Pendiente'} (${prop.mpDate || 'sin fecha'})`,
+      `Métricas de seguimiento: ${totalVisits} visitas web acumuladas | ${propInqs.length} consultas (${channelSummary}) | ${showings} muestras presenciales registradas`,
+      `Notas de tasación previas: ${prop.valuationNotes || 'Ninguna'}`,
+      `Descripción: ${(prop.description || '').slice(0, 700)}`
+    ].join('\n');
+
+    const res = await callGeminiWithFallback(nativeFetch, apiKey, model, prompt, true);
+    let strategyText = (res.text || '')
+      .replace(/^(?:aqu[ií]\s+ten[eé]s|claro|por\s+supuesto|a\s+continuaci[oó]n)[^\n]*\n+/i, '')
+      .replace(/\*\*/g, '')
+      .trim();
+    if (res.webSources.length && !/fuentes\s+consultadas/i.test(strategyText)) {
+      strategyText += `\nFuentes consultadas: ${res.webSources.join(' · ')}`;
+    }
+    if (!strategyText) throw new Error('Gemini no devolvió análisis.');
+    logContractAudit(
+      'GEMINI_STRATEGY',
+      'Analizar estrategia comercial con Gemini',
+      `Generados ${strategyText.length} caracteres para ${code} (${res.modelUsed}${res.usedSearch ? ' + Web' : ' · local'})`,
+      'OK'
+    );
+    return { status: 'ok', strategyText, sources: res.webSources, modelUsed: res.modelUsed, usedSearch: res.usedSearch };
   }
 
   async function shareOrDownloadZip(filename, zipBase64) {
@@ -346,12 +478,27 @@
       if (window.HadronSetLoading) {
         window.HadronSetLoading(true, 'Restaurando módulos seleccionados...', 'Verificando SHA-256 y aplicando cambios en SQLite', 62, 'Paso 3 de 4 · Escribiendo en base de datos');
       }
-      return await window.__TAURI__.core.invoke('cmd_backup_restore_selective_bytes', {
-        filename: file.name || 'backup.zip',
-        zipBase64: arrayBufferToBase64(buf),
+      const b64 = arrayBufferToBase64(buf);
+      const fname = file.name || 'backup.zip';
+      let res = await window.__TAURI__.core.invoke('cmd_backup_restore_selective_bytes', {
+        filename: fname,
+        zipBase64: b64,
         modules: Array.isArray(modules) ? modules : [],
-        mode: mode || 'merge'
+        mode: mode || 'merge',
+        password: null
       });
+      if (res && res.status === 'password_required') {
+        const pwd = await promptBackupPasswordInApp(file.name || 'respaldo.zip');
+        if (!pwd) return { status: 'cancelled' };
+        res = await window.__TAURI__.core.invoke('cmd_backup_restore_selective_bytes', {
+          filename: fname,
+          zipBase64: b64,
+          modules: Array.isArray(modules) ? modules : [],
+          mode: mode || 'merge',
+          password: pwd
+        });
+      }
+      return res;
     } catch (err) {
       return { detail: String(err || 'Error en recuperación selectiva') };
     }
@@ -370,10 +517,23 @@
       if (window.HadronSetLoading) {
         window.HadronSetLoading(true, 'Restaurando respaldo completo...', 'Verificando SHA-256 y restaurando SQLite, fotos, notas, inmobiliaria y diccionario', 64, 'Paso 3 de 4 · Desempaquetando y migrando datos');
       }
-      return await window.__TAURI__.core.invoke('cmd_backup_restore_bytes', {
-        filename: file.name || 'backup.zip',
-        zipBase64: arrayBufferToBase64(buf)
+      const b64 = arrayBufferToBase64(buf);
+      const fname = file.name || 'backup.zip';
+      let res = await window.__TAURI__.core.invoke('cmd_backup_restore_bytes', {
+        filename: fname,
+        zipBase64: b64,
+        password: null
       });
+      if (res && res.status === 'password_required') {
+        const pwd = await promptBackupPasswordInApp(file.name || 'respaldo.zip');
+        if (!pwd) return { status: 'cancelled' };
+        res = await window.__TAURI__.core.invoke('cmd_backup_restore_bytes', {
+          filename: fname,
+          zipBase64: b64,
+          password: pwd
+        });
+      }
+      return res;
     } catch (err) {
       return { detail: String(err || 'Error restaurando ZIP en Android') };
     }
@@ -468,8 +628,17 @@
     if (url === '/api/logs/export' && m === 'POST') return { cmd: 'cmd_export_logs', args: {} };
     if (url === '/api/notifications/due' && m === 'GET') return { cmd: 'cmd_notifications_due', args: {} };
     if (url === '/api/notifications/send' && m === 'POST') return { cmd: 'cmd_send_native_notification', args: { title: (bodyObj && bodyObj.title) || '', body: (bodyObj && bodyObj.body) || '' } };
-    if (url === '/api/backup/export' && m === 'POST') return { cmd: 'cmd_backup_export', args: {} };
-    if (url === '/api/backup/restore' && m === 'POST') return { cmd: 'cmd_backup_restore', args: {} };
+    if (url === '/api/backup/export' && m === 'POST') return {
+      cmd: 'cmd_backup_export',
+      args: { password: (bodyObj && bodyObj.password) ? String(bodyObj.password) : null }
+    };
+    if (url === '/api/backup/restore' && m === 'POST') return {
+      cmd: 'cmd_backup_restore',
+      args: {
+        password: (bodyObj && bodyObj.password) ? String(bodyObj.password) : null,
+        zipPath: (bodyObj && bodyObj.zipPath) ? String(bodyObj.zipPath) : null
+      }
+    };
     if (url === '/api/sync/preview' && m === 'POST') return { cmd: 'cmd_sync_preview_zip', args: {} };
     if (url === '/api/sync/preview-bytes' && m === 'POST') return {
       cmd: 'cmd_sync_preview_bytes',
@@ -492,14 +661,17 @@
         filename: (bodyObj && bodyObj.filename) || 'sync_package.zip',
         zipBase64: (bodyObj && bodyObj.zipBase64) || '',
         modules: (bodyObj && Array.isArray(bodyObj.modules)) ? bodyObj.modules : [],
-        mode: (bodyObj && bodyObj.mode) || 'smart_merge'
+        mode: (bodyObj && bodyObj.mode) || 'smart_merge',
+        password: (bodyObj && bodyObj.password) ? String(bodyObj.password) : null
       }
     };
     if (url === '/api/backup/restore-selective' && m === 'POST') return {
       cmd: 'cmd_backup_restore_selective',
       args: {
         modules: Array.isArray(bodyObj && bodyObj.modules) ? bodyObj.modules : [],
-        mode: (bodyObj && bodyObj.mode) || 'merge'
+        mode: (bodyObj && bodyObj.mode) || 'merge',
+        password: (bodyObj && bodyObj.password) ? String(bodyObj.password) : null,
+        zipPath: (bodyObj && bodyObj.zipPath) ? String(bodyObj.zipPath) : null
       }
     };
     if (url === '/api/storage/optimize' && m === 'POST') return { cmd: 'cmd_optimize_storage', args: {} };
@@ -577,10 +749,14 @@
       return { cmd: 'cmd_open_property_photos_folder', args: { code: decodeURIComponent(openPhotosMatch[1]) } };
     }
 
-    // Gemini refine
+    // Gemini refine & valuation strategy
     const geminiMatch = url.match(/^\/api\/gemini\/refine\/([^/]+)$/);
     if (geminiMatch && m === 'POST') {
       return { cmd: '__GEMINI_REFINE__', args: { code: decodeURIComponent(geminiMatch[1]) } };
+    }
+    const geminiStratMatch = url.match(/^\/api\/gemini\/valuation-strategy\/([^/]+)$/);
+    if (geminiStratMatch && m === 'POST') {
+      return { cmd: '__GEMINI_VALUATION_STRATEGY__', args: { code: decodeURIComponent(geminiStratMatch[1]) } };
     }
 
     // Excel exports
@@ -613,7 +789,6 @@
     if (url === '/api/p2p/sync-now' && m === 'POST') return { cmd: 'cmd_p2p_sync_now', args: {} };
     if (url === '/api/p2p/unpair' && m === 'POST') return { cmd: 'cmd_p2p_unpair', args: { endpointId: String((bodyObj && bodyObj.endpointId) || '') } };
     if (url === '/api/p2p/auto-sync' && m === 'POST') return { cmd: 'cmd_p2p_set_auto_sync', args: { enabled: Boolean(bodyObj && bodyObj.enabled) } };
-    if (url === '/api/mobile/save-doc' && m === 'POST') return { cmd: 'cmd_save_mobile_document', args: { subdir: String((bodyObj && bodyObj.subdir) || 'pdfs'), filename: String((bodyObj && bodyObj.filename) || 'documento.html'), contentBase64: String((bodyObj && bodyObj.contentBase64) || '') } };
     if (url === '/api/export/excel-calendar' && m === 'POST') return { cmd: 'cmd_export_excel', args: { kind: 'calendar', code: '' } };
     if (url === '/api/export/excel-clients' && m === 'POST') return { cmd: 'cmd_export_excel', args: { kind: 'clients', code: '' } };
     if (url === '/api/export/excel-inquiries' && m === 'POST') return { cmd: 'cmd_export_excel', args: { kind: 'inquiries', code: '' } };
@@ -624,8 +799,165 @@
     if (clientExcelMatch && m === 'POST') {
       return { cmd: 'cmd_export_excel', args: { kind: 'client', code: decodeURIComponent(clientExcelMatch[1]) } };
     }
+    const pdfCommercialMatch = url.match(/^\/api\/export\/pdf-commercial\/(.+)$/);
+    if (pdfCommercialMatch && m === 'POST') {
+      return {
+        cmd: 'cmd_export_pdf',
+        args: {
+          kind: 'commercial',
+          code: decodeURIComponent(pdfCommercialMatch[1]),
+          includeBroker: typeof (bodyObj && bodyObj.includeBroker) === 'boolean' ? bodyObj.includeBroker : null,
+          theme: readActivePdfTheme(),
+          mapImageBase64: (bodyObj && typeof bodyObj.mapImageBase64 === 'string' && bodyObj.mapImageBase64.trim()) ? bodyObj.mapImageBase64.trim() : null
+        }
+      };
+    }
+    const pdfExposureMatch = url.match(/^\/api\/export\/pdf-exposure\/(.+)$/);
+    if (pdfExposureMatch && m === 'POST') {
+      return {
+        cmd: 'cmd_export_pdf',
+        args: {
+          kind: 'exposure',
+          code: decodeURIComponent(pdfExposureMatch[1]),
+          includeBroker: null,
+          theme: readActivePdfTheme(),
+          mapImageBase64: null
+        }
+      };
+    }
+
+    // Scraper WebView nativo aislado (Sprint B · T-05/T-06)
+    if (url === '/api/scraper/start' && m === 'POST') {
+      return {
+        cmd: 'cmd_scraper_start_queue',
+        args: { urls: Array.isArray(bodyObj && bodyObj.urls) ? bodyObj.urls : [] }
+      };
+    }
+    if (url === '/api/scraper/status' && m === 'GET') {
+      return { cmd: 'cmd_scraper_status', args: {} };
+    }
+    if (url === '/api/scraper/close' && m === 'POST') {
+      return { cmd: 'cmd_scraper_close', args: {} };
+    }
 
     return null;
+  }
+
+  function cssColorToHex(raw, fallback) {
+    const s = String(raw || '').trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+    if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+      return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
+    }
+    const m = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    if (m) {
+      const hex = [m[1], m[2], m[3]]
+        .map(v => Math.max(0, Math.min(255, Number(v) || 0)).toString(16).padStart(2, '0'))
+        .join('');
+      return '#' + hex.toUpperCase();
+    }
+    return fallback;
+  }
+
+  function readActivePdfTheme() {
+    try {
+      if (typeof document === 'undefined' || !document.documentElement) return null;
+      const cs = getComputedStyle(document.documentElement);
+      const primary = cssColorToHex(cs.getPropertyValue('--bg-surface') || cs.getPropertyValue('--bg-base'), '#1C1C1E');
+      const accent = cssColorToHex(cs.getPropertyValue('--accent-blue'), '#0A84FF');
+      const secondary = cssColorToHex(cs.getPropertyValue('--accent-green'), '#248A3D');
+      return {
+        primary_hex: primary,
+        accent_hex: accent,
+        secondary_hex: secondary,
+        danger_hex: '#E5484D',
+        surface_hex: '#F5F6FA',
+        text_hex: '#1B1D24',
+        muted_hex: '#636875'
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function hasAndroidNativeBridge() {
+    return typeof window !== 'undefined'
+      && window.HadronAndroidBridge
+      && typeof window.HadronAndroidBridge.openFile === 'function';
+  }
+
+  function openAndroidNativeFile(path, mime, mode, title) {
+    if (!hasAndroidNativeBridge() || !path) return { ok: false, reason: 'no_bridge' };
+    try {
+      const raw = mode === 'share' && typeof window.HadronAndroidBridge.shareFile === 'function'
+        ? window.HadronAndroidBridge.shareFile(String(path), String(mime || '*/*'), String(title || 'Compartir archivo'))
+        : window.HadronAndroidBridge.openFile(String(path), String(mime || '*/*'));
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return { ok: Boolean(parsed && parsed.status === 'ok'), result: parsed };
+    } catch (err) {
+      return { ok: false, reason: String(err && err.message ? err.message : err) };
+    }
+  }
+
+  function promptBackupPasswordInApp(filename) {
+    return new Promise((resolve) => {
+      if (typeof document === 'undefined' || !document.body) {
+        resolve(window.prompt('Este respaldo .ZIP está cifrado. Ingresá la contraseña:') || '');
+        return;
+      }
+      const prev = document.getElementById('hadronBackupPwdModal');
+      if (prev) prev.remove();
+      const overlay = document.createElement('div');
+      overlay.id = 'hadronBackupPwdModal';
+      overlay.style.cssText = 'position:fixed;inset:0;background:rgba(10,12,18,0.82);backdrop-filter:blur(8px);z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:18px;';
+      const safeName = String(filename || 'respaldo.zip').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      overlay.innerHTML = `
+        <form id="hadronBackupPwdForm" style="background:var(--bg-surface,#1c1c1e);color:var(--text-primary,#f5f5f7);max-width:380px;width:100%;border-radius:18px;padding:20px;border:1px solid var(--border-hairline,rgba(255,255,255,0.14));box-shadow:0 24px 60px rgba(0,0,0,0.55);font-family:var(--font-ui,system-ui,sans-serif);">
+          <div style="font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:var(--accent-blue,#0a84ff);margin-bottom:4px;">Respaldo Cifrado</div>
+          <h3 style="margin:0 0 6px 0;font-size:15px;font-weight:700;">Ingresá la contraseña</h3>
+          <p style="margin:0 0 12px 0;font-size:12px;color:var(--text-secondary,#98989d);word-break:break-all;">${safeName}</p>
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:14px;">
+            <input id="hadronBackupPwdField" type="password" autocomplete="current-password" placeholder="Contraseña del .ZIP" class="cu-input" style="flex:1;padding:8px 10px;font-size:12.5px;" />
+            <button id="hadronBackupPwdToggle" type="button" class="cu-btn-secondary" style="padding:8px 10px;font-size:11px;">Ver</button>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button id="hadronBackupPwdCancel" type="button" class="cu-btn-secondary" style="padding:7px 12px;font-size:12px;">Cancelar</button>
+            <button type="submit" class="cu-btn-primary" style="padding:7px 14px;font-size:12px;font-weight:600;">Descifrar</button>
+          </div>
+        </form>
+      `;
+      document.body.appendChild(overlay);
+      const input = overlay.querySelector('#hadronBackupPwdField');
+      const toggle = overlay.querySelector('#hadronBackupPwdToggle');
+      const form = overlay.querySelector('#hadronBackupPwdForm');
+      const cancel = overlay.querySelector('#hadronBackupPwdCancel');
+      const finish = (val) => {
+        document.removeEventListener('keydown', onKey);
+        overlay.remove();
+        resolve(val || '');
+      };
+      const onKey = (ev) => { if (ev.key === 'Escape') finish(''); };
+      document.addEventListener('keydown', onKey);
+      toggle.addEventListener('click', () => {
+        const isPwd = input.type === 'password';
+        input.type = isPwd ? 'text' : 'password';
+        toggle.textContent = isPwd ? 'Ocultar' : 'Ver';
+        input.focus();
+      });
+      cancel.addEventListener('click', () => finish(''));
+      overlay.addEventListener('click', (ev) => { if (ev.target === overlay) finish(''); });
+      form.addEventListener('submit', (ev) => { ev.preventDefault(); finish(input.value || ''); });
+      setTimeout(() => { try { input.focus(); } catch (_) {} }, 40);
+    });
+  }
+
+  if (typeof window !== 'undefined') {
+    window.HadronNativeFiles = {
+      hasAndroidBridge: hasAndroidNativeBridge,
+      openFile: (path, mime, title) => openAndroidNativeFile(path, mime, 'view', title),
+      shareFile: (path, mime, title) => openAndroidNativeFile(path, mime, 'share', title)
+    };
+    window.HadronPromptBackupPassword = promptBackupPasswordInApp;
   }
 
   if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
@@ -646,6 +978,9 @@
             }
             if (route.cmd === '__GEMINI_REFINE__') {
               return makeJsonResponse(await refinePropertyWithGemini(nativeFetch, route.args.code), 200);
+            }
+            if (route.cmd === '__GEMINI_VALUATION_STRATEGY__') {
+              return makeJsonResponse(await analyzeValuationStrategyWithGemini(nativeFetch, route.args.code), 200);
             }
             if (route.cmd === '__FORM_PHOTOS__') {
               const files = await formDataToUploadedPayloads(init && init.body);
@@ -683,25 +1018,88 @@
               delete res.zip_base64;
             }
 
-            if (route.cmd === 'cmd_export_excel' && res && res.xlsx_base64) {
-              try {
-                const bytes = base64ToUint8Array(res.xlsx_base64);
-                const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-                const blob = new Blob([bytes], { type: mime });
-                const file = new File([blob], res.filename || 'HADRON_Export.xlsx', { type: mime });
-                if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                  await navigator.share({ title: res.filename || 'Excel HADRON', files: [file] });
-                } else {
-                  const dlUrl = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = dlUrl;
-                  a.download = res.filename || 'HADRON_Export.xlsx';
-                  document.body.appendChild(a);
-                  a.click();
-                  setTimeout(() => { a.remove(); URL.revokeObjectURL(dlUrl); }, 2500);
-                }
-              } catch (_) {}
+            if (route.cmd === 'cmd_open_path' && res && res.mobile_local_path) {
+              const nativeAttempt = openAndroidNativeFile(
+                res.mobile_local_path,
+                res.mime || '*/*',
+                res.action || 'view',
+                ''
+              );
+              res = Object.assign({}, res, { android_native_opened: nativeAttempt.ok });
+            }
+
+            if (route.cmd === 'cmd_export_excel' && res && (res.xlsx_base64 || res.path)) {
+              const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+              if (hasAndroidNativeBridge() && res.path) {
+                await new Promise(r => setTimeout(r, 60));
+              }
+              const openedNative = hasAndroidNativeBridge() && res.path
+                ? openAndroidNativeFile(res.path, mime, 'view', res.filename || 'Excel').ok
+                : false;
+              if (!openedNative && res.xlsx_base64) {
+                try {
+                  const bytes = base64ToUint8Array(res.xlsx_base64);
+                  const blob = new Blob([bytes], { type: mime });
+                  const file = new File([blob], res.filename || 'Exportacion.xlsx', { type: mime });
+                  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({ title: res.filename || 'Excel', files: [file] });
+                  } else {
+                    const dlUrl = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = dlUrl;
+                    a.download = res.filename || 'Exportacion.xlsx';
+                    document.body.appendChild(a);
+                    a.click();
+                    setTimeout(() => { a.remove(); URL.revokeObjectURL(dlUrl); }, 2500);
+                  }
+                } catch (_) {}
+              }
+              if (openedNative) res = Object.assign({}, res, { android_native_opened: true });
               delete res.xlsx_base64;
+            }
+
+            if (route.cmd === 'cmd_export_pdf' && res && (res.pdf_base64 || res.path)) {
+              const mime = 'application/pdf';
+              if (hasAndroidNativeBridge() && res.path) {
+                await new Promise(r => setTimeout(r, 60));
+              }
+              const openedNative = hasAndroidNativeBridge() && res.path
+                ? openAndroidNativeFile(res.path, mime, 'view', res.filename || 'Documento PDF').ok
+                : false;
+              if (!openedNative && res.pdf_base64) {
+                try {
+                  const bytes = base64ToUint8Array(res.pdf_base64);
+                  const blob = new Blob([bytes], { type: mime });
+                  const fname = res.filename || 'HADRON.pdf';
+                  const file = new File([blob], fname, { type: mime });
+                  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({ title: fname, files: [file] });
+                  } else {
+                    const dlUrl = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = dlUrl;
+                    a.download = fname;
+                    document.body.appendChild(a);
+                    a.click();
+                    setTimeout(() => { a.remove(); URL.revokeObjectURL(dlUrl); }, 2500);
+                  }
+                } catch (_) {}
+              }
+              if (openedNative) {
+                res = Object.assign({}, res, { android_native_opened: true });
+              }
+              delete res.pdf_base64;
+            }
+
+            if (
+              ['cmd_backup_restore', 'cmd_backup_restore_selective', 'cmd_backup_restore_bytes', 'cmd_backup_restore_selective_bytes'].includes(route.cmd) &&
+              res && res.status === 'password_required'
+            ) {
+              const enteredPass = await promptBackupPasswordInApp(res.filename || 'respaldo.zip');
+              if (!enteredPass) return makeJsonResponse({ status: 'cancelled' }, 200);
+              const retryArgs = Object.assign({}, route.args, { password: enteredPass });
+              if (res.zip_path) retryArgs.zipPath = res.zip_path;
+              res = await window.__TAURI__.core.invoke(route.cmd, retryArgs);
             }
 
             if (route.cmd === 'cmd_backup_restore' && res && res.status === 'use_file_picker') {
@@ -771,15 +1169,43 @@
     }, true);
   }
 
+  function startMeteredNetworkMonitor() {
+    if (detectRuntime() !== 'tauri') return;
+    let lastMetered = null;
+    const report = () => {
+      try {
+        let metered = false;
+        if (window.HadronAndroidBridge && typeof window.HadronAndroidBridge.isMeteredNetwork === 'function') {
+          metered = Boolean(window.HadronAndroidBridge.isMeteredNetwork());
+        } else if (navigator.connection) {
+          const t = String(navigator.connection.type || '').toLowerCase();
+          metered = t === 'cellular' || Boolean(navigator.connection.saveData);
+        }
+        if (metered !== lastMetered) {
+          lastMetered = metered;
+          window.__TAURI__.core.invoke('cmd_p2p_set_metered', { metered }).catch(() => {});
+        }
+      } catch (_) {}
+    };
+    report();
+    window.addEventListener('online', report);
+    if (navigator.connection && typeof navigator.connection.addEventListener === 'function') {
+      navigator.connection.addEventListener('change', report);
+    }
+    setInterval(report, 30000);
+  }
+
   if (typeof document !== 'undefined') {
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', () => {
         startPhotoObserver();
         wireExternalWebLink();
+        startMeteredNetworkMonitor();
       });
     } else {
       startPhotoObserver();
       wireExternalWebLink();
+      startMeteredNetworkMonitor();
     }
   }
 

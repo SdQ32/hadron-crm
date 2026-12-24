@@ -530,6 +530,65 @@
   }
 
   async function openSharedPdfPreview(prop) {
+    const toastFn = (msg, kind) => {
+      if (window.HadronApp && typeof window.HadronApp.toast === 'function') {
+        window.HadronApp.toast(msg, kind || 'info');
+      }
+    };
+    const cfg = getBrokerSettings();
+
+    // Motor PDF binario real (application/pdf) en Windows, macOS, Linux y Android
+    if (typeof window !== 'undefined' && window.__TAURI__ && prop && (prop.code || prop.id)) {
+      try {
+        let mapImageBase64 = '';
+        if (window.HadronSIG && typeof window.HadronSIG.renderStaticMapDataUrl === 'function' && prop.latitude && prop.longitude) {
+          try {
+            mapImageBase64 = await window.HadronSIG.renderStaticMapDataUrl(
+              prop.latitude,
+              prop.longitude,
+              prop.address || prop.location || ''
+            );
+          } catch (_) {}
+        }
+        const key = encodeURIComponent(prop.code || prop.id);
+        const resp = await fetch(`/api/export/pdf-commercial/${key}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            includeBroker: cfg.includeBroker,
+            mapImageBase64: mapImageBase64 || null
+          })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || data.status !== 'ok') {
+          throw new Error(data.detail || data.message || 'No se pudo generar el PDF comercial.');
+        }
+        if (typeof window.HadronRefreshExportsHistory === 'function') {
+          window.HadronRefreshExportsHistory();
+        }
+        const isMobile = document.documentElement.dataset.viewport === 'mobile' || document.body.classList.contains('hadron-mobile');
+        if (isMobile) {
+          toastFn(`PDF comercial listo (${data.pages || 1} pág.): ${data.filename || 'Ficha.pdf'}`, 'success');
+        } else {
+          if (data.path) {
+            try {
+              await fetch('/api/open-path', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: data.path, reveal: false })
+              });
+            } catch (_) {}
+          }
+          toastFn(`PDF comercial guardado en exportaciones (${data.filename || 'Ficha.pdf'}).`, 'success');
+        }
+        return;
+      } catch (err) {
+        toastFn('Error generando PDF comercial: ' + String(err && err.message ? err.message : err), 'error');
+        return;
+      }
+    }
+
+    // Fallback de vista previa/impresión únicamente para modo navegador fuera de Tauri
     let staticMapDataUrl = '';
     if (window.HadronSIG && typeof window.HadronSIG.renderStaticMapDataUrl === 'function' && prop && prop.latitude && prop.longitude) {
       try {
@@ -539,37 +598,6 @@
     const rawHtml = buildSharedPdfHtml(prop, { staticMapDataUrl });
     const html = await hydrateHtmlPhotosForPdf(rawHtml);
 
-    if (document.documentElement.dataset.viewport === 'mobile' || document.body.classList.contains('hadron-mobile')) {
-      try {
-        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-        const safeAddr = String((prop && prop.address) || (prop && prop.code) || 'PROPIEDAD').replace(/[\\/:*?"<>|]+/g, ' ').trim();
-        const fname = `Ficha_Compartida_${safeAddr || 'Propiedad'}.html`;
-        try {
-          const b64 = btoa(unescape(encodeURIComponent(html)));
-          await fetch('/api/mobile/save-doc', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ subdir: 'pdfs', filename: fname, contentBase64: b64 })
-          });
-        } catch (_) {}
-        const file = new File([blob], fname, { type: 'text/html' });
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          await navigator.share({ title: fname, files: [file] });
-          return;
-        }
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url; a.download = fname;
-        document.body.appendChild(a); a.click();
-        setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 2000);
-        if (window.HadronApp && window.HadronApp.toast) {
-          window.HadronApp.toast('Ficha descargada para compartir o imprimir a PDF.', 'success');
-        }
-        return;
-      } catch (_) {}
-    }
-
-    // Impresión nativa vía iframe oculto (0 ventanas emergentes bloqueadas)
     const prev = document.getElementById('hadronSharedPdfPrintFrame');
     if (prev) prev.remove();
     const iframe = document.createElement('iframe');
@@ -585,9 +613,7 @@
         iframe.contentWindow.focus();
         iframe.contentWindow.print();
       } catch (err) {
-        if (window.HadronApp && window.HadronApp.toast) {
-          window.HadronApp.toast('No se pudo abrir el diálogo de impresión: ' + String(err), 'error');
-        }
+        toastFn('No se pudo abrir el diálogo de impresión: ' + String(err), 'error');
       }
     }, 350);
   }

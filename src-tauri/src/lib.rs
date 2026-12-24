@@ -17,8 +17,11 @@ pub mod lan_sync;
 pub mod notes;
 pub mod p2p_sync;
 mod parser_media;
+pub mod pdf_export;
+pub mod security;
 pub mod storage;
 pub mod text_cleaners;
+pub mod web_scraper;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -74,6 +77,7 @@ pub fn run() {
             commands::cmd_pick_folder,
             commands::cmd_dollar_official,
             commands::cmd_export_excel,
+            commands::cmd_export_pdf,
             commands::cmd_list_exports,
             commands::cmd_lan_start,
             commands::cmd_lan_stop,
@@ -88,7 +92,10 @@ pub fn run() {
             commands::cmd_p2p_sync_now,
             commands::cmd_p2p_unpair,
             commands::cmd_p2p_set_auto_sync,
-            commands::cmd_save_mobile_document
+            commands::cmd_p2p_set_metered,
+            commands::cmd_scraper_start_queue,
+            commands::cmd_scraper_status,
+            commands::cmd_scraper_close
         ])
         .run(tauri::generate_context!())
         .expect("error while running HADRON Tauri application");

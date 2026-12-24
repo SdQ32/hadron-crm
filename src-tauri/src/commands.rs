@@ -1,10 +1,10 @@
 use crate::backups::{
-    create_manual_backup_zip_with_bytes, decode_base64, encode_base64,
-    preview_sync_diff_bytes, restore_manual_backup_bytes, restore_selective_backup_bytes,
+    create_manual_backup_zip_with_password, decode_base64, encode_base64,
+    preview_sync_diff_bytes, restore_manual_backup_bytes_with_password,
+    restore_selective_backup_bytes, restore_selective_backup_bytes_with_password,
 };
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use crate::backups::{restore_manual_backup_zip, restore_selective_backup_zip};
 use crate::exports::{export_excel_by_kind, list_exports_history};
+use crate::pdf_export::{export_commercial_pdf, export_exposure_pdf};
 use crate::parser_media::{clean_services_with_context, extract_property_factors, ingest_named_buffers, ingest_paths, sanitize_property_description, split_and_clean_features_and_surfaces};
 use crate::constants::{
     COLD_ARCHIVE_DIR, DEFAULT_LOG_LIMIT, MAX_DB_JSON_BACKUPS_KEPT, MAX_LOG_LIMIT, MIN_LOG_LIMIT,
@@ -126,11 +126,11 @@ pub fn cmd_load_state(app: tauri::AppHandle) -> Result<Value, String> {
                 "is_mobile": WorkspaceStorage::is_mobile(),
                 "base_url": base_url,
                 "gemini_api_key": cfg.gemini_api_key.clone().unwrap_or_default(),
-                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-3.5-flash-lite".into()),
+                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-2.5-flash".into()),
                 "broker_agency": cfg.broker_agency.clone().unwrap_or_default(),
                 "broker_credential": cfg.broker_credential.clone().unwrap_or_default(),
-            "agency_code_prefix": cfg.agency_code_prefix.clone().unwrap_or_default(),
-                "needs_profile_setup": !cfg.profile_configured.unwrap_or(false)
+                "agency_code_prefix": cfg.agency_code_prefix.clone().unwrap_or_default(),
+                "needs_profile_setup": !WorkspaceStorage::has_configured_profile(&cfg)
             }),
         );
     }
@@ -1256,6 +1256,10 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
             if !trimmed.is_empty() {
                 cfg.workspace_dir = Some(trimmed.to_string());
                 cfg.first_run_configured = Some(true);
+                let _ = WorkspaceStorage::import_workspace_config_if_present(
+                    std::path::Path::new(trimmed),
+                    &mut cfg,
+                );
             }
         }
     }
@@ -1323,12 +1327,12 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
                 "needs_workspace_setup": true,
                 "is_mobile": WorkspaceStorage::is_mobile(),
                 "base_url": WorkspaceStorage::effective_base_url(&cfg),
-                "gemini_api_key": cfg.gemini_api_key.unwrap_or_default(),
-                "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-3.5-flash-lite".into()),
-                "broker_agency": cfg.broker_agency.unwrap_or_default(),
-                "broker_credential": cfg.broker_credential.unwrap_or_default(),
-                "agency_code_prefix": cfg.agency_code_prefix.unwrap_or_default(),
-                "needs_profile_setup": !cfg.profile_configured.unwrap_or(false)
+                "gemini_api_key": cfg.gemini_api_key.clone().unwrap_or_default(),
+                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-2.5-flash".into()),
+                "broker_agency": cfg.broker_agency.clone().unwrap_or_default(),
+                "broker_credential": cfg.broker_credential.clone().unwrap_or_default(),
+                "agency_code_prefix": cfg.agency_code_prefix.clone().unwrap_or_default(),
+                "needs_profile_setup": !WorkspaceStorage::has_configured_profile(&cfg)
             }
         }));
     }
@@ -1344,6 +1348,7 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
             WorkspaceStorage::effective_base_url(&cfg)
         ),
     );
+    let needs_prof = !WorkspaceStorage::has_configured_profile(&cfg);
     Ok(json!({
         "status": "ok",
         "config": {
@@ -1353,11 +1358,11 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
             "is_mobile": WorkspaceStorage::is_mobile(),
             "base_url": WorkspaceStorage::effective_base_url(&cfg),
             "gemini_api_key": cfg.gemini_api_key.unwrap_or_default(),
-            "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-3.5-flash-lite".into()),
+            "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-2.5-flash".into()),
             "broker_agency": cfg.broker_agency.unwrap_or_default(),
             "broker_credential": cfg.broker_credential.unwrap_or_default(),
-                "agency_code_prefix": cfg.agency_code_prefix.unwrap_or_default(),
-            "needs_profile_setup": !cfg.profile_configured.unwrap_or(false)
+            "agency_code_prefix": cfg.agency_code_prefix.unwrap_or_default(),
+            "needs_profile_setup": needs_prof
         }
     }))
 }
@@ -1456,12 +1461,21 @@ pub fn cmd_notifications_due() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn cmd_backup_export(app: tauri::AppHandle) -> Result<Value, String> {
+pub async fn cmd_backup_export(
+    app: tauri::AppHandle,
+    password: Option<String>,
+) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
     let cfg = WorkspaceStorage::load_config(&app);
+    let clean_pass = password
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
 
     if WorkspaceStorage::is_mobile() {
-        let (zip_path, count, bytes) = create_manual_backup_zip_with_bytes(&st, Some(&cfg))?;
+        let (zip_path, count, bytes, encrypted) =
+            create_manual_backup_zip_with_password(&st, Some(&cfg), clean_pass.as_deref())?;
         let zip_fname = zip_path
             .file_name()
             .and_then(|n| n.to_str())
@@ -1473,17 +1487,18 @@ pub async fn cmd_backup_export(app: tauri::AppHandle) -> Result<Value, String> {
             "BACKUP_EXPORT",
             "Generar backup ZIP local y compartir en móvil",
             &format!(
-                "Archivo {} ({count} propiedades, {} bytes)",
-                zip_path.file_name().and_then(|n| n.to_str()).unwrap_or("backup.zip"),
+                "Archivo {} ({count} propiedades, {} bytes, cifrado={encrypted})",
+                zip_fname,
                 bytes.len()
             ),
         );
         let mut resp = json!({
             "status": "ok",
-            "filename": zip_path.file_name().and_then(|n| n.to_str()).unwrap_or("backup.zip"),
+            "filename": zip_fname,
             "path": zip_path.to_string_lossy(),
             "folder": zip_path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
             "count": count,
+            "encrypted": encrypted,
             "is_mobile": true,
             "inside_workspace_warning": false
         });
@@ -1493,9 +1508,9 @@ pub async fn cmd_backup_export(app: tauri::AppHandle) -> Result<Value, String> {
         return Ok(resp);
     }
 
-    // Desktop: preguntar al usuario dónde guardar el backup (sugiriendo Escritorio/Documentos fuera de la carpeta de datos)
+    let suffix = if clean_pass.is_some() { "_CIFRADO" } else { "" };
     let default_name = format!(
-        "HADRON_Backup_{}.zip",
+        "HADRON_Backup_{}{suffix}.zip",
         chrono::Local::now().format("%Y%m%d_%H%M%S")
     );
     let default_dir = dirs::desktop_dir()
@@ -1530,7 +1545,8 @@ pub async fn cmd_backup_export(app: tauri::AppHandle) -> Result<Value, String> {
         chosen_path.set_extension("zip");
     }
 
-    let (temp_zip_path, count, bytes) = create_manual_backup_zip_with_bytes(&st, Some(&cfg))?;
+    let (temp_zip_path, count, bytes, encrypted) =
+        create_manual_backup_zip_with_password(&st, Some(&cfg), clean_pass.as_deref())?;
     if chosen_path != temp_zip_path {
         crate::storage::atomic_write_bytes(&chosen_path, &bytes)?;
         let _ = fs::remove_file(&temp_zip_path);
@@ -1549,7 +1565,7 @@ pub async fn cmd_backup_export(app: tauri::AppHandle) -> Result<Value, String> {
         "BACKUP_EXPORT",
         "Generar backup ZIP en destino elegido por el usuario",
         &format!(
-            "Archivo {} en {} ({count} propiedades, {} bytes, dentro_workspace={inside_workspace})",
+            "Archivo {} en {} ({count} propiedades, {} bytes, cifrado={encrypted}, dentro_workspace={inside_workspace})",
             fname,
             chosen_path.display(),
             bytes.len()
@@ -1562,34 +1578,64 @@ pub async fn cmd_backup_export(app: tauri::AppHandle) -> Result<Value, String> {
         "path": chosen_path.to_string_lossy(),
         "folder": chosen_path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
         "count": count,
+        "encrypted": encrypted,
         "is_mobile": false,
         "inside_workspace_warning": inside_workspace
     }))
 }
 
 #[tauri::command]
-pub async fn cmd_backup_restore(app: tauri::AppHandle) -> Result<Value, String> {
+pub async fn cmd_backup_restore(
+    app: tauri::AppHandle,
+    password: Option<String>,
+    zip_path: Option<String>,
+) -> Result<Value, String> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let app_clone = app.clone();
-        let picked = tauri::async_runtime::spawn_blocking(move || {
-            app_clone
-                .dialog()
-                .file()
-                .add_filter("Backups ZIP", &["zip"])
-                .blocking_pick_file()
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-
-        let Some(file_path) = picked else {
-            return Ok(json!({ "status": "cancelled" }));
+        let path_buf: PathBuf = if let Some(zp) = zip_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            PathBuf::from(zp)
+        } else {
+            let app_clone = app.clone();
+            let picked = tauri::async_runtime::spawn_blocking(move || {
+                app_clone
+                    .dialog()
+                    .file()
+                    .add_filter("Backups ZIP", &["zip"])
+                    .blocking_pick_file()
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            let Some(file_path) = picked else {
+                return Ok(json!({ "status": "cancelled" }));
+            };
+            file_path
+                .into_path()
+                .map_err(|e| format!("Ruta inválida: {e}"))?
         };
-        let path_buf: PathBuf = file_path
-            .into_path()
-            .map_err(|e| format!("Ruta inválida: {e}"))?;
+        let bytes = fs::read(&path_buf).map_err(|e| format!("No se pudo leer el .ZIP: {e}"))?;
+        let name = path_buf
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("backup.zip")
+            .to_string();
         let st = WorkspaceStorage::for_app(&app)?;
-        let res = restore_manual_backup_zip(&path_buf, &st, Some(&app))?;
+        let res = match restore_manual_backup_bytes_with_password(
+            &bytes,
+            &name,
+            password.as_deref(),
+            &st,
+            Some(&app),
+        ) {
+            Ok(v) => v,
+            Err(e) if e == crate::security::ENCRYPTED_PASSWORD_REQUIRED_ERR => {
+                return Ok(json!({
+                    "status": "password_required",
+                    "zip_path": path_buf.to_string_lossy(),
+                    "filename": name
+                }));
+            }
+            Err(e) => return Err(e),
+        };
         append_structured_log(
             &st.log_file(),
             "OK",
@@ -1605,7 +1651,7 @@ pub async fn cmd_backup_restore(app: tauri::AppHandle) -> Result<Value, String> 
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        let _ = app;
+        let _ = (app, password, zip_path);
         Ok(json!({ "status": "use_file_picker" }))
     }
 }
@@ -1615,6 +1661,7 @@ pub fn cmd_backup_restore_bytes(
     app: tauri::AppHandle,
     filename: String,
     zip_base64: String,
+    password: Option<String>,
 ) -> Result<Value, String> {
     let bytes = decode_base64(&zip_base64)?;
     let st = WorkspaceStorage::for_app(&app)?;
@@ -1623,7 +1670,22 @@ pub fn cmd_backup_restore_bytes(
     } else {
         filename.trim()
     };
-    let res = restore_manual_backup_bytes(&bytes, name, &st, Some(&app))?;
+    let res = match restore_manual_backup_bytes_with_password(
+        &bytes,
+        name,
+        password.as_deref(),
+        &st,
+        Some(&app),
+    ) {
+        Ok(v) => v,
+        Err(e) if e == crate::security::ENCRYPTED_PASSWORD_REQUIRED_ERR => {
+            return Ok(json!({
+                "status": "password_required",
+                "filename": name
+            }));
+        }
+        Err(e) => return Err(e),
+    };
     append_structured_log(
         &st.log_file(),
         "OK",
@@ -1655,29 +1717,58 @@ pub async fn cmd_backup_restore_selective(
     app: tauri::AppHandle,
     modules: Vec<String>,
     mode: Option<String>,
+    password: Option<String>,
+    zip_path: Option<String>,
 ) -> Result<Value, String> {
     let eff_mode = mode.unwrap_or_else(|| "merge".to_string());
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        let app_clone = app.clone();
-        let picked = tauri::async_runtime::spawn_blocking(move || {
-            app_clone
-                .dialog()
-                .file()
-                .add_filter("Backups ZIP", &["zip"])
-                .blocking_pick_file()
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-
-        let Some(file_path) = picked else {
-            return Ok(json!({ "status": "cancelled" }));
+        let path_buf: PathBuf = if let Some(zp) = zip_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            PathBuf::from(zp)
+        } else {
+            let app_clone = app.clone();
+            let picked = tauri::async_runtime::spawn_blocking(move || {
+                app_clone
+                    .dialog()
+                    .file()
+                    .add_filter("Backups ZIP", &["zip"])
+                    .blocking_pick_file()
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            let Some(file_path) = picked else {
+                return Ok(json!({ "status": "cancelled" }));
+            };
+            file_path
+                .into_path()
+                .map_err(|e| format!("Ruta inválida: {e}"))?
         };
-        let path_buf: PathBuf = file_path
-            .into_path()
-            .map_err(|e| format!("Ruta inválida: {e}"))?;
+        let bytes = fs::read(&path_buf).map_err(|e| format!("No se pudo leer el .ZIP: {e}"))?;
+        let name = path_buf
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("backup.zip")
+            .to_string();
         let st = WorkspaceStorage::for_app(&app)?;
-        let res = restore_selective_backup_zip(&path_buf, &modules, &eff_mode, &st, Some(&app))?;
+        let res = match restore_selective_backup_bytes_with_password(
+            &bytes,
+            &name,
+            &modules,
+            &eff_mode,
+            password.as_deref(),
+            &st,
+            Some(&app),
+        ) {
+            Ok(v) => v,
+            Err(e) if e == crate::security::ENCRYPTED_PASSWORD_REQUIRED_ERR => {
+                return Ok(json!({
+                    "status": "password_required",
+                    "zip_path": path_buf.to_string_lossy(),
+                    "filename": name
+                }));
+            }
+            Err(e) => return Err(e),
+        };
         append_structured_log(
             &st.log_file(),
             "OK",
@@ -1694,7 +1785,7 @@ pub async fn cmd_backup_restore_selective(
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        let _ = (app, modules, eff_mode);
+        let _ = (app, modules, eff_mode, password, zip_path);
         Ok(json!({ "status": "use_file_picker" }))
     }
 }
@@ -1706,6 +1797,7 @@ pub fn cmd_backup_restore_selective_bytes(
     zip_base64: String,
     modules: Vec<String>,
     mode: Option<String>,
+    password: Option<String>,
 ) -> Result<Value, String> {
     let bytes = decode_base64(&zip_base64)?;
     let st = WorkspaceStorage::for_app(&app)?;
@@ -1715,7 +1807,24 @@ pub fn cmd_backup_restore_selective_bytes(
         filename.trim()
     };
     let eff_mode = mode.unwrap_or_else(|| "merge".to_string());
-    let res = restore_selective_backup_bytes(&bytes, name, &modules, &eff_mode, &st, Some(&app))?;
+    let res = match restore_selective_backup_bytes_with_password(
+        &bytes,
+        name,
+        &modules,
+        &eff_mode,
+        password.as_deref(),
+        &st,
+        Some(&app),
+    ) {
+        Ok(v) => v,
+        Err(e) if e == crate::security::ENCRYPTED_PASSWORD_REQUIRED_ERR => {
+            return Ok(json!({
+                "status": "password_required",
+                "filename": name
+            }));
+        }
+        Err(e) => return Err(e),
+    };
     append_structured_log(
         &st.log_file(),
         "OK",
@@ -2412,8 +2521,29 @@ pub async fn cmd_open_path(
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        let _ = (app, want_reveal);
-        Ok(json!({ "status": "ok", "mobile_local_path": clean }))
+        let _ = app;
+        let lower = clean.to_lowercase();
+        let mime = if lower.ends_with(".pdf") {
+            "application/pdf"
+        } else if lower.ends_with(".xlsx") {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        } else if lower.ends_with(".xls") {
+            "application/vnd.ms-excel"
+        } else if lower.ends_with(".zip") {
+            "application/zip"
+        } else if lower.ends_with(".csv") {
+            "text/csv"
+        } else if lower.ends_with(".txt") {
+            "text/plain"
+        } else {
+            "*/*"
+        };
+        Ok(json!({
+            "status": "ok",
+            "mobile_local_path": clean,
+            "mime": mime,
+            "action": if want_reveal { "share" } else { "view" }
+        }))
     }
 }
 
@@ -2423,16 +2553,17 @@ pub async fn cmd_open_url(app: tauri::AppHandle, url: String) -> Result<Value, S
     if raw.is_empty() || raw == "#" {
         return Err("URL vacía".into());
     }
-    let clean = if raw.starts_with("http://")
-        || raw.starts_with("https://")
-        || raw.starts_with("mailto:")
-        || raw.starts_with("tel:")
+    let lower = raw.to_lowercase();
+    let clean = if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("mailto:")
+        || lower.starts_with("tel:")
     {
         raw.to_string()
-    } else if raw.to_lowercase().starts_with("www.") {
+    } else if lower.starts_with("www.") {
         format!("https://{raw}")
     } else {
-        raw.to_string()
+        return Err("Esquema de URL no permitido. Solo se aceptan enlaces http, https, mailto o tel.".into());
     };
     app.opener()
         .open_url(clean, None::<&str>)
@@ -2537,6 +2668,72 @@ pub fn cmd_export_excel(
     }
     if let Some(b64) = xlsx_b64 {
         resp["xlsx_base64"] = json!(b64);
+    }
+    Ok(resp)
+}
+
+#[tauri::command]
+pub fn cmd_export_pdf(
+    app: tauri::AppHandle,
+    kind: String,
+    code: String,
+    include_broker: Option<bool>,
+    theme: Option<crate::pdf_export::BrandTheme>,
+    map_image_base64: Option<String>,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let cfg = WorkspaceStorage::load_config(&app);
+    let norm_kind = kind.trim().to_lowercase();
+    let res = match norm_kind.as_str() {
+        "commercial" | "shared" | "comercial" => {
+            export_commercial_pdf(&st, &cfg, &code, include_broker, theme, map_image_base64)?
+        }
+        "exposure" | "seguimiento" | "exposicion" => export_exposure_pdf(&st, &cfg, &code, theme)?,
+        _ => {
+            return Err(
+                "Formato PDF no soportado. Usar 'commercial' o 'exposure'.".to_string(),
+            )
+        }
+    };
+    let mut public_path = String::new();
+    let mut pdf_b64: Option<String> = None;
+    if WorkspaceStorage::is_mobile() {
+        if let Ok(bytes) = fs::read(&res.path) {
+            if let Some(mp) = WorkspaceStorage::mirror_file_to_public("pdfs", &res.filename, &bytes) {
+                public_path = mp.to_string_lossy().to_string();
+            }
+            pdf_b64 = Some(encode_base64(&bytes));
+        }
+    }
+    append_structured_log(
+        &st.log_file(),
+        "OK",
+        "EXPORT_PDF",
+        &format!("Generar PDF binario '{norm_kind}' para '{code}'"),
+        &format!(
+            "{} ({} pág., {} bytes)",
+            res.path.to_string_lossy(),
+            res.pages,
+            res.size_bytes
+        ),
+    );
+    let mut resp = json!({
+        "status": "ok",
+        "kind": norm_kind,
+        "filename": res.filename,
+        "path": res.path.to_string_lossy(),
+        "folder": res.path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
+        "mime": "application/pdf",
+        "pages": res.pages,
+        "size_bytes": res.size_bytes,
+        "kpis": res.kpis,
+        "redacted_leaks": res.redacted_leaks
+    });
+    if !public_path.is_empty() {
+        resp["public_path"] = json!(public_path);
+    }
+    if let Some(b64) = pdf_b64 {
+        resp["pdf_base64"] = json!(b64);
     }
     Ok(resp)
 }
@@ -2674,21 +2871,34 @@ pub fn cmd_p2p_status(app: tauri::AppHandle) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn cmd_p2p_create_ticket(
+pub async fn cmd_p2p_create_ticket(
     app: tauri::AppHandle,
     device_name: Option<String>,
 ) -> Result<Value, String> {
-    crate::p2p_sync::create_pairing_ticket(&app, device_name)
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::p2p_sync::create_pairing_ticket(&app_clone, device_name)
+    })
+    .await
+    .map_err(|e| format!("Error generando ticket P2P: {e}"))?
 }
 
 #[tauri::command]
-pub fn cmd_p2p_pair_ticket(app: tauri::AppHandle, ticket: String) -> Result<Value, String> {
-    crate::p2p_sync::pair_with_ticket(&app, &ticket)
+pub async fn cmd_p2p_pair_ticket(app: tauri::AppHandle, ticket: String) -> Result<Value, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::p2p_sync::pair_with_ticket(&app_clone, &ticket)
+    })
+    .await
+    .map_err(|e| format!("Error vinculando dispositivo P2P: {e}"))?
 }
 
 #[tauri::command]
-pub fn cmd_p2p_sync_now(app: tauri::AppHandle) -> Result<Value, String> {
-    crate::p2p_sync::sync_now(&app)
+pub async fn cmd_p2p_sync_now(app: tauri::AppHandle) -> Result<Value, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::p2p_sync::sync_now(&app_clone))
+        .await
+        .map_err(|e| format!("Error ejecutando sincronización P2P: {e}"))?
 }
 
 #[tauri::command]
@@ -2702,41 +2912,32 @@ pub fn cmd_p2p_set_auto_sync(app: tauri::AppHandle, enabled: bool) -> Result<Val
 }
 
 #[tauri::command]
-pub fn cmd_save_mobile_document(
+pub fn cmd_p2p_set_metered(metered: bool) -> Result<Value, String> {
+    Ok(crate::p2p_sync::set_metered_network(metered))
+}
+
+#[tauri::command]
+pub async fn cmd_scraper_start_queue(
     app: tauri::AppHandle,
-    subdir: String,
-    filename: String,
-    content_base64: String,
+    urls: Vec<String>,
 ) -> Result<Value, String> {
-    let st = WorkspaceStorage::for_app(&app)?;
-    let bytes = decode_base64(&content_base64)?;
-    let clean_sub: String = subdir
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .collect();
-    let folder = if clean_sub.is_empty() { "pdfs".to_string() } else { clean_sub };
-    let safe_name = sanitize_filename(&filename);
-    let local_dir = st.root.join(&folder);
-    let _ = fs::create_dir_all(&local_dir);
-    let local_path = local_dir.join(&safe_name);
-    fs::write(&local_path, &bytes).map_err(|e| format!("No se pudo guardar {safe_name}: {e}"))?;
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::web_scraper::start_queue(&app_clone, urls)
+    })
+    .await
+    .map_err(|e| format!("Error iniciando ventana de captura: {e}"))?
+}
 
-    let public_path = WorkspaceStorage::mirror_file_to_public(&folder, &safe_name, &bytes)
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_default();
+#[tauri::command]
+pub fn cmd_scraper_status() -> Result<Value, String> {
+    Ok(crate::web_scraper::get_status())
+}
 
-    append_structured_log(
-        &st.log_file(),
-        "OK",
-        "MOBILE_EXPORT_DOC",
-        "Guardar documento exportado en carpeta local y espejo público Documentos/HADRON",
-        &format!("{safe_name} ({} bytes)", bytes.len()),
-    );
-
-    Ok(json!({
-        "status": "ok",
-        "filename": safe_name,
-        "path": local_path.to_string_lossy(),
-        "public_path": public_path
-    }))
+#[tauri::command]
+pub async fn cmd_scraper_close(app: tauri::AppHandle) -> Result<Value, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::web_scraper::close_scraper(&app_clone))
+        .await
+        .map_err(|e| format!("Error cerrando ventana de captura: {e}"))
 }

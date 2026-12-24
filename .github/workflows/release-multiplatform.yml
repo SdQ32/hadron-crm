@@ -222,6 +222,7 @@ jobs:
                   "android.permission.ACCESS_NETWORK_STATE",
                   "android.permission.ACCESS_WIFI_STATE",
                   "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+                  "android.permission.CAMERA",
               ]
               for perm in perms:
                   if perm not in xml:
@@ -230,23 +231,250 @@ jobs:
                           f'    <uses-permission android:name="{perm}" />\n    <application',
                           1,
                       )
+              if "android.hardware.camera" not in xml:
+                  xml = xml.replace(
+                      "<application",
+                      '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application',
+                      1,
+                  )
               if "usesCleartextTraffic" not in xml:
                   xml = xml.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+              if "hadron.fileprovider" not in xml and "</application>" in xml:
+                  provider_xml = (
+                      '        <provider\n'
+                      '            android:name="androidx.core.content.FileProvider"\n'
+                      '            android:authorities="${applicationId}.hadron.fileprovider"\n'
+                      '            android:exported="false"\n'
+                      '            android:grantUriPermissions="true">\n'
+                      '            <meta-data\n'
+                      '                android:name="android.support.FILE_PROVIDER_PATHS"\n'
+                      '                android:resource="@xml/hadron_file_paths" />\n'
+                      '        </provider>\n'
+                      '    </application>'
+                  )
+                  xml = xml.replace("</application>", provider_xml, 1)
               manifest.write_text(xml, encoding="utf-8")
-              print("[OK] AndroidManifest.xml parcheado con permisos Wi-Fi/Multicast y cleartext LAN")
+              print("[OK] AndroidManifest.xml parcheado con permisos Wi-Fi/Multicast, CAMERA, cleartext LAN y FileProvider")
+
+          fp_xml = pathlib.Path("gen/android/app/src/main/res/xml/hadron_file_paths.xml")
+          fp_xml.parent.mkdir(parents=True, exist_ok=True)
+          fp_xml.write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<paths xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <files-path name="hadron_files" path="." />\n'
+              '    <cache-path name="hadron_cache" path="." />\n'
+              '    <external-files-path name="hadron_ext_files" path="." />\n'
+              '    <external-path name="hadron_external" path="." />\n'
+              '</paths>\n',
+              encoding="utf-8",
+          )
+          print("[OK] hadron_file_paths.xml creado para FileProvider")
 
           for kt in pathlib.Path("gen/android/app/src/main/java").rglob("MainActivity.kt"):
               src = kt.read_text(encoding="utf-8")
-              if "MulticastLock" not in src:
+              if "HadronAndroidBridge" not in src:
                   pkg_match = re.match(r"(package\s+[^\n]+\n)", src)
                   pkg_line = pkg_match.group(1) if pkg_match else ""
                   patched = (
                       f"{pkg_line}"
+                      "import android.Manifest\n"
+                      "import android.content.ClipData\n"
                       "import android.content.Context\n"
+                      "import android.content.Intent\n"
+                      "import android.content.pm.PackageManager\n"
+                      "import android.net.ConnectivityManager\n"
+                      "import android.net.NetworkCapabilities\n"
                       "import android.net.wifi.WifiManager\n"
-                      "import android.os.Bundle\n\n"
+                      "import android.os.Build\n"
+                      "import android.os.Bundle\n"
+                      "import android.webkit.JavascriptInterface\n"
+                      "import android.webkit.PermissionRequest\n"
+                      "import android.webkit.WebChromeClient\n"
+                      "import android.webkit.WebView\n"
+                      "import androidx.core.app.ActivityCompat\n"
+                      "import androidx.core.content.ContextCompat\n"
+                      "import androidx.core.content.FileProvider\n"
+                      "import java.io.File\n"
+                      "import java.io.FileOutputStream\n\n"
+                      "class HadronNativeBridge(private val activity: MainActivity) {\n"
+                      "  private fun guessMime(path: String, fallback: String): String {\n"
+                      "    val clean = fallback.trim()\n"
+                      "    if (clean.isNotEmpty() && clean != \"*/*\") return clean\n"
+                      "    val lower = path.lowercase()\n"
+                      "    return when {\n"
+                      "      lower.endsWith(\".pdf\") -> \"application/pdf\"\n"
+                      "      lower.endsWith(\".xlsx\") -> \"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\"\n"
+                      "      lower.endsWith(\".xls\") -> \"application/vnd.ms-excel\"\n"
+                      "      lower.endsWith(\".zip\") -> \"application/zip\"\n"
+                      "      lower.endsWith(\".csv\") -> \"text/csv\"\n"
+                      "      lower.endsWith(\".txt\") -> \"text/plain\"\n"
+                      "      else -> \"*/*\"\n"
+                      "    }\n"
+                      "  }\n\n"
+                      "  private fun stageAndResolveUri(path: String): Pair<android.net.Uri, String> {\n"
+                      "    val src = File(path)\n"
+                      "    var tries = 0\n"
+                      "    while ((!src.exists() || src.length() < 16L) && tries < 4) {\n"
+                      "      try { Thread.sleep(60) } catch (_: Throwable) {}\n"
+                      "      tries++\n"
+                      "    }\n"
+                      "    if (!src.exists() || !src.isFile || src.length() <= 0L) {\n"
+                      "      throw IllegalArgumentException(\"Archivo no encontrado o vacío: $path\")\n"
+                      "    }\n"
+                      "    val authority = \"${activity.packageName}.hadron.fileprovider\"\n"
+                      "    val stageDir = File(activity.cacheDir, \"hadron_open\")\n"
+                      "    if (!stageDir.exists()) stageDir.mkdirs()\n"
+                      "    val nowMs = System.currentTimeMillis()\n"
+                      "    stageDir.listFiles()?.forEach { old -> if (nowMs - old.lastModified() > 3600_000L) old.delete() }\n"
+                      "    val safeName = src.name.ifBlank { \"hadron_doc.pdf\" }\n"
+                      "    val staged = File(stageDir, \"${nowMs}_$safeName\")\n"
+                      "    src.inputStream().use { input ->\n"
+                      "      FileOutputStream(staged).use { output ->\n"
+                      "        input.copyTo(output)\n"
+                      "        output.flush()\n"
+                      "        try { output.fd.sync() } catch (_: Throwable) {}\n"
+                      "      }\n"
+                      "    }\n"
+                      "    if (staged.length() <= 0L) {\n"
+                      "      throw IllegalStateException(\"Copia staged vacía para $safeName\")\n"
+                      "    }\n"
+                      "    val uri = FileProvider.getUriForFile(activity, authority, staged)\n"
+                      "    return Pair(uri, safeName)\n"
+                      "  }\n\n"
+                      "  private fun grantReadToResolvers(intent: Intent, uri: android.net.Uri) {\n"
+                      "    try {\n"
+                      "      val resInfoList = activity.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)\n"
+                      "      for (resolveInfo in resInfoList) {\n"
+                      "        val pkg = resolveInfo.activityInfo?.packageName ?: continue\n"
+                      "        activity.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)\n"
+                      "      }\n"
+                      "    } catch (_: Throwable) {}\n"
+                      "  }\n\n"
+                      "  @JavascriptInterface\n"
+                      "  fun isAvailable(): Boolean = true\n\n"
+                      "  @JavascriptInterface\n"
+                      "  fun isMeteredNetwork(): Boolean {\n"
+                      "    return try {\n"
+                      "      val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false\n"
+                      "      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {\n"
+                      "        val net = cm.activeNetwork ?: return false\n"
+                      "        val caps = cm.getNetworkCapabilities(net) ?: return false\n"
+                      "        val onWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)\n"
+                      "        if (onWifi) return false\n"
+                      "        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) || cm.isActiveNetworkMetered\n"
+                      "      } else {\n"
+                      "        cm.isActiveNetworkMetered\n"
+                      "      }\n"
+                      "    } catch (_: Throwable) { false }\n"
+                      "  }\n\n"
+                      "  @JavascriptInterface\n"
+                      "  fun hasCameraPermission(): Boolean {\n"
+                      "    return ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED\n"
+                      "  }\n\n"
+                      "  @JavascriptInterface\n"
+                      "  fun requestCameraPermission(): Boolean {\n"
+                      "    if (hasCameraPermission()) return true\n"
+                      "    activity.runOnUiThread {\n"
+                      "      try {\n"
+                      "        ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.CAMERA), 9041)\n"
+                      "      } catch (_: Throwable) {}\n"
+                      "    }\n"
+                      "    return false\n"
+                      "  }\n\n"
+                      "  @JavascriptInterface\n"
+                      "  fun openFile(path: String, mimeType: String): String {\n"
+                      "    return try {\n"
+                      "      val (uri, fileName) = stageAndResolveUri(path)\n"
+                      "      val mime = guessMime(path, mimeType)\n"
+                      "      val intent = Intent(Intent.ACTION_VIEW).apply {\n"
+                      "        setDataAndType(uri, mime)\n"
+                      "        clipData = ClipData.newRawUri(fileName, uri)\n"
+                      "        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)\n"
+                      "      }\n"
+                      "      grantReadToResolvers(intent, uri)\n"
+                      "      activity.runOnUiThread {\n"
+                      "        try {\n"
+                      "          activity.startActivity(intent)\n"
+                      "        } catch (_: Throwable) {\n"
+                      "          try {\n"
+                      "            val chooser = Intent.createChooser(intent, \"Abrir con...\")\n"
+                      "            activity.startActivity(chooser)\n"
+                      "          } catch (_: Throwable) {}\n"
+                      "        }\n"
+                      "      }\n"
+                      "      \"{\\\"status\\\":\\\"ok\\\",\\\"action\\\":\\\"view\\\",\\\"mime\\\":\\\"$mime\\\"}\"\n"
+                      "    } catch (e: Throwable) {\n"
+                      "      val msg = (e.message ?: \"Error al abrir archivo\").replace(\"\\\"\", \"'\")\n"
+                      "      \"{\\\"status\\\":\\\"error\\\",\\\"message\\\":\\\"$msg\\\"}\"\n"
+                      "    }\n"
+                      "  }\n\n"
+                      "  @JavascriptInterface\n"
+                      "  fun shareFile(path: String, mimeType: String, title: String): String {\n"
+                      "    return try {\n"
+                      "      val (uri, fileName) = stageAndResolveUri(path)\n"
+                      "      val mime = guessMime(path, mimeType)\n"
+                      "      val shareIntent = Intent(Intent.ACTION_SEND).apply {\n"
+                      "        type = mime\n"
+                      "        putExtra(Intent.EXTRA_STREAM, uri)\n"
+                      "        clipData = ClipData.newRawUri(fileName, uri)\n"
+                      "        if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)\n"
+                      "        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)\n"
+                      "      }\n"
+                      "      grantReadToResolvers(shareIntent, uri)\n"
+                      "      val chooser = Intent.createChooser(shareIntent, if (title.isNotBlank()) title else \"Compartir archivo\")\n"
+                      "      activity.runOnUiThread {\n"
+                      "        try {\n"
+                      "          activity.startActivity(chooser)\n"
+                      "        } catch (_: Throwable) {}\n"
+                      "      }\n"
+                      "      \"{\\\"status\\\":\\\"ok\\\",\\\"action\\\":\\\"share\\\",\\\"mime\\\":\\\"$mime\\\"}\"\n"
+                      "    } catch (e: Throwable) {\n"
+                      "      val msg = (e.message ?: \"Error al compartir archivo\").replace(\"\\\"\", \"'\")\n"
+                      "      \"{\\\"status\\\":\\\"error\\\",\\\"message\\\":\\\"$msg\\\"}\"\n"
+                      "    }\n"
+                      "  }\n"
+                      "}\n\n"
                       "class MainActivity : TauriActivity() {\n"
-                      "  private var multicastLock: WifiManager.MulticastLock? = null\n\n"
+                      "  private var multicastLock: WifiManager.MulticastLock? = null\n"
+                      "  private var pendingWebPermRequest: PermissionRequest? = null\n\n"
+                      "  override fun onWebViewCreate(webView: WebView) {\n"
+                      "    super.onWebViewCreate(webView)\n"
+                      "    try {\n"
+                      "      webView.addJavascriptInterface(HadronNativeBridge(this), \"HadronAndroidBridge\")\n"
+                      "      val origClient = webView.webChromeClient\n"
+                      "      webView.webChromeClient = object : WebChromeClient() {\n"
+                      "        override fun onPermissionRequest(request: PermissionRequest) {\n"
+                      "          runOnUiThread {\n"
+                      "            val wantsVideo = request.resources.any { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }\n"
+                      "            if (wantsVideo) {\n"
+                      "              val granted = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED\n"
+                      "              if (granted) {\n"
+                      "                request.grant(request.resources)\n"
+                      "              } else {\n"
+                      "                pendingWebPermRequest = request\n"
+                      "                ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.CAMERA), 9042)\n"
+                      "              }\n"
+                      "            } else {\n"
+                      "              try { origClient?.onPermissionRequest(request) ?: request.deny() } catch (_: Throwable) { request.deny() }\n"
+                      "            }\n"
+                      "          }\n"
+                      "        }\n"
+                      "      }\n"
+                      "    } catch (_: Throwable) {}\n"
+                      "  }\n\n"
+                      "  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {\n"
+                      "    super.onRequestPermissionsResult(requestCode, permissions, grantResults)\n"
+                      "    if (requestCode == 9042) {\n"
+                      "      val req = pendingWebPermRequest\n"
+                      "      pendingWebPermRequest = null\n"
+                      "      if (req != null) {\n"
+                      "        val ok = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED\n"
+                      "        runOnUiThread {\n"
+                      "          try { if (ok) req.grant(req.resources) else req.deny() } catch (_: Throwable) {}\n"
+                      "        }\n"
+                      "      }\n"
+                      "    }\n"
+                      "  }\n\n"
                       "  override fun onCreate(savedInstanceState: Bundle?) {\n"
                       "    super.onCreate(savedInstanceState)\n"
                       "    try {\n"
@@ -254,6 +482,15 @@ jobs:
                       "      multicastLock = wm?.createMulticastLock(\"hadron_lan_lock\")?.apply {\n"
                       "        setReferenceCounted(true)\n"
                       "        acquire()\n"
+                      "      }\n"
+                      "    } catch (_: Throwable) {}\n"
+                      "    try {\n"
+                      "      val prefs = getSharedPreferences(\"hadron_prefs\", Context.MODE_PRIVATE)\n"
+                      "      if (!prefs.getBoolean(\"camera_perm_asked\", false)) {\n"
+                      "        prefs.edit().putBoolean(\"camera_perm_asked\", true).apply()\n"
+                      "        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {\n"
+                      "          ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 9041)\n"
+                      "        }\n"
                       "      }\n"
                       "    } catch (_: Throwable) {}\n"
                       "  }\n\n"
@@ -266,7 +503,7 @@ jobs:
                       "}\n"
                   )
                   kt.write_text(patched, encoding="utf-8")
-                  print(f"[OK] {kt} parcheado con WifiManager.MulticastLock")
+                  print(f"[OK] {kt} parcheado con WifiManager.MulticastLock, permisos CAMERA/WebChromeClient y FileProvider+ClipData")
           PYEOF
           cargo tauri icon icons/icon.png
           cargo tauri android build --apk

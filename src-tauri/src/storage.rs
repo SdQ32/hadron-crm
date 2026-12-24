@@ -10,8 +10,8 @@ use tauri::Manager;
 
 pub use crate::constants::{
     config_file_name, default_workspace_folder_name, workspace_pointer_file_name,
-    APP_VERSION, BACKUP_FORMAT_VERSION, DEFAULT_BASE_URL, DEFAULT_CRM_KEYS,
-    MAX_AUTO_SNAPSHOTS_KEPT, SCHEMA_VERSION, WORKSPACE_SUBDIRS,
+    APP_VERSION, BACKUP_FORMAT_VERSION, CONFIG_FILE_NIGHTLY, CONFIG_FILE_STABLE, DEFAULT_BASE_URL,
+    DEFAULT_CRM_KEYS, MAX_AUTO_SNAPSHOTS_KEPT, SCHEMA_VERSION, WORKSPACE_SUBDIRS,
 };
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
@@ -50,6 +50,12 @@ pub struct HadronConfig {
     pub p2p_paired_peers: Option<Vec<P2pPairedPeer>>,
     #[serde(default)]
     pub p2p_auto_sync: Option<bool>,
+    #[serde(default)]
+    pub backup_encrypt_default: Option<bool>,
+    #[serde(default)]
+    pub vault_key_salt_hex: Option<String>,
+    #[serde(default)]
+    pub vault_key_check_hash: Option<String>,
 }
 
 impl HadronConfig {
@@ -58,6 +64,8 @@ impl HadronConfig {
         let mut copy = self.clone();
         copy.p2p_secret_hex = None;
         copy.p2p_paired_peers = None;
+        copy.vault_key_salt_hex = None;
+        copy.vault_key_check_hash = None;
         copy
     }
 }
@@ -72,24 +80,12 @@ impl WorkspaceStorage {
         cfg!(any(target_os = "android", target_os = "ios"))
     }
 
-    /// Carpeta pública espejo `Documentos/HADRON/` en Android para que PDFs, Excel,
-    /// paquetes de migración y un snapshot de datos sean accesibles desde el gestor de archivos.
+    /// En Android no duplicamos archivos en `/storage/emulated/0/Documents/` para evitar
+    /// residuos huérfanos tras desinstalar la app: todo vive dentro del almacenamiento
+    /// propio de la aplicación (borrado automáticamente por Android al desinstalar) y
+    /// se abre/comparte de forma segura vía FileProvider.
     pub fn public_mirror_dir() -> Option<PathBuf> {
-        if cfg!(target_os = "android") {
-            let primary = PathBuf::from("/storage/emulated/0/Documents/HADRON");
-            if fs::create_dir_all(&primary).is_ok() {
-                return Some(primary);
-            }
-            if let Some(doc_dir) = dirs::document_dir() {
-                let fb = doc_dir.join("HADRON");
-                if fs::create_dir_all(&fb).is_ok() {
-                    return Some(fb);
-                }
-            }
-            None
-        } else {
-            None
-        }
+        None
     }
 
     /// Copia de forma segura (best-effort) un archivo al espejo público `Documentos/HADRON/<subdir>/<filename>`.
@@ -143,25 +139,134 @@ impl WorkspaceStorage {
         Self::config_dir(app).join(config_file_name())
     }
 
-    pub fn load_config(app: &tauri::AppHandle) -> HadronConfig {
-        let p = Self::config_file(app);
-        if let Ok(raw) = fs::read_to_string(&p) {
-            if let Ok(cfg) = serde_json::from_str::<HadronConfig>(&raw) {
-                return cfg;
+    pub fn import_workspace_config_if_present(ws_root: &Path, cfg: &mut HadronConfig) -> bool {
+        let candidates = [
+            ws_root.join("datos_sistema").join(config_file_name()),
+            ws_root.join("datos_sistema").join(CONFIG_FILE_STABLE),
+            ws_root.join("datos_sistema").join(CONFIG_FILE_NIGHTLY),
+            ws_root.join(CONFIG_FILE_STABLE),
+        ];
+        let mut imported = false;
+        let fill_opt_str = |dst: &mut Option<String>, src: &Option<String>| -> bool {
+            let dst_empty = dst.as_deref().map(|s| s.trim().is_empty()).unwrap_or(true);
+            if dst_empty {
+                if let Some(val) = src.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    *dst = Some(val.to_string());
+                    return true;
+                }
+            }
+            false
+        };
+
+        for cand in &candidates {
+            if let Ok(raw) = fs::read_to_string(cand) {
+                if let Ok(ws_cfg) = serde_json::from_str::<HadronConfig>(&raw) {
+                    imported |= fill_opt_str(&mut cfg.broker_agency, &ws_cfg.broker_agency);
+                    imported |= fill_opt_str(&mut cfg.broker_credential, &ws_cfg.broker_credential);
+                    imported |= fill_opt_str(&mut cfg.agency_code_prefix, &ws_cfg.agency_code_prefix);
+                    imported |= fill_opt_str(&mut cfg.gemini_api_key, &ws_cfg.gemini_api_key);
+                    imported |= fill_opt_str(&mut cfg.gemini_model, &ws_cfg.gemini_model);
+                    imported |= fill_opt_str(&mut cfg.base_url, &ws_cfg.base_url);
+                    imported |= fill_opt_str(&mut cfg.p2p_device_name, &ws_cfg.p2p_device_name);
+                    if cfg.pdf_include_broker.is_none() && ws_cfg.pdf_include_broker.is_some() {
+                        cfg.pdf_include_broker = ws_cfg.pdf_include_broker;
+                        imported = true;
+                    }
+                    if cfg.autosave_seconds.is_none() && ws_cfg.autosave_seconds.is_some() {
+                        cfg.autosave_seconds = ws_cfg.autosave_seconds;
+                        imported = true;
+                    }
+                    if cfg.p2p_auto_sync.is_none() && ws_cfg.p2p_auto_sync.is_some() {
+                        cfg.p2p_auto_sync = ws_cfg.p2p_auto_sync;
+                        imported = true;
+                    }
+                    if ws_cfg.profile_configured == Some(true) {
+                        cfg.profile_configured = Some(true);
+                        imported = true;
+                    }
+                    break;
+                }
             }
         }
-        HadronConfig::default()
+
+        let has_profile_data = cfg
+            .broker_agency
+            .as_deref()
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false)
+            || cfg
+                .broker_credential
+                .as_deref()
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false)
+            || cfg
+                .gemini_api_key
+                .as_deref()
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false);
+        if has_profile_data && cfg.profile_configured != Some(true) {
+            cfg.profile_configured = Some(true);
+            imported = true;
+        }
+        imported
+    }
+
+    pub fn has_configured_profile(cfg: &HadronConfig) -> bool {
+        cfg.profile_configured.unwrap_or(false)
+            || cfg
+                .broker_agency
+                .as_deref()
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false)
+            || cfg
+                .broker_credential
+                .as_deref()
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false)
+            || cfg
+                .gemini_api_key
+                .as_deref()
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false)
+    }
+
+    pub fn load_config(app: &tauri::AppHandle) -> HadronConfig {
+        let p = Self::config_file(app);
+        let mut cfg = if let Ok(raw) = fs::read_to_string(&p) {
+            serde_json::from_str::<HadronConfig>(&raw).unwrap_or_default()
+        } else {
+            HadronConfig::default()
+        };
+        if !Self::has_configured_profile(&cfg) {
+            let ws_path = cfg
+                .workspace_dir
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from);
+            if let Some(ws) = ws_path {
+                let _ = Self::import_workspace_config_if_present(&ws, &mut cfg);
+            }
+        }
+        cfg
     }
 
     pub fn save_config(app: &tauri::AppHandle, cfg: &HadronConfig) -> Result<(), String> {
         let dir = Self::config_dir(app);
         fs::create_dir_all(&dir).map_err(|e| format!("No se pudo crear carpeta de config: {e}"))?;
         let raw = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-        fs::write(dir.join(config_file_name()), raw)
+        fs::write(dir.join(config_file_name()), &raw)
             .map_err(|e| format!("No se pudo guardar configuración: {e}"))?;
         if let Some(ws) = cfg.workspace_dir.as_deref() {
-            if !ws.trim().is_empty() {
-                let _ = fs::write(dir.join(workspace_pointer_file_name()), ws.trim().as_bytes());
+            let trimmed = ws.trim();
+            if !trimmed.is_empty() {
+                let _ = fs::write(dir.join(workspace_pointer_file_name()), trimmed.as_bytes());
+                // Espejar hadron_config.json dentro de la carpeta de datos para evitar
+                // re-solicitar datos empresariales o API Key tras reinstalaciones.
+                let sys_dir = Path::new(trimmed).join("datos_sistema");
+                if fs::create_dir_all(&sys_dir).is_ok() {
+                    let _ = fs::write(sys_dir.join(config_file_name()), &raw);
+                }
             }
         }
         Ok(())
@@ -258,8 +363,9 @@ impl WorkspaceStorage {
              PRAGMA busy_timeout = 5000;
              PRAGMA synchronous = NORMAL;
              PRAGMA foreign_keys = ON;
-             PRAGMA temp_store = MEMORY;
-             PRAGMA cache_size = -2000;",
+             PRAGMA temp_store = DEFAULT;
+             PRAGMA cache_size = -1024;
+             PRAGMA mmap_size = 0;",
         )
         .map_err(|e| format!("Error configurando PRAGMA: {e}"))?;
         Ok(conn)

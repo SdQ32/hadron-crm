@@ -1,3 +1,78 @@
+## [1.6.0] - 2026-12-24
+### Versión Estable `v1.6.0`
+- **Reutilización transparente de carpeta de datos**: Al reinstalar o seleccionar una carpeta de trabajo que ya contiene configuración empresarial o API Key de Gemini (`datos_sistema/hadron_config.json`), HADRON importa automáticamente el perfil y evita volver a mostrar el asistente de datos empresariales/API.
+- **Gemini resiliente (anti-cuota `429`)**: Cascada automática de modelos (`gemini-2.5-flash` → `gemini-2.5-flash-lite` → `gemini-2.0-flash-lite`) y fallback automático cuando la cuota de búsqueda web (`google_search`) está restringida en cuentas gratuitas de Google AI Studio.
+- **Consolidación completa del ciclo `v1.6.0-nightly.1` → `.11`**:
+  - Capturador de portales multi-URL con recordatorio ZonaProp, descarga paralela de fotos en segundo plano, recarga en vivo de cartelera y limpieza de recomendaciones/emails de consumidor.
+  - Rediseño editorial de PDFs (Ficha Comercial con mapa visual y Ficha de Exposición con foto circular, canales minimalistas y análisis estratégico con Gemini) y Excel (tipografía `Calibri 9.5pt`, altura dinámica de filas y hoja `Notas` en Excel Global con vínculos entrantes/salientes).
+  - Sincronización P2P Iroh no bloqueante, vinculación atómica bidireccional e hidratación limpia desde Android hacia Windows tras vaciar datos locales.
+  - Mejoras Android (`FileProvider` con `fsync`, limpieza al desinstalar, modo móvil refinado).
+
+## [1.6.0-nightly.11] - 2026-12-23
+### Corrección de compilación Rust
+- Actualizada la firma de `build_global_wb` en `src-tauri/src/exports.rs` para aceptar `Option<&WorkspaceStorage>`, resolviendo la llamada desde `export_excel_bytes_by_kind` (`E0061`).
+
+## [1.6.0-nightly.10] - 2026-12-23
+### Corrección de auditoría IPC (ANILLO-3)
+- Corregida la invocación en `analyzeValuationStrategyWithGemini` (`src-web/js/hadron_api_bridge.js`) para usar `cmd_load_state` en lugar de `cmd_load_db`/`cmd_get_config`.
+
+## [1.6.0-nightly.9] - 2026-12-23
+### Sincronización P2P (Android ↔ Windows)
+- **Comandos P2P no bloqueantes y vinculación atómica**: `cmd_p2p_create_ticket`, `cmd_p2p_pair_ticket` y `cmd_p2p_sync_now` corren en `spawn_blocking`; la vinculación valida persistencia en ambos extremos antes de responder `ok` y dispara la sincronización inicial en segundo plano para evitar bloqueos en "Vinculando y sincronizando".
+- **Hidratación desde dispositivo con datos tras borrar Desktop**: Si una base local está vacía (0 registros) y el par remoto trae datos, `smart_merge` ignora tombstones locales y la sincronización manual/inicial fuerza envío completo (sin sonda vacía), transfiriendo todos los datos desde Android a Windows.
+- **Refresco en tiempo real**: El evento `hadron:p2p-changed` actualiza la lista de pares y recarga la UI automáticamente al aplicar cambios remotos.
+
+### Exportaciones Excel y PDF de Exposición
+- **Legibilidad y ajuste dinámico de celdas Excel**: Tipografía `Calibri 9.5pt`, números/monedas sin salto de línea y altura de fila dinámica según el texto envuelto en todas las hojas.
+- **Excel Global con hoja `Notas`**: Se agregó la 7.ª hoja (`Notas`) con Nombre, Categoría, Etiquetas, Vínculos Entrantes (`[[...]]`), Vínculos Salientes y fecha de actualización, sin volcar el texto interno completo.
+- **PDF de Exposición — Tasación y Estrategia con Gemini + Web**: Se reemplazó el selector de plantillas fijas por los botones **Copiar notas de tasación** y **Analizar con Gemini** (con búsqueda web en tiempo real y fuentes consultadas).
+
+## [1.6.0-nightly.8] - 2026-12-22
+### Correcciones de tests Rust
+- Agregado campo `skip_photos: None` en el test unitario de `WireHeader` en `p2p_sync.rs`.
+
+## [1.6.0-nightly.7] - 2026-12-22
+### Correcciones de compilación Rust
+- Eliminada llamada `set_gridlines_visible` en `exports.rs` (las grillas ya vienen activas por defecto en `rust_xlsxwriter`).
+- Agregado campo `skip_photos: None` en el inicializador `WireHeader` del emparejamiento P2P (`p2p_sync.rs`).
+- Corregido uso calificado `regex::Regex::new` en `parser_media.rs` para eliminar `consultas@consumidor.gob.ar`.
+
+## [1.6.0-nightly.6] - 2026-12-22
+### Capturador de Portales y Cartera Local
+- **Recordatorio ZonaProp**: Aviso en la barra de captura al detectar ZonaProp para abrir "Ver todas las fotos" y pulsar "Re-escanear".
+- **Descarga de fotos en segundo plano**: Al capturar una propiedad la cola avanza al instante mientras las fotos se descargan en paralelo en Rust y actualizan la cartelera en vivo sin necesidad de `Ctrl+R`.
+- **Navegación directa a Cartelera Local**: Al finalizar la cola ("Capturar y Finalizar"), el sistema redirige automáticamente a la cartelera local actualizada.
+- **Limpieza de carruseles y textos**: Se excluyen fotos de secciones de recomendaciones ("Encontrá propiedades similares", "Más recomendaciones para vos") y se elimina `consultas@consumidor.gob.ar` de las descripciones.
+- **Mapas y Roles de Clientes**: Habilitado `tile.openstreetmap.org` en CSP para mapas de fichas y PDF, y alineados los roles del formulario "Nuevo Cliente".
+
+### Rediseño Editorial de PDFs y Exportaciones Excel
+- **PDF Ficha Comercial**: Paleta editorial propia (azul marino, esmeralda para valores, dorado y sombras translúcidas), foto principal a ancho completo, galería centrada, `Medidas` limpias sin truncar, `Orientación/Operación` en terrenos, separadores `---` en Markdown, mapa visual debajo de especificaciones principales, sin links web en la descripción y sin páginas en blanco.
+- **PDF Exposición a Clientes**: Miniatura circular de la propiedad en el encabezado, iconos vectoriales minimalistas por canal de consulta, estética unificada y submenú de *Observaciones de tasación y estrategia comercial* en la pestaña Seguimiento (con presets o opción *Ninguna*).
+- **Exportaciones Excel**: Estética editorial unificada en todos los libros (Cartelera, Global, Calendario, Clientes, Consultas, Agenda Semanal y Vendido), con formato esmeralda en montos, etiquetas de estado, totales y corrección de campos faltantes en Excel Global.
+
+### Android, Sincronización Inteligente y Optimización de RAM
+- **Android**: Corrección de apertura de PDFs con `fsync` y validación previa vía `FileProvider`, eliminación de copias residuales en `Documents/HADRON` al desinstalar, y ocultamiento del calendario semanal roto en vista móvil (escritorio `>= 1024px` intacto).
+- **Sincronización P2P inteligente**: Sync reactivo (debounce de 4 s tras cambios locales) y ahorro de datos móviles (en 4G/5G sincroniza solo base y notas sin descargar fotos pesadas, completando las fotos automáticamente al volver a Wi-Fi).
+- **Consumo de RAM**: Caché LRU acotada de fotos en frontend (máx. 36 entradas + `lazy/async`), caché SQLite ajustada y runtime P2P con 1 hilo de trabajo.
+
+## [1.6.0-nightly.5] - 2026-12-22
+### Correcciones críticas de QA (PC + Android) y rediseño integral de PDFs
+- **Capturador de portales WebView (`commands.rs`, `web_scraper.rs`):** Comandos de apertura/cierre pasados a modo asíncrono (`async fn`) eliminando el deadlock de WebView2 en Windows, con User-Agent de escritorio y cierre limpio.
+- **Android — Cámara QR y apertura nativa de PDFs (`release-multiplatform.yml`, `hadron_v150_sync_hub.js`):** Permiso `CAMERA` en manifiesto, solicitud única al iniciar por primera vez + re-solicitud al escanear QR, `WebChromeClient.onPermissionRequest` en `MainActivity.kt`, y copia al caché de `FileProvider` con `ClipData` + `grantUriPermission` para abrir PDFs sin errores.
+- **Contraseña de respaldos `.ZIP` (`hadron_v150_sync_hub.js`, `hadron_api_bridge.js`):** Campo compacto al exportar y modal seguro dentro de la app al restaurar respaldos cifrados.
+- **Limpieza y rediseño editorial de los 2 PDFs (`constants.rs`, `pdf_export.rs`):** Eliminada carpeta de usuario `plantillas/`, estética adaptada al tema activo sin menciones a HADRON, renderizado Markdown de Gemini, fotos filtradas por categoría `General` con layout adaptativo vertical/horizontal, y mejoras en Exposición de Seguimiento.
+
+## [1.6.0-nightly.1] - 2026-12-21
+### Sprint A (T-01 y T-02) — Seguridad Base, P2P Confiable en 2 Fases y Vinculación por QR
+- **Saneamiento y seguridad base (`Cargo.toml`, `tauri.conf.json`, `constants.rs`, `commands.rs`):**
+  - Resuelto conflicto Git en `Cargo.toml` y sincronizado SemVer `1.6.0-nightly.1` en los 5 archivos del repositorio.
+  - Activada Content Security Policy (CSP) en `tauri.conf.json` y lista blanca estricta de esquemas (`http`, `https`, `mailto`, `tel`) en `cmd_open_url`.
+- **Motor P2P Iroh confiable y QR (`p2p_sync.rs`, `hadron_v150_sync_hub.js`, `hadron_v160_qr.js`):**
+  - Refresco instantáneo de dispositivos vinculados en ambos equipos mediante evento IPC `hadron:p2p-changed` y retorno inmediato de `paired_peers`.
+  - Corregido el estado trabado en *"App cerrada / En espera"* al limpiar `last_offline_peers` en sincronizaciones entrantes y distinguir timeouts de transferencia de dispositivos apagados.
+  - Protocolo en 2 fases retrocompatible: convergencia inicial completa al vincular (reportando error real si falla en vez de silenciarlo) y sonda liviana de 0 bytes cuando no hay cambios locales.
+  - Nueva vinculación por **código QR 100 % offline** (generador SVG local + escáner por cámara `BarcodeDetector` en PC y Android).
+
 ## [1.5.1] - 2026-12-21 (Versión Estable)
 ### Sincronización P2P definitiva, Tombstones de borrado y UX Móvil
 - **Sincronización de tareas y borrados propagados (`storage.rs`, `backups.rs`, `p2p_sync.rs`, `hadron_v7_tasks_events.js`):**

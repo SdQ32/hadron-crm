@@ -317,7 +317,7 @@
             setVal('cfgBaseUrl', c.base_url || '');
             setVal('cfgAgencyPrefix', c.agency_code_prefix || '');
             setVal('cfgApiKey', c.gemini_api_key || '');
-            setVal('cfgModel', c.gemini_model || 'gemini-3.5-flash-lite');
+            setVal('cfgModel', (c.gemini_model && c.gemini_model !== 'gemini-3.5-flash-lite') ? c.gemini_model : 'gemini-2.5-flash');
             setVal('cfgAutosave', c.autosave_seconds || 30);
             if (c.broker_agency !== undefined && c.broker_agency !== null && String(c.broker_agency).trim()) {
               setVal('cfgBrokerAgency', c.broker_agency);
@@ -351,7 +351,7 @@
       };
 
           document.getElementById('cfgApiKey').value = state.config.gemini_api_key || '';
-          document.getElementById('cfgModel').value = state.config.gemini_model || 'gemini-3.5-flash-lite';
+          document.getElementById('cfgModel').value = (state.config.gemini_model && state.config.gemini_model !== 'gemini-3.5-flash-lite') ? state.config.gemini_model : 'gemini-2.5-flash';
           document.getElementById('cfgAutosave').value = state.config.autosave_seconds || 30;
           if (!state.selectedId && state.properties.length) state.selectedId = state.properties[0].id;
           clearInterval(autosaveInterval);
@@ -794,6 +794,12 @@
         document.getElementById('fAgent').value = prop.agent || '';
         document.getElementById('fDescription').value = prop.description || '';
         document.getElementById('fValuationNotes').value = prop.valuationNotes || '';
+        const segNotesEl = document.getElementById('segValuationNotes');
+        if (segNotesEl) {
+          segNotesEl.value = prop.valuationNotes || '';
+          segNotesEl.disabled = false;
+          segNotesEl.classList.remove('opacity-40');
+        }
 
         document.getElementById('servicesPills').innerHTML = (prop.services || '').split(/\s*[-,•|]\s*/).map(s => s.trim()).filter(Boolean)
           .map(s => `<span class="px-2 py-0.5 text-[11px] bg-[#30d158]/15 text-[#30d158] border border-[#30d158]/30 rounded-full">${esc(s)}</span>`).join('');
@@ -2435,8 +2441,72 @@
         document.getElementById(id).addEventListener('input', e => {
           const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
           p[key] = e.target.value; markDirty();
+          if (key === 'valuationNotes') {
+            const segNotesEl = document.getElementById('segValuationNotes');
+            if (segNotesEl && segNotesEl.value !== e.target.value) segNotesEl.value = e.target.value;
+          }
           if (['mpStatus','code','address','price','services'].includes(key)) renderAll();
         });
+      });
+
+      const segNotesTa = document.getElementById('segValuationNotes');
+      if (segNotesTa) {
+        segNotesTa.addEventListener('input', e => {
+          const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
+          p.valuationNotes = e.target.value;
+          p.valuationPreset = e.target.value.trim() ? 'custom' : 'none';
+          const fValEl = document.getElementById('fValuationNotes');
+          if (fValEl && fValEl.value !== e.target.value) fValEl.value = e.target.value;
+          markDirty();
+        });
+      }
+      document.getElementById('btnSegCopyValuation')?.addEventListener('click', async () => {
+        const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
+        const fValEl = document.getElementById('fValuationNotes');
+        const txt = String((fValEl && fValEl.value) || p.valuationNotes || '').trim();
+        if (!txt) {
+          toast('No hay notas de tasación cargadas en la Ficha Técnica.', true);
+          return;
+        }
+        if (segNotesTa) segNotesTa.value = txt;
+        p.valuationNotes = txt;
+        p.valuationPreset = 'custom';
+        markDirty();
+        try {
+          if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(txt);
+          toast('Notas de tasación copiadas al informe y portapapeles ✓');
+        } catch (_) {
+          toast('Notas de tasación cargadas en el informe ✓');
+        }
+      });
+      document.getElementById('btnSegGeminiStrategy')?.addEventListener('click', async () => {
+        const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
+        const btn = document.getElementById('btnSegGeminiStrategy');
+        const origHtml = btn ? btn.innerHTML : '';
+        if (btn) { btn.disabled = true; btn.textContent = 'Analizando mercado...'; }
+        try {
+          if (typeof saveAll === 'function') await saveAll(true);
+          const r = await fetch(`/api/gemini/valuation-strategy/${encodeURIComponent(p.code)}`, { method: 'POST' });
+          const d = await r.json();
+          if (!r.ok || d.detail || !d.strategyText) {
+            throw new Error(d.detail || 'No se pudo generar el análisis con Gemini.');
+          }
+          p.valuationNotes = d.strategyText;
+          p.valuationPreset = 'custom';
+          if (segNotesTa) segNotesTa.value = d.strategyText;
+          const fValEl = document.getElementById('fValuationNotes');
+          if (fValEl) fValEl.value = d.strategyText;
+          markDirty();
+          toast('Propuesta comercial generada con Gemini + búsqueda web ✓');
+        } catch (err) {
+          toast(String(err.message || err), true);
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+            if (window.lucide?.createIcons) try { window.lucide.createIcons(); } catch (_) {}
+          }
+        }
       });
 
       ['fPropType', 'fOpType'].forEach(id => document.getElementById(id).addEventListener('change', () => {
@@ -2503,8 +2573,45 @@
         return url;
       }
 
-      document.getElementById('btnClientPdf').addEventListener('click', () => {
+      document.getElementById('btnClientPdf').addEventListener('click', async () => {
         const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
+
+        // Motor PDF binario real (application/pdf) en Windows, macOS, Linux y Android
+        if (typeof window !== 'undefined' && window.__TAURI__ && (p.code || p.id)) {
+          try {
+            const key = encodeURIComponent(p.code || p.id);
+            const resp = await fetch(`/api/export/pdf-exposure/${key}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({})
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || data.status !== 'ok') {
+              throw new Error(data.detail || data.message || 'No se pudo generar el PDF de Exposición.');
+            }
+            refreshExportsHistory();
+            const isMobile = document.documentElement.dataset.viewport === 'mobile' || document.body.classList.contains('hadron-mobile');
+            if (isMobile) {
+              toast(`PDF Exposición listo (2 pág.): ${data.filename || 'Exposicion.pdf'}`, 'success');
+            } else {
+              if (data.path) {
+                try {
+                  await fetch('/api/open-path', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: data.path, reveal: false })
+                  });
+                } catch (_) {}
+              }
+              toast(`PDF Exposición guardado en exportaciones (${data.filename || 'Exposicion.pdf'}).`, 'success');
+            }
+            return;
+          } catch (err) {
+            toast('Error generando PDF de Exposición: ' + String(err && err.message ? err.message : err), 'error');
+            return;
+          }
+        }
+
         const m = computeMetrics(p), t = p.tracking || {};
         const today = window.fmtHadronDate ? window.fmtHadronDate(new Date()) : new Date().toLocaleDateString('es-AR');
         const convVisInq = m.totalVisits > 0 ? ((m.totalInq / m.totalVisits) * 100).toFixed(2) : '0.00';
@@ -2627,39 +2734,7 @@
             setTimeout(restoreTitle, 1500);
           }, 160);
         };
-        if (document.documentElement.dataset.viewport === 'mobile' || document.body.classList.contains('hadron-mobile')) {
-          (async () => {
-            try {
-              const printEl = document.getElementById('printArea');
-              const fname = `${safeAddressFile}.html`;
-              const fullDoc = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${esc(cleanAddressTitle)}</title><style>body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#fff;color:#111;margin:0;padding:16px;} .cu-p-card{border:1px solid #d1d1d6;border-radius:10px;background:#fff;} @media print{.no-print{display:none!important;}}</style></head><body><div class="no-print" style="margin-bottom:12px;text-align:right;"><button onclick="window.print()" style="background:#0a84ff;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-weight:700;">Guardar / Imprimir PDF</button></div>${printEl ? printEl.innerHTML : ''}</body></html>`;
-              try {
-                const b64 = btoa(unescape(encodeURIComponent(fullDoc)));
-                await fetch('/api/mobile/save-doc', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ subdir: 'pdfs', filename: fname, contentBase64: b64 })
-                });
-              } catch (_) {}
-              const blob = new Blob([fullDoc], { type: 'text/html;charset=utf-8' });
-              const file = new File([blob], fname, { type: 'text/html' });
-              if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                await navigator.share({ title: cleanAddressTitle, files: [file] });
-              } else {
-                const u = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = u; a.download = fname;
-                document.body.appendChild(a); a.click();
-                setTimeout(() => { a.remove(); URL.revokeObjectURL(u); }, 2500);
-              }
-              toast('Exposición guardada en Documentos/HADRON/pdfs/ para compartir o imprimir a PDF.', 'success');
-            } catch (_) {
-              printWithAddressTitle();
-            }
-          })();
-        } else {
-          printWithAddressTitle();
-        }
+        printWithAddressTitle();
       });
 
       

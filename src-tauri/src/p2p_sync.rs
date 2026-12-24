@@ -10,7 +10,7 @@
 //!   archivos `.db` / `-wal` crudos.
 
 use crate::backups::{
-    create_p2p_sync_zip_bytes, decode_base64, encode_base64, restore_selective_backup_bytes,
+    create_p2p_sync_zip_bytes_opts, decode_base64, encode_base64, restore_selective_backup_bytes,
 };
 use crate::constants::APP_VERSION;
 use crate::storage::{append_structured_log, P2pPairedPeer, WorkspaceStorage};
@@ -23,13 +23,14 @@ use sha2::{Digest, Sha256};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tauri::Emitter;
 
 const P2P_ALPN: &[u8] = b"hadron-crm-p2p/1";
 const TICKET_PREFIX: &str = "hadron-p2p:v1:";
 const MAX_FRAME_BYTES: usize = 256 * 1024 * 1024; // 256 MB
 const PAIRING_CODE_TTL_SECS: u64 = 15 * 60;
-const AUTO_SYNC_INTERVAL_SECS: u64 = 90;
-const LOCAL_CHANGE_DEBOUNCE_SECS: u64 = 8;
+const AUTO_SYNC_INTERVAL_SECS: u64 = 180;
+const LOCAL_CHANGE_DEBOUNCE_SECS: u64 = 4;
 
 const ALL_P2P_MODULES: [&str; 9] = [
     "properties",
@@ -65,6 +66,8 @@ struct WireHeader {
     db_sha256: Option<String>,
     #[serde(default)]
     payload_sha256: Option<String>,
+    #[serde(default)]
+    skip_photos: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -101,6 +104,8 @@ struct P2pState {
     last_remote_update_seq: u64,
     last_synced_db_hash: Option<String>,
     dirty_since: Option<Instant>,
+    metered_network: bool,
+    photos_deferred_for_wifi: bool,
     endpoint: Option<Endpoint>,
     runtime: Option<Arc<tokio::runtime::Runtime>>,
     app_handle: Option<tauri::AppHandle>,
@@ -123,6 +128,8 @@ impl Default for P2pState {
             last_remote_update_seq: 0,
             last_synced_db_hash: None,
             dirty_since: None,
+            metered_network: false,
+            photos_deferred_for_wifi: false,
             endpoint: None,
             runtime: None,
             app_handle: None,
@@ -295,6 +302,20 @@ fn upsert_paired_peer(
     Ok(peers)
 }
 
+fn mark_peer_online_and_emit(app: &tauri::AppHandle, device_name: &str, event_kind: &str) {
+    let low = device_name.trim().to_lowercase();
+    if let Ok(mut g) = p2p_state().lock() {
+        if !low.is_empty() {
+            g.last_offline_peers
+                .retain(|n| n.trim().to_lowercase() != low);
+        }
+    }
+    let _ = app.emit(
+        "hadron:p2p-changed",
+        json!({ "kind": event_kind, "device_name": device_name }),
+    );
+}
+
 fn is_peer_trusted(app: &tauri::AppHandle, endpoint_id: &str) -> bool {
     let cfg = WorkspaceStorage::load_config(app);
     cfg.p2p_paired_peers
@@ -341,10 +362,13 @@ fn apply_incoming_zip_blocking(app: &tauri::AppHandle, zip_bytes: &[u8]) -> Resu
     Ok(changed)
 }
 
-fn build_local_zip_blocking(app: &tauri::AppHandle) -> Result<(Vec<u8>, String, String), String> {
+fn build_local_zip_blocking(
+    app: &tauri::AppHandle,
+    include_photos: bool,
+) -> Result<(Vec<u8>, String, String), String> {
     let st = WorkspaceStorage::for_app(app)?;
     let cfg = WorkspaceStorage::load_config(app);
-    let (zip_bytes, db_sha256) = create_p2p_sync_zip_bytes(&st, Some(&cfg))?;
+    let (zip_bytes, db_sha256) = create_p2p_sync_zip_bytes_opts(&st, Some(&cfg), include_photos)?;
     let payload_sha256 = sha256_hex(&zip_bytes);
     Ok((zip_bytes, db_sha256, payload_sha256))
 }
@@ -423,25 +447,39 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
         };
 
         let reply = if code_ok || is_peer_trusted(&app, &remote_id) {
-            let _ = upsert_paired_peer(&app, &remote_id, &hdr.device_name, hdr.relay_url.clone(), false);
-            if let Ok(st) = WorkspaceStorage::for_app(&app) {
-                append_structured_log(
-                    &st.log_file(),
-                    "INFO",
-                    "P2P_PAIR",
-                    "Dispositivo vinculado por P2P",
-                    &format!("{} ({})", hdr.device_name, remote_id),
-                );
-            }
-            WireReplyHeader {
-                status: "ok".to_string(),
-                message: Some("Dispositivo vinculado correctamente".to_string()),
-                device_name: Some(local_name),
-                relay_url: local_relay,
-                applied: false,
-                unchanged: false,
-                db_sha256: None,
-                payload_sha256: None,
+            match upsert_paired_peer(&app, &remote_id, &hdr.device_name, hdr.relay_url.clone(), false) {
+                Ok(_) => {
+                    mark_peer_online_and_emit(&app, &hdr.device_name, "paired");
+                    if let Ok(st) = WorkspaceStorage::for_app(&app) {
+                        append_structured_log(
+                            &st.log_file(),
+                            "INFO",
+                            "P2P_PAIR",
+                            "Dispositivo vinculado por P2P",
+                            &format!("{} ({})", hdr.device_name, remote_id),
+                        );
+                    }
+                    WireReplyHeader {
+                        status: "ok".to_string(),
+                        message: Some("Dispositivo vinculado correctamente".to_string()),
+                        device_name: Some(local_name),
+                        relay_url: local_relay,
+                        applied: false,
+                        unchanged: false,
+                        db_sha256: None,
+                        payload_sha256: None,
+                    }
+                }
+                Err(save_err) => WireReplyHeader {
+                    status: "error".to_string(),
+                    message: Some(format!("El equipo remoto no pudo guardar la vinculación: {save_err}")),
+                    device_name: Some(local_name),
+                    relay_url: local_relay,
+                    applied: false,
+                    unchanged: false,
+                    db_sha256: None,
+                    payload_sha256: None,
+                },
             }
         } else {
             WireReplyHeader {
@@ -465,7 +503,7 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
     if !is_peer_trusted(&app, &remote_id) {
         let reply = WireReplyHeader {
             status: "error".to_string(),
-            message: Some("Dispositivo no autorizado. Vinculalo primero con un ticket.".to_string()),
+            message: Some("El otro equipo ya no tiene este dispositivo vinculado (p. ej. se borraron sus datos). Desvinculá y volvé a escanear el QR.".to_string()),
             device_name: Some(local_name),
             relay_url: local_relay,
             applied: false,
@@ -502,14 +540,15 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
         let app_clone = app.clone();
         let body_owned = body.to_vec();
         let remote_db_hash = hdr.db_sha256.clone();
+        let reply_include_photos = !hdr.skip_photos.unwrap_or(false);
 
         let exchange_res = tokio::task::spawn_blocking(move || -> Result<(bool, Vec<u8>, String, String), String> {
-            let (_, before_db_hash, _) = build_local_zip_blocking(&app_clone)?;
+            let (_, before_db_hash, _) = build_local_zip_blocking(&app_clone, false)?;
             let mut applied = false;
             if !body_owned.is_empty() && remote_db_hash.as_deref() != Some(before_db_hash.as_str()) {
                 applied = apply_incoming_zip_blocking(&app_clone, &body_owned)?;
             }
-            let (after_zip, after_db_hash, after_payload_hash) = build_local_zip_blocking(&app_clone)?;
+            let (after_zip, after_db_hash, after_payload_hash) = build_local_zip_blocking(&app_clone, reply_include_photos)?;
             Ok((applied, after_zip, after_db_hash, after_payload_hash))
         })
         .await;
@@ -528,6 +567,11 @@ async fn handle_incoming_connection(conn: iroh::endpoint::Connection, app: tauri
                         g.last_remote_update_seq = g.last_remote_update_seq.saturating_add(1);
                     }
                 }
+                mark_peer_online_and_emit(
+                    &app,
+                    &hdr.device_name,
+                    if applied { "synced_applied" } else { "synced" },
+                );
 
                 let (reply_hdr, reply_body): (WireReplyHeader, &[u8]) = if unchanged_for_sender {
                     (
@@ -601,18 +645,24 @@ async fn sync_with_single_peer(
     ep: &Endpoint,
     app: &tauri::AppHandle,
     peer: &P2pPairedPeer,
+    force_full: bool,
 ) -> Result<bool, String> {
     let addr = build_peer_addr(&peer.endpoint_id, peer.relay_url.as_deref())?;
+    let (local_name, local_relay, last_synced_hash, is_metered) = {
+        let g = p2p_state().lock().map_err(|_| "Estado P2P bloqueado".to_string())?;
+        (
+            g.device_name.clone(),
+            g.relay_url.clone(),
+            g.last_synced_db_hash.clone(),
+            g.metered_network,
+        )
+    };
+    let include_photos = !is_metered;
     let app_for_zip = app.clone();
     let (local_zip, local_db_hash, local_payload_hash) =
-        tokio::task::spawn_blocking(move || build_local_zip_blocking(&app_for_zip))
+        tokio::task::spawn_blocking(move || build_local_zip_blocking(&app_for_zip, include_photos))
             .await
             .map_err(|e| format!("Error preparando datos P2P: {e}"))??;
-
-    let (local_name, local_relay) = {
-        let g = p2p_state().lock().map_err(|_| "Estado P2P bloqueado".to_string())?;
-        (g.device_name.clone(), g.relay_url.clone())
-    };
 
     if current_relay_string(ep).is_none() {
         let _ = tokio::time::timeout(Duration::from_secs(3), ep.online()).await;
@@ -627,6 +677,11 @@ async fn sync_with_single_peer(
         .await
         .map_err(|e| format!("No se pudo abrir canal P2P: {e}"))?;
 
+    // Fase 2 (delta/sonda liviana): solo omitimos cuerpo en sync automático si ya convergimos.
+    // En sincronización manual o inicial (force_full), siempre enviamos nuestro paquete completo
+    // para que un dispositivo recién limpiado reciba los datos de inmediato.
+    let send_empty_probe =
+        !force_full && peer.last_sync_at.is_some() && last_synced_hash.as_deref() == Some(local_db_hash.as_str());
     let req_hdr = WireHeader {
         op: "sync_exchange".to_string(),
         device_name: local_name,
@@ -634,16 +689,29 @@ async fn sync_with_single_peer(
         pairing_code: None,
         relay_url: local_relay,
         db_sha256: Some(local_db_hash.clone()),
-        payload_sha256: Some(local_payload_hash),
+        payload_sha256: if send_empty_probe {
+            None
+        } else {
+            Some(local_payload_hash)
+        },
+        skip_photos: if is_metered { Some(true) } else { None },
     };
-    let req_frame = encode_frame(&req_hdr, &local_zip)?;
+    if let Ok(mut g) = p2p_state().lock() {
+        if is_metered {
+            g.photos_deferred_for_wifi = true;
+        } else {
+            g.photos_deferred_for_wifi = false;
+        }
+    }
+    let req_body: &[u8] = if send_empty_probe { &[] } else { &local_zip };
+    let req_frame = encode_frame(&req_hdr, req_body)?;
     send.write_all(&req_frame)
         .await
         .map_err(|e| format!("Error enviando paquete P2P: {e}"))?;
     send.finish()
         .map_err(|e| format!("Error cerrando envío P2P: {e}"))?;
 
-    let reply_raw = tokio::time::timeout(Duration::from_secs(60), recv.read_to_end(MAX_FRAME_BYTES))
+    let reply_raw = tokio::time::timeout(Duration::from_secs(120), recv.read_to_end(MAX_FRAME_BYTES))
         .await
         .map_err(|_| "Tiempo de espera agotado esperando respuesta P2P".to_string())?
         .map_err(|e| format!("Error leyendo respuesta P2P: {e}"))?;
@@ -686,32 +754,63 @@ async fn sync_with_single_peer(
     );
 
     let now_str = Local::now().format("%d/%m/%Y %H:%M").to_string();
+    let probe_diverged = send_empty_probe
+        && !reply_hdr.unchanged
+        && reply_hdr.db_sha256.as_deref() != Some(local_db_hash.as_str());
     if let Ok(mut g) = p2p_state().lock() {
         g.last_sync_at = Some(now_str);
         g.last_error = None;
-        g.last_synced_db_hash = reply_hdr.db_sha256.or(Some(local_db_hash));
-        g.dirty_since = None;
+        if probe_diverged {
+            // El remoto tenía un estado distinto (ej. base borrada) y solo enviamos sonda vacía:
+            // forzar reenvío completo en el próximo ciclo inmediato.
+            g.last_synced_db_hash = None;
+            g.dirty_since = Some(Instant::now());
+        } else {
+            g.last_synced_db_hash = reply_hdr.db_sha256.or(Some(local_db_hash));
+            g.dirty_since = None;
+        }
+        let p_low = peer.device_name.trim().to_lowercase();
+        let r_low = remote_name.trim().to_lowercase();
+        g.last_offline_peers.retain(|n| {
+            let nl = n.trim().to_lowercase();
+            nl != p_low && nl != r_low
+        });
         if applied_remote {
             g.last_remote_update_seq = g.last_remote_update_seq.saturating_add(1);
         }
     }
+    mark_peer_online_and_emit(
+        app,
+        remote_name,
+        if applied_remote { "synced_applied" } else { "synced" },
+    );
 
     Ok(applied_remote || reply_hdr.applied)
 }
 
 fn is_peer_offline_error(err: &str) -> bool {
     let low = err.to_lowercase();
-    low.contains("tiempo de espera agotado")
+    // Distinguir dispositivo apagado/inaccesible de timeouts de transferencia de datos
+    if low.contains("esperando respuesta")
+        || low.contains("leyendo respuesta")
+        || low.contains("enviando paquete")
+        || low.contains("integridad sha-256")
+    {
+        return false;
+    }
+    low.contains("tiempo de espera agotado al conectar")
         || low.contains("no se pudo conectar")
         || low.contains("timed out")
-        || low.contains("connection lost")
         || low.contains("unreachable")
         || low.contains("no route")
         || low.contains("refused")
-        || low.contains("closed")
 }
 
-async fn run_sync_all_peers(ep: &Endpoint, app: &tauri::AppHandle) -> Result<Value, String> {
+async fn run_sync_all_peers(
+    ep: &Endpoint,
+    app: &tauri::AppHandle,
+    force_full: bool,
+) -> Result<Value, String> {
     let already_syncing = {
         let mut g = p2p_state().lock().map_err(|_| "Estado P2P bloqueado".to_string())?;
         if g.syncing {
@@ -733,7 +832,7 @@ async fn run_sync_all_peers(ep: &Endpoint, app: &tauri::AppHandle) -> Result<Val
     let mut errors: Vec<String> = Vec::new();
 
     for peer in &peers {
-        match sync_with_single_peer(ep, app, peer).await {
+        match sync_with_single_peer(ep, app, peer, force_full).await {
             Ok(did_change) => {
                 synced += 1;
                 if did_change {
@@ -797,7 +896,7 @@ pub fn start_background_if_needed(app: tauri::AppHandle) {
     }
 
     let rt = match tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
+        .worker_threads(1)
         .thread_name("hadron-p2p")
         .enable_all()
         .build()
@@ -898,7 +997,7 @@ pub fn start_background_if_needed(app: tauri::AppHandle) {
             if auto_enabled && has_peers && (dirty_ready || periodic_due) {
                 ran_initial = true;
                 last_periodic = Instant::now();
-                let _ = run_sync_all_peers(&ep, &app_bg).await;
+                let _ = run_sync_all_peers(&ep, &app_bg, false).await;
             }
         }
     });
@@ -908,6 +1007,20 @@ pub fn notify_local_change() {
     if let Ok(mut g) = p2p_state().lock() {
         g.dirty_since = Some(Instant::now());
     }
+}
+
+pub fn set_metered_network(metered: bool) -> Value {
+    let mut triggered_wifi_catchup = false;
+    if let Ok(mut g) = p2p_state().lock() {
+        let was_metered = g.metered_network;
+        g.metered_network = metered;
+        if was_metered && !metered && g.photos_deferred_for_wifi {
+            g.last_synced_db_hash = None;
+            g.dirty_since = Some(Instant::now());
+            triggered_wifi_catchup = true;
+        }
+    }
+    json!({ "status": "ok", "metered": metered, "wifi_catchup": triggered_wifi_catchup })
 }
 
 pub fn get_p2p_status(app: &tauri::AppHandle) -> Value {
@@ -1047,7 +1160,9 @@ pub fn pair_with_ticket(app: &tauri::AppHandle, ticket_raw: &str) -> Result<Valu
     let app_clone = app.clone();
     let ticket_clone = ticket.clone();
 
-    let (remote_name, remote_relay, initial_synced) = rt.block_on(async move {
+    let ep_for_bg = ep.clone();
+    let app_for_bg = app.clone();
+    let (remote_name, remote_relay, paired_peers, new_peer) = rt.block_on(async move {
         if current_relay_string(&ep).is_none() {
             let _ = tokio::time::timeout(Duration::from_secs(3), ep.online()).await;
         }
@@ -1069,6 +1184,7 @@ pub fn pair_with_ticket(app: &tauri::AppHandle, ticket_raw: &str) -> Result<Valu
             relay_url: local_relay,
             db_sha256: None,
             payload_sha256: None,
+            skip_photos: None,
         };
         let frame = encode_frame(&req, &[])?;
         send.write_all(&frame)
@@ -1093,9 +1209,9 @@ pub fn pair_with_ticket(app: &tauri::AppHandle, ticket_raw: &str) -> Result<Valu
 
         let peer_name = reply.device_name.unwrap_or_else(|| ticket_clone.name.clone());
         let peer_relay = reply.relay_url.or_else(|| ticket_clone.relay.clone());
-        let _ = upsert_paired_peer(&app_clone, &ticket_clone.id, &peer_name, peer_relay.clone(), false)?;
+        let peers_now = upsert_paired_peer(&app_clone, &ticket_clone.id, &peer_name, peer_relay.clone(), false)?;
+        mark_peer_online_and_emit(&app_clone, &peer_name, "paired");
 
-        // Ejecutar primera sincronización automática inmediatamente
         let new_peer = P2pPairedPeer {
             endpoint_id: ticket_clone.id.clone(),
             device_name: peer_name.clone(),
@@ -1103,9 +1219,21 @@ pub fn pair_with_ticket(app: &tauri::AppHandle, ticket_raw: &str) -> Result<Valu
             added_at: Local::now().format("%d/%m/%Y %H:%M").to_string(),
             last_sync_at: None,
         };
-        let synced_ok = sync_with_single_peer(&ep, &app_clone, &new_peer).await.is_ok();
-        Ok::<(String, Option<String>, bool), String>((peer_name, peer_relay, synced_ok))
+        Ok::<(String, Option<String>, Vec<P2pPairedPeer>, P2pPairedPeer), String>(
+            (peer_name, peer_relay, peers_now, new_peer),
+        )
     })?;
+
+    // Fase 1 asíncrona: disparar convergencia inicial en segundo plano sin trabar el botón de vincular
+    rt.spawn(async move {
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        if let Err(err) = sync_with_single_peer(&ep_for_bg, &app_for_bg, &new_peer, true).await {
+            if let Ok(mut g) = p2p_state().lock() {
+                g.last_error = Some(format!("{}: {}", new_peer.device_name, err));
+            }
+            mark_peer_online_and_emit(&app_for_bg, &new_peer.device_name, "sync_error");
+        }
+    });
 
     Ok(json!({
         "status": "ok",
@@ -1114,7 +1242,10 @@ pub fn pair_with_ticket(app: &tauri::AppHandle, ticket_raw: &str) -> Result<Valu
             "device_name": remote_name,
             "relay_url": remote_relay,
         },
-        "initial_synced": initial_synced,
+        "paired_peers": paired_peers,
+        "initial_synced": false,
+        "initial_sync_started": true,
+        "initial_sync_error": Value::Null,
     }))
 }
 
@@ -1133,7 +1264,7 @@ pub fn sync_now(app: &tauri::AppHandle) -> Result<Value, String> {
         (ep, rt)
     };
     let app_clone = app.clone();
-    rt.block_on(async move { run_sync_all_peers(&ep, &app_clone).await })
+    rt.block_on(async move { run_sync_all_peers(&ep, &app_clone, true).await })
 }
 
 pub fn unpair_peer(app: &tauri::AppHandle, endpoint_id: &str) -> Result<Value, String> {
@@ -1184,6 +1315,7 @@ mod tests {
             relay_url: None,
             db_sha256: Some("abc".to_string()),
             payload_sha256: Some("def".to_string()),
+            skip_photos: None,
         };
         let body = b"zip-payload-demo";
         let frame = encode_frame(&hdr, body).expect("encode");

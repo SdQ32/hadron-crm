@@ -9,6 +9,9 @@
   let activePreview = null;
   let lastKnownRemoteSeq = null;
   let globalP2pPollTimer = null;
+  let p2pEventBound = false;
+  let qrScanStream = null;
+  let qrScanTimer = null;
 
   function escHtml(s) {
     return String(s == null ? '' : s)
@@ -134,10 +137,14 @@
                 <i data-lucide="key-round" class="w-3.5 h-3.5"></i><span>Generar código</span>
               </button>
             </div>
-            <div id="p2pTicketBox" class="hidden rounded-xl bg-black/40 border border-[#30d158]/35 p-3 space-y-2">
+            <div id="p2pTicketBox" class="hidden rounded-xl bg-black/40 border border-[#30d158]/35 p-3 space-y-2.5">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-[11px] font-semibold text-[#30d158]">Código válido por 15 min</span>
+                <span class="text-[11px] font-semibold text-[#30d158]">Código y QR válidos por 15 min</span>
                 <button id="btnP2pCopyTicket" type="button" class="cu-btn-primary px-2.5 py-1 text-[11px] font-semibold">Copiar código</button>
+              </div>
+              <div id="p2pTicketQrWrap" class="hidden flex flex-col items-center gap-1.5 py-1">
+                <div id="p2pTicketQrSvg" class="p-2 rounded-xl bg-white shadow-lg inline-flex items-center justify-center"></div>
+                <span class="text-[10px] text-[#98989d]">Escaneá este QR desde tu otro dispositivo con HADRON</span>
               </div>
               <textarea id="p2pTicketOutput" readonly rows="3" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-no-spellcheck="true" class="w-full bg-black/50 text-[#64d2ff] font-mono-code text-[10.5px] p-2 rounded-lg border border-white/10 resize-none focus:outline-none"></textarea>
             </div>
@@ -145,8 +152,20 @@
 
           <div class="cu-elevated p-4 space-y-3 border border-white/10 flex flex-col justify-between">
             <div class="space-y-1">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">2. Vincular con otro equipo</div>
-              <div class="text-[11px] text-[#aeaeb2]">Pegá aquí el código generado en tu otro dispositivo. Solo se hace una vez.</div>
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">2. Vincular con otro equipo</div>
+                <button id="btnP2pScanQr" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1.5">
+                  <i data-lucide="qr-code" class="w-3.5 h-3.5"></i><span>Escanear QR</span>
+                </button>
+              </div>
+              <div class="text-[11px] text-[#aeaeb2]">Escaneá el QR o pegá el código generado en tu otro dispositivo. Solo se hace una vez.</div>
+            </div>
+            <div id="p2pQrScannerBox" class="hidden rounded-xl bg-black/60 border border-[#0a84ff]/40 p-2.5 space-y-2">
+              <div class="flex items-center justify-between text-[11px] text-[#64d2ff]">
+                <span>Apuntá la cámara al código QR de HADRON</span>
+                <button id="btnP2pCloseQrScan" type="button" class="text-xs px-2 py-0.5 rounded bg-white/10 text-white">Cerrar</button>
+              </div>
+              <video id="p2pQrVideo" playsinline muted class="w-full max-h-56 rounded-lg bg-black object-cover"></video>
             </div>
             <textarea id="p2pTicketInput" rows="3" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-no-spellcheck="true" placeholder="Pegá aquí el código hadron-p2p:v1:..." class="cu-input w-full px-2.5 py-2 text-[11px] font-mono-code resize-none"></textarea>
             <button id="btnP2pPairSubmit" type="button" class="cu-btn-green w-full py-2.5 px-4 text-xs font-semibold min-h-[40px] inline-flex items-center justify-center gap-2">
@@ -167,15 +186,21 @@
           </div>
           <span class="text-[11px] text-[#8e8e93]">Exportar / Restaurar archivo</span>
         </summary>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
-          <button id="btnMigDownloadZip" type="button" class="cu-btn-secondary py-2.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 min-h-[42px]">
-            <i data-lucide="download" class="w-4 h-4"></i>
-            <span>Exportar respaldo (.ZIP)</span>
-          </button>
-          <button id="btnMigRestoreZip" type="button" class="cu-btn-secondary py-2.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 min-h-[42px]">
-            <i data-lucide="upload" class="w-4 h-4"></i>
-            <span>Importar / Restaurar (.ZIP)</span>
-          </button>
+        <div class="pt-2 space-y-2">
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] text-[#98989d] shrink-0">Clave opcional (.ZIP):</span>
+            <input id="migBackupPasswordInput" type="password" autocomplete="new-password" placeholder="Vacío = sin cifrar" class="cu-input w-48 sm:w-56 text-xs py-1.5 px-2.5" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button id="btnMigDownloadZip" type="button" class="cu-btn-secondary py-2.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 min-h-[42px]">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              <span>Exportar respaldo (.ZIP)</span>
+            </button>
+            <button id="btnMigRestoreZip" type="button" class="cu-btn-secondary py-2.5 px-4 text-xs font-semibold flex items-center justify-center gap-2 min-h-[42px]">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>Importar / Restaurar (.ZIP)</span>
+            </button>
+          </div>
         </div>
       </details>
 
@@ -339,9 +364,83 @@
   }
 
   function startGlobalP2pWatcher() {
+    if (!p2pEventBound && window.__TAURI__?.event?.listen) {
+      p2pEventBound = true;
+      window.__TAURI__.event.listen('hadron:p2p-changed', (ev) => {
+        refreshP2pStatus();
+        const kind = ev?.payload?.kind || '';
+        if (kind === 'paired' && ev?.payload?.device_name) {
+          showToastMsg(`Dispositivo vinculado: ${ev.payload.device_name} ✓`);
+        } else if (kind === 'synced_applied' && typeof window.HadronHotRefreshFromDisk === 'function') {
+          window.HadronHotRefreshFromDisk({ silent: true, force: true });
+        }
+      }).catch(() => {});
+    }
     if (globalP2pPollTimer) return;
     refreshP2pStatus();
     globalP2pPollTimer = setInterval(refreshP2pStatus, 8000);
+  }
+
+  function stopQrScanner() {
+    if (qrScanTimer) { clearInterval(qrScanTimer); qrScanTimer = null; }
+    if (qrScanStream) {
+      try { qrScanStream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+      qrScanStream = null;
+    }
+    const box = document.getElementById('p2pQrScannerBox');
+    if (box) box.classList.add('hidden');
+    const video = document.getElementById('p2pQrVideo');
+    if (video) video.srcObject = null;
+  }
+
+  async function startQrScanner() {
+    stopQrScanner();
+    if (typeof window.BarcodeDetector === 'undefined') {
+      setP2pMsg('Este dispositivo no soporta lectura nativa de QR en WebView. Copiá y pegá el código manualmente.', 'warn');
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setP2pMsg('No se pudo acceder a la cámara en este equipo.', 'error');
+      return;
+    }
+    const box = document.getElementById('p2pQrScannerBox');
+    const video = document.getElementById('p2pQrVideo');
+    if (!box || !video) return;
+    try {
+      if (window.HadronAndroidBridge && typeof window.HadronAndroidBridge.hasCameraPermission === 'function') {
+        if (!window.HadronAndroidBridge.hasCameraPermission()) {
+          window.HadronAndroidBridge.requestCameraPermission();
+          setP2pMsg('Aceptá el permiso de cámara en Android y volvé a tocar Escanear QR.', 'warn');
+          return;
+        }
+      }
+      qrScanStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false
+      });
+      video.srcObject = qrScanStream;
+      await video.play();
+      box.classList.remove('hidden');
+      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      qrScanTimer = setInterval(async () => {
+        if (!video || video.readyState < 2) return;
+        try {
+          const codes = await detector.detect(video);
+          const hit = (codes || []).find((c) => String(c.rawValue || '').trim().startsWith('hadron-p2p:v1:'));
+          if (hit) {
+            const ticketVal = String(hit.rawValue || '').trim();
+            stopQrScanner();
+            const input = document.getElementById('p2pTicketInput');
+            if (input) input.value = ticketVal;
+            showToastMsg('QR de HADRON detectado ✓ Vinculando...');
+            document.getElementById('btnP2pPairSubmit')?.click();
+          }
+        } catch (_) {}
+      }, 350);
+    } catch (err) {
+      stopQrScanner();
+      setP2pMsg(`No se pudo abrir la cámara para escanear QR: ${err}`, 'error');
+    }
   }
 
   function wireSyncPaneEvents(syncPane) {
@@ -375,9 +474,19 @@
         }
         const box = document.getElementById('p2pTicketBox');
         const out = document.getElementById('p2pTicketOutput');
+        const qrWrap = document.getElementById('p2pTicketQrWrap');
+        const qrSvg = document.getElementById('p2pTicketQrSvg');
         if (out) out.value = data.ticket || '';
+        if (qrWrap && qrSvg && data.ticket && window.HadronQR?.renderSvg) {
+          try {
+            qrSvg.innerHTML = window.HadronQR.renderSvg(data.ticket, 200);
+            qrWrap.classList.remove('hidden');
+          } catch (_) {
+            qrWrap.classList.add('hidden');
+          }
+        }
         if (box) box.classList.remove('hidden');
-        setP2pMsg('Código listo. Copialo y pegalo en tu otro dispositivo con HADRON abierto.', false);
+        setP2pMsg('Código y QR listos. Escaneá el QR o pegá el código en tu otro dispositivo con HADRON abierto.', false);
       } catch (err) {
         setP2pMsg(`Error generando código: ${err}`, true);
       } finally {
@@ -398,11 +507,15 @@
       }
     });
 
+    syncPane.querySelector('#btnP2pScanQr')?.addEventListener('click', () => startQrScanner());
+    syncPane.querySelector('#btnP2pCloseQrScan')?.addEventListener('click', () => stopQrScanner());
+
     syncPane.querySelector('#btnP2pPairSubmit')?.addEventListener('click', async () => {
+      stopQrScanner();
       const input = document.getElementById('p2pTicketInput');
       const ticket = (input?.value || '').trim();
       if (!ticket) {
-        setP2pMsg('Pegá primero el código generado en tu otro dispositivo.', true);
+        setP2pMsg('Escaneá el QR o pegá primero el código generado en tu otro dispositivo.', true);
         return;
       }
       const btn = syncPane.querySelector('#btnP2pPairSubmit');
@@ -410,7 +523,7 @@
         btn.disabled = true;
         btn.textContent = 'Vinculando y sincronizando...';
       }
-      setP2pMsg('Estableciendo conexión cifrada P2P...', false);
+      setP2pMsg('Estableciendo conexión cifrada P2P e igualando estado inicial...', false);
       try {
         const res = await fetch('/api/p2p/pair', {
           method: 'POST',
@@ -424,9 +537,20 @@
         }
         if (input) input.value = '';
         const peerName = data.peer?.device_name || 'Dispositivo';
-        setP2pMsg(`Vinculado con ${peerName} ✓ ${data.initial_synced ? 'Sincronización inicial completada.' : ''}`, false);
+        if (Array.isArray(data.paired_peers)) {
+          renderPairedPeers(data.paired_peers, []);
+        }
+        if (data.initial_synced) {
+          setP2pMsg(`Vinculado con ${peerName} ✓ Ambos dispositivos quedaron igualados.`, false);
+        } else if (data.initial_sync_started) {
+          setP2pMsg(`Vinculado con ${peerName} ✓ Sincronizando datos en segundo plano...`, false);
+        } else if (data.initial_sync_error) {
+          setP2pMsg(`Vinculado con ${peerName}, pero la sincronización inicial demoró: ${data.initial_sync_error}. Tocá "Sincronizar ahora".`, 'warn');
+        } else {
+          setP2pMsg(`Vinculado con ${peerName} ✓`, false);
+        }
         showToastMsg(`Vinculado con ${peerName} ✓`);
-        refreshP2pStatus();
+        await refreshP2pStatus();
         if (data.initial_synced && typeof window.HadronHotRefreshFromDisk === 'function') {
           window.HadronHotRefreshFromDisk({ silent: true, force: true });
         }
@@ -480,19 +604,35 @@
       }
     });
 
-    // Respaldo manual offline (.ZIP)
+    // Respaldo manual offline (.ZIP) con cifrado opcional por contraseña
     syncPane.querySelector('#btnMigDownloadZip')?.addEventListener('click', async () => {
-      if (typeof window.HadronExportBackupZip === 'function') {
-        window.HadronExportBackupZip();
-      } else {
-        if (typeof window.HadronSyncLocalMetaBeforeBackup === 'function') {
-          await window.HadronSyncLocalMetaBeforeBackup();
-        }
-        fetch('/api/backup/export', { method: 'POST' })
-          .then((r) => r.json())
-          .then((d) => showToastMsg(d.filename ? `Respaldo creado: ${d.filename}` : 'Respaldo generado ✓'))
-          .catch((e) => showToastMsg(`Error al generar respaldo: ${e}`, true));
+      const pwdEl = syncPane.querySelector('#migBackupPasswordInput');
+      const pwd = pwdEl ? String(pwdEl.value || '').trim() : '';
+      if (pwd && pwd.length < 4) {
+        showToastMsg('La contraseña de cifrado debe tener al menos 4 caracteres.', true);
+        return;
       }
+      if (!pwd && typeof window.HadronExportBackupZip === 'function') {
+        window.HadronExportBackupZip();
+        return;
+      }
+      if (typeof window.HadronSyncLocalMetaBeforeBackup === 'function') {
+        await window.HadronSyncLocalMetaBeforeBackup();
+      }
+      fetch('/api/backup/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pwd || null })
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d && d.cancelled) return;
+          if (d && d.detail) { showToastMsg(d.detail, true); return; }
+          if (pwdEl) pwdEl.value = '';
+          const tag = d && d.encrypted ? ' (cifrado 🔒)' : '';
+          showToastMsg(d && d.filename ? `Respaldo creado${tag}: ${d.filename}` : `Respaldo generado${tag} ✓`);
+        })
+        .catch((e) => showToastMsg(`Error al generar respaldo: ${e}`, true));
     });
 
     syncPane.querySelector('#btnMigRestoreZip')?.addEventListener('click', () => {

@@ -2385,6 +2385,334 @@ pub fn ingest_named_buffers(
     res
 }
 
+/// Ingesta directa de una propiedad capturada desde el Scraper WebView nativo (Sprint B · T-05/T-06).
+/// Normaliza campos, deduplica por URL/código, filtra/convierte fotos HD y persiste en SQLite en vivo.
+pub fn ingest_scraped_property(
+    st: &WorkspaceStorage,
+    payload: &Value,
+    raw_photos: Vec<(String, Vec<u8>)>,
+    app: Option<&tauri::AppHandle>,
+) -> Result<Value, String> {
+    let get_str = |key: &str| -> String {
+        payload
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    };
+
+    let url = get_str("url");
+    let portal = {
+        let p = get_str("portal");
+        if p.is_empty() {
+            "Web".to_string()
+        } else {
+            p
+        }
+    };
+    let title = get_str("title");
+    let address = get_str("address");
+    let location = get_str("location");
+    let neighborhood = get_str("neighborhood");
+    let price_text = get_str("price_text");
+    let property_type = get_str("property_type");
+    let operation_type = get_str("operation_type");
+    let surfaces = get_str("surfaces");
+    let features = get_str("features");
+    let services = get_str("services");
+    let description = get_str("description");
+    let raw_text = get_str("raw_text");
+
+    let price_usd = payload.get("price_usd").and_then(|v| v.as_u64()).unwrap_or(0);
+    let price_ars = payload.get("price_ars").and_then(|v| v.as_u64()).unwrap_or(0);
+    let expenses_amount = payload.get("expenses_amount").and_then(|v| v.as_u64()).unwrap_or(0);
+    let expenses_currency = get_str("expenses_currency");
+
+    let mut hints: HashMap<String, String> = HashMap::new();
+    hints.insert("sourcePortal".into(), portal.clone());
+    if !title.is_empty() {
+        hints.insert("saleTitle".into(), title.clone());
+    }
+    if !address.is_empty() {
+        hints.insert("address".into(), address.clone());
+    }
+    if !location.is_empty() {
+        hints.insert("location".into(), location.clone());
+    }
+    if !property_type.is_empty() {
+        hints.insert("type".into(), property_type.clone());
+    }
+    if !surfaces.is_empty() {
+        hints.insert("surfaces".into(), surfaces.clone());
+    }
+    if !features.is_empty() {
+        hints.insert("features".into(), features.clone());
+    }
+    if !services.is_empty() {
+        hints.insert("services".into(), services.clone());
+    }
+    if !description.is_empty() {
+        hints.insert("description".into(), description.clone());
+    }
+    if let Some(lat) = payload.get("lat").and_then(|v| v.as_f64()) {
+        if (-90.0..=90.0).contains(&lat) && lat != 0.0 {
+            hints.insert("lat".into(), lat.to_string());
+        }
+    }
+    if let Some(lng) = payload.get("lng").and_then(|v| v.as_f64()) {
+        if (-180.0..=180.0).contains(&lng) && lng != 0.0 {
+            hints.insert("lng".into(), lng.to_string());
+        }
+    }
+
+    let mut combined_parts: Vec<String> = Vec::new();
+    for part in [
+        &title,
+        &price_text,
+        &address,
+        &neighborhood,
+        &location,
+        &surfaces,
+        &features,
+        &services,
+        &description,
+    ] {
+        if !part.is_empty() {
+            combined_parts.push(part.clone());
+        }
+    }
+    if !raw_text.is_empty() {
+        let truncated: String = raw_text.chars().take(24_000).collect();
+        combined_parts.push(truncated);
+    }
+    let combined_text = combined_parts.join("\n");
+    let fname = format!("{}_captura.html", sanitize_slug(&portal, 20));
+    let mut prop_val = parse_property_text(&combined_text, &fname, "WEB", "", &url, &hints);
+
+    let mut db = st.load_database()?;
+
+    // Deduplicación por URL: si ya existe una ficha con la misma URL normalizada, reutilizamos su código para fusionar
+    let norm_url = url.trim().trim_end_matches('/').to_lowercase();
+    if !norm_url.is_empty() {
+        if let Some(arr) = db.get("properties").and_then(|v| v.as_array()) {
+            if let Some(existing) = arr.iter().find(|p| {
+                p.get("url")
+                    .and_then(|v| v.as_str())
+                    .map(|u| u.trim().trim_end_matches('/').to_lowercase() == norm_url)
+                    .unwrap_or(false)
+            }) {
+                if let Some(ex_code) = existing.get("code").and_then(|v| v.as_str()) {
+                    if let Some(obj) = prop_val.as_object_mut() {
+                        obj.insert("code".into(), json!(ex_code));
+                    }
+                }
+            }
+        }
+    }
+
+    // Reforzar campos de alta confianza extraídos por el extractor específico del portal
+    if let Some(obj) = prop_val.as_object_mut() {
+        if !url.is_empty() {
+            obj.insert("url".into(), json!(url));
+        }
+        obj.insert("sourcePortal".into(), json!(portal));
+        if !address.is_empty() {
+            obj.insert("address".into(), json!(address));
+        }
+        if !location.is_empty() {
+            obj.insert("location".into(), json!(location));
+        }
+        if !neighborhood.is_empty() {
+            obj.insert("neighborhood".into(), json!(neighborhood));
+        }
+        if !property_type.is_empty() {
+            obj.insert("propertyType".into(), json!(property_type));
+            obj.insert("type".into(), json!(property_type));
+        }
+        if !operation_type.is_empty() {
+            obj.insert("operationType".into(), json!(operation_type));
+        }
+        if !surfaces.is_empty() {
+            obj.insert("surfaces".into(), json!(surfaces));
+        }
+        if !features.is_empty() {
+            obj.insert("features".into(), json!(features));
+        }
+        if !services.is_empty() {
+            obj.insert("services".into(), json!(services));
+        }
+        if !description.is_empty() {
+            obj.insert("description".into(), json!(description));
+        }
+        if price_usd > 0 {
+            obj.insert("priceUsd".into(), json!(price_usd));
+            obj.insert("price".into(), json!(format!("USD {price_usd}")));
+        } else if price_ars > 0 {
+            obj.insert("priceArs".into(), json!(price_ars));
+            obj.insert("price".into(), json!(format!("ARS $ {price_ars}")));
+        } else if !price_text.is_empty() {
+            let cur_price = obj.get("price").and_then(|v| v.as_str()).unwrap_or("");
+            if cur_price.is_empty() || cur_price.eq_ignore_ascii_case("Consultar") {
+                obj.insert("price".into(), json!(price_text));
+            }
+        }
+        if expenses_amount > 0 {
+            obj.insert("expensesAmount".into(), json!(expenses_amount));
+            if !expenses_currency.is_empty() {
+                obj.insert("expensesCurrency".into(), json!(expenses_currency));
+            }
+        }
+    }
+
+    let clean_consumer_email = |s: &str| -> String {
+        let re = regex::Regex::new(r"(?i)consultas@consumidor\.gob\.ar").ok();
+        let out = match re {
+            Some(r) => r.replace_all(s, "").to_string(),
+            None => s.to_string(),
+        };
+        out.trim().to_string()
+    };
+    let description = clean_consumer_email(&description);
+
+    let mut encoded_photos: Vec<(Value, Vec<u8>)> = Vec::new();
+    for (idx, (img_name, bytes)) in raw_photos.into_iter().enumerate() {
+        if bytes.len() < 2048 {
+            continue;
+        }
+        if let Some(rec) = analyze_and_encode_image(
+            &bytes,
+            &img_name,
+            false,
+            IMG_MIN_WIDTH_PX,
+            IMG_MIN_HEIGHT_PX,
+            idx,
+        ) {
+            encoded_photos.push(rec);
+        }
+    }
+    let encoded_photos = deduplicate_photos(encoded_photos, IMG_MIN_PHOTOS_TARGET);
+    let photos_count = encoded_photos.len();
+
+    // Limpiar también cualquier correo de Defensa del Consumidor que haya quedado en el objeto final
+    if let Some(obj) = prop_val.as_object_mut() {
+        for k in ["description", "postText", "email", "contactEmail", "notes"] {
+            if let Some(v) = obj.get(k).and_then(|x| x.as_str()).map(|s| s.to_string()) {
+                let cleaned = clean_consumer_email(&v);
+                obj.insert(k.into(), json!(cleaned));
+            }
+        }
+        if !description.is_empty() {
+            obj.insert("description".into(), json!(description));
+        }
+    }
+
+    let final_code = prop_val
+        .get("code")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let final_address = prop_val
+        .get("address")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let (added, id) = upsert_property_in_db(st, &mut db, prop_val, encoded_photos);
+    st.save_database(&db)?;
+
+    append_structured_log(
+        &st.log_file(),
+        "OK",
+        "WEB_SCRAPER_CAPTURE",
+        &format!("Captura directa desde {portal}"),
+        &format!(
+            "code={final_code}, added={added}, photos={photos_count}, address={final_address}"
+        ),
+    );
+
+    let out = json!({
+        "status": "ok",
+        "added": added,
+        "id": id,
+        "code": final_code,
+        "address": final_address,
+        "portal": portal,
+        "photos_count": photos_count,
+        "url": url
+    });
+
+    if let Some(a) = app {
+        let _ = a.emit("hadron:scraper-captured", out.clone());
+    }
+
+    Ok(out)
+}
+
+/// Adjunta fotos HD descargadas en segundo plano a una propiedad ya capturada por el scraper.
+pub fn attach_scraped_photos_to_property(
+    st: &WorkspaceStorage,
+    code: &str,
+    raw_photos: Vec<(String, Vec<u8>)>,
+    app: Option<&tauri::AppHandle>,
+) -> Result<usize, String> {
+    if raw_photos.is_empty() {
+        return Ok(0);
+    }
+    let mut encoded_photos: Vec<(Value, Vec<u8>)> = Vec::new();
+    for (idx, (img_name, bytes)) in raw_photos.into_iter().enumerate() {
+        if bytes.len() < 2048 {
+            continue;
+        }
+        if let Some(rec) = analyze_and_encode_image(
+            &bytes,
+            &img_name,
+            false,
+            IMG_MIN_WIDTH_PX,
+            IMG_MIN_HEIGHT_PX,
+            idx,
+        ) {
+            encoded_photos.push(rec);
+        }
+    }
+    let encoded_photos = deduplicate_photos(encoded_photos, IMG_MIN_PHOTOS_TARGET);
+    if encoded_photos.is_empty() {
+        return Ok(0);
+    }
+
+    let mut db = st.load_database()?;
+    let target_prop = db
+        .get("properties")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter().find(|p| {
+                p.get("code")
+                    .and_then(|v| v.as_str())
+                    .map(|c| c.eq_ignore_ascii_case(code))
+                    .unwrap_or(false)
+            })
+        })
+        .cloned();
+
+    let Some(prop_val) = target_prop else {
+        return Ok(0);
+    };
+
+    let saved_count = encoded_photos.len();
+    let (_added, id) = upsert_property_in_db(st, &mut db, prop_val, encoded_photos);
+    st.save_database(&db)?;
+
+    if let Some(a) = app {
+        let _ = a.emit(
+            "hadron:scraper-photos-ready",
+            json!({
+                "code": code,
+                "id": id,
+                "photos_count": saved_count
+            }),
+        );
+    }
+    Ok(saved_count)
+}
 
 #[cfg(test)]
 mod tests {
