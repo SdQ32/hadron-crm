@@ -13,6 +13,7 @@ pub mod backups;
 pub mod commands;
 pub mod constants;
 pub mod exports;
+pub mod external_crm;
 pub mod lan_sync;
 pub mod notes;
 pub mod p2p_sync;
@@ -95,7 +96,9 @@ pub fn run() {
             commands::cmd_p2p_set_metered,
             commands::cmd_scraper_start_queue,
             commands::cmd_scraper_status,
-            commands::cmd_scraper_close
+            commands::cmd_scraper_close,
+            commands::cmd_open_external_crm,
+            commands::cmd_close_external_crm
         ])
         .run(tauri::generate_context!())
         .expect("error while running HADRON Tauri application");

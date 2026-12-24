@@ -130,6 +130,7 @@ pub fn cmd_load_state(app: tauri::AppHandle) -> Result<Value, String> {
                 "broker_agency": cfg.broker_agency.clone().unwrap_or_default(),
                 "broker_credential": cfg.broker_credential.clone().unwrap_or_default(),
                 "agency_code_prefix": cfg.agency_code_prefix.clone().unwrap_or_default(),
+                "external_crms": cfg.external_crms.clone().unwrap_or_default(),
                 "needs_profile_setup": !WorkspaceStorage::has_configured_profile(&cfg)
             }),
         );
@@ -1302,6 +1303,26 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
     if let Some(ap) = payload.get("agency_code_prefix").and_then(|v| v.as_str()) {
         cfg.agency_code_prefix = Some(ap.trim().to_uppercase());
     }
+    if let Some(raw_crms) = payload.get("external_crms").and_then(|v| v.as_array()) {
+        let mut cleaned: Vec<crate::storage::ExternalCrmProfile> = Vec::new();
+        for (idx, item) in raw_crms.iter().take(20).enumerate() {
+            let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            let base_url = item.get("base_url").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            if name.is_empty() || base_url.is_empty() {
+                continue;
+            }
+            let id = item
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| format!("crm_{}", idx + 1));
+            let notes = item.get("notes").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            cleaned.push(crate::storage::ExternalCrmProfile { id, name, base_url, notes });
+        }
+        cfg.external_crms = Some(cleaned);
+    }
     if payload
         .get("first_run_configured")
         .and_then(|v| v.as_bool())
@@ -1332,6 +1353,7 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
                 "broker_agency": cfg.broker_agency.clone().unwrap_or_default(),
                 "broker_credential": cfg.broker_credential.clone().unwrap_or_default(),
                 "agency_code_prefix": cfg.agency_code_prefix.clone().unwrap_or_default(),
+                "external_crms": cfg.external_crms.clone().unwrap_or_default(),
                 "needs_profile_setup": !WorkspaceStorage::has_configured_profile(&cfg)
             }
         }));
@@ -1362,6 +1384,7 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
             "broker_agency": cfg.broker_agency.unwrap_or_default(),
             "broker_credential": cfg.broker_credential.unwrap_or_default(),
             "agency_code_prefix": cfg.agency_code_prefix.unwrap_or_default(),
+            "external_crms": cfg.external_crms.unwrap_or_default(),
             "needs_profile_setup": needs_prof
         }
     }))
@@ -2940,4 +2963,28 @@ pub async fn cmd_scraper_close(app: tauri::AppHandle) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || crate::web_scraper::close_scraper(&app_clone))
         .await
         .map_err(|e| format!("Error cerrando ventana de captura: {e}"))
+}
+
+#[tauri::command]
+pub async fn cmd_open_external_crm(
+    app: tauri::AppHandle,
+    url: String,
+    title: Option<String>,
+) -> Result<Value, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::external_crm::open_external_crm(&app_clone, url, title)
+    })
+    .await
+    .map_err(|e| format!("Error abriendo ventana de CRM externo: {e}"))?
+}
+
+#[tauri::command]
+pub async fn cmd_close_external_crm(app: tauri::AppHandle) -> Result<Value, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::external_crm::close_external_crm(&app_clone)
+    })
+    .await
+    .map_err(|e| format!("Error cerrando ventana de CRM externo: {e}"))
 }

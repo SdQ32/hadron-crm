@@ -174,6 +174,13 @@
           <button type="button" data-nav-crm-tab="speech" class="hadron-crm-nav-btn hadron-nav-tab inline-flex items-center gap-1.5 whitespace-nowrap">
             <i data-lucide="mail" class="w-3.5 h-3.5 shrink-0"></i><span>Speech</span>
           </button>
+          <div id="navExternalCrmWrap" class="hadron-nav-dd-wrap relative">
+            <button type="button" id="btnNavExternalCrm" class="hadron-nav-tab inline-flex items-center gap-1.5 whitespace-nowrap" title="Abrir tu CRM externo (Adinco, Tokko, Xintel) en ventana con sesión guardada">
+              <i data-lucide="globe" class="w-3.5 h-3.5 shrink-0"></i><span>CRMs Externos</span>
+              <i data-lucide="chevron-down" class="w-3 h-3 opacity-60"></i>
+            </button>
+            <div id="navExternalCrmDropdown" class="hadron-nav-dropdown hadron-nav-dropdown-wide" role="menu"></div>
+          </div>
           <span id="crmNavUnderline"></span>
         </div>
       </nav>
@@ -490,6 +497,23 @@
 
             <!-- SUB-TAB 2: MARKETPLACE -->
             <div id="tabMarketplace" class="hidden p-5 space-y-4">
+              <!-- BARRA PUENTE CRM (v1.6.1-nightly.1: copia rápida en 1 clic) -->
+              <div id="hadronCrmBridgeBar" class="cu-elevated px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[10.5px] font-semibold uppercase tracking-wider text-[#98989d] mr-1">Puente CRM · <span id="bridgePropCodeBadge" class="font-mono-code text-[#64d2ff]">—</span></span>
+                  <button type="button" data-crm-bridge-copy="code" class="cu-btn-secondary px-2 py-1 text-[11px] font-medium">Código</button>
+                  <button type="button" data-crm-bridge-copy="address" class="cu-btn-secondary px-2 py-1 text-[11px] font-medium">Dirección</button>
+                  <button type="button" data-crm-bridge-copy="price" class="cu-btn-secondary px-2 py-1 text-[11px] font-medium">Precio</button>
+                  <button type="button" data-crm-bridge-copy="surfaces" class="cu-btn-secondary px-2 py-1 text-[11px] font-medium">Superficies</button>
+                  <button type="button" data-crm-bridge-copy="description" class="cu-btn-secondary px-2 py-1 text-[11px] font-medium">Descripción</button>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button id="btnBridgeOpenExternalCrm" type="button" class="cu-btn-primary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1.5" title="Abrir esta ficha o tu CRM externo con sesión guardada">
+                    <i data-lucide="external-link" class="w-3 h-3"></i><span>Abrir CRM</span>
+                  </button>
+                  <button id="btnBridgeCloseExternalCrm" type="button" class="hidden cu-btn-secondary px-2 py-1 text-[11px] text-[#ff9f0a]" title="Cerrar ventana del CRM externo y liberar memoria">Cerrar CRM</button>
+                </div>
+              </div>
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label class="block text-[11px] text-[#98989d] mb-1">Estado de Publicación</label>
@@ -633,6 +657,24 @@
                 <div>
                   <label class="block text-[11px] text-[#98989d] mb-1">👤 Agente / Contacto</label>
                   <input id="fAgent" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                </div>
+              </div>
+              <div class="cu-elevated p-3.5 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Vínculo CRM Externo (Adinco, Tokko, Xintel)</span>
+                  <button id="btnOpenPropExternalCrm" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-medium text-[#64d2ff] inline-flex items-center gap-1.5">
+                    <i data-lucide="external-link" class="w-3 h-3"></i><span>Abrir ficha en CRM</span>
+                  </button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div class="sm:col-span-2">
+                    <label class="block text-[10.5px] text-[#98989d] mb-1">Link de la ficha en tu CRM externo</label>
+                    <input id="fExternalCrmUrl" type="url" placeholder="https://... (URL directa a esta propiedad en tu CRM)" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+                  </div>
+                  <div>
+                    <label class="block text-[10.5px] text-[#98989d] mb-1">Código en CRM externo</label>
+                    <input id="fExternalCrmCode" type="text" placeholder="Ej.: AD-4512" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+                  </div>
                 </div>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2027,6 +2069,22 @@
         </div>
       </div>
 
+      <!-- CRMs EXTERNOS (v1.6.1-nightly.1: Adinco, Tokko, Xintel, etc.) -->
+      <div id="cfgExternalCrmsCard" data-opt-group="identidad" class="cu-elevated p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">CRMs Externos (Ventana con sesión guardada)</span>
+          <span class="text-[10px] text-[#8e8e93]">0 MB hasta que los abrís</span>
+        </div>
+        <div id="cfgExternalCrmPresets" class="flex flex-wrap gap-1.5"></div>
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+          <input id="cfgExtCrmName" type="text" placeholder="Nombre (ej.: Adinco)" class="cu-input sm:col-span-3 px-2.5 py-1.5 text-xs" />
+          <input id="cfgExtCrmUrl" type="url" placeholder="URL de acceso de tu inmobiliaria" class="cu-input sm:col-span-5 px-2.5 py-1.5 text-xs font-mono-code" />
+          <input id="cfgExtCrmNotes" type="text" placeholder="Nota breve (opcional)" class="cu-input sm:col-span-2 px-2.5 py-1.5 text-xs" />
+          <button id="btnAddExternalCrm" type="button" class="cu-btn-secondary sm:col-span-2 px-2.5 py-1.5 text-xs font-semibold">Agregar</button>
+        </div>
+        <div id="cfgExternalCrmsList" class="space-y-1.5"></div>
+      </div>
+
       <div data-opt-group="identidad" class="cu-elevated p-4 space-y-2.5">
         <div class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Carpeta local de base de datos</div>
         <div class="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-[11px] font-mono-code text-[#64d2ff] break-all">
@@ -2358,7 +2416,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.0</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.1-nightly.1</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>
@@ -2389,5 +2447,6 @@
   <script src="./js/hadron_v160_qr.js"></script>
   <script src="./js/hadron_v150_sync_hub.js"></script>
   <script src="./js/hadron_v160_scraper_queue.js"></script>
+  <script src="./js/features/publishers/external_crm.js"></script>
 </body>
 </html>

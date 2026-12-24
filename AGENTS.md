@@ -27,7 +27,15 @@
 | `storage.rs` | `WorkspaceStorage`, SQLite WAL, `HadronConfig`, espejo Android `Documentos/HADRON/` |
 | `backups.rs` | Paquete `.ZIP` SHA-256, `restore_selective_backup_zip`, Diff Preview 3 vías |
 | `lan_sync.rs` | Servidor LAN TCP `45892`, UDP por interfaz + escaneo paralelo TCP `/24`, PIN 6 dígitos |
-| `exports.rs` | Generación Excel (Cartelera, Global, Exposición, módulos) |
+| `p2p_sync.rs` | Sincronización P2P Iroh atómica, emparejamiento de dispositivos y replicación |
+| `web_scraper.rs` | Capturador multi-URL de portales inmobiliarios y descarga paralela de fotos |
+| `pdf_export.rs` | Generación de PDFs editoriales (ficha, exposición, seguimiento con mapa y Gemini) |
+| `exports.rs` | Generación Excel (Cartelera, Global, Exposición, hoja `Notas`, módulos) |
+| `notes.rs` | Persistencia, indexación y exportación de Notas Markdown |
+| `parser_media.rs` | Parseo de fichas/textos y gestión de fotos/archivos locales |
+| `text_cleaners.rs` | Limpieza y normalización de descripciones y textos inmobiliarios |
+| `security.rs` | Cifrado de bóveda/backups y utilidades criptográficas |
+| *(Plan `v1.6.1`)* | `external_crm.rs` (WebView persistente CRMs) y `fb_assistant.rs` (Facebook Marketplace) |
 
 ### Instaladores y CI
 | Archivo | Responsabilidad |
@@ -43,12 +51,30 @@
 | `css/hadron.css` | Estilos base Desktop + `body.hadron-view-calendario` (Calendario full-screen estático) |
 | `css/hadron_v116_crm.css` | Layout `#workspaceCalendar` y CRM |
 | `css/hadron_mobile.css` | Capa móvil encapsulada (`html[data-viewport="mobile"]`): Fichas, Notas, Bottom Nav, Calendario móvil |
-| `js/hadron_api_bridge.js` | Puente HTTP/Tauri `invoke('cmd_*')` |
-| `js/hadron_core_app.js` | Estado global, propiedades, Exposición PDF |
+| `js/hadron_api_bridge.js` | Puente HTTP/Tauri `invoke('cmd_*')` + cascada resiliente Gemini (`callGeminiWithFallback`) |
+| `js/hadron_core_app.js` | Estado global, propiedades, Exposición PDF (en migración progresiva hacia `js/features/` rumbo a `v1.7.0`) |
+| `js/hadron_notes_md.js` | Editor y vista de Notas Markdown |
+| `js/hadron_v160_scraper_queue.js` | Cola del capturador multi-URL y progreso en vivo |
 | `js/hadron_v140_shortcuts_ux.js` | Menús hover (`navArchivosWrap`), `Ctrl+K`, doble track |
 | `js/hadron_v150_mobile_shell.js` | Motor dinámico `visualViewport`, `--hadron-usable-h`, `data-screen-class`, `body.hadron-view-calendario` |
 | `js/hadron_v150_master_detail.js` | Master → Detail móvil (Propiedades, Clientes, Consultas) + botón Atrás Android |
 | `js/hadron_v150_mobile_workspace.js` | Notas móvil (`100dvh` + teclado virtual) y FAB de Tareas |
-| `js/hadron_v150_sync_hub.js` | UI minimalista Paquete `.ZIP` + LAN Wi-Fi + Diff Preview |
+| `js/hadron_v150_sync_hub.js` | UI minimalista Paquete `.ZIP` + LAN Wi-Fi + P2P + Diff Preview |
 | `js/hadron_spellcheck.js` | Diccionario personal sincronizado (`spell_custom_dict`) |
 | `js/hadron_v6_calendar.js` | Renderizado grilla mensual y cronología |
+| `js/features/publishers/` | Nueva estructura modular por dominio (`v1.6.1` → `v1.7.0`): `external_crm.js` y `facebook_assistant.js` |
+
+## 4. Contratos de Datos (Campos Canónicos)
+
+### Propiedad (`state.properties[]` en frontend)
+- **Identificación y operación:** `code`, `propertyType`, `operationType`, `url`, `agent`
+- **Precios y expensas:** `price`, `priceUsd`, `priceArs`, `expensesAmount`, `expensesCurrency`
+- **Ubicación y ficha técnica:** `address`, `betweenStreets`, `location`, `surfaces`, `features`, `services`, `description`
+- **Seguimiento y valuación:** `valuationNotes`, `tracking.marketStatus`, `tracking.channels`, `tracking.monthly`, `docsChecklist`
+- **Publicación / Marketplace:** `mpStatus`, `mpNumericPrice`, `mpDate`, `mpTitle`, `postText`, `mpFbLink`, `mpNotes`
+- **CRM externo *(plan `v1.6.1`)*:** `externalCrmUrl`, `externalCrmCode`
+
+### Configuración (`HadronConfig` en `src-tauri/src/storage.rs`)
+- Todo campo nuevo debe llevar `#[serde(default)]` para no romper configuraciones existentes.
+- **Campos activos:** `workspace_dir`, `autosave_seconds`, `first_run_configured`, `base_url`, `gemini_api_key`, `gemini_model`, `dollar_cache`, `broker_agency`, `broker_credential`, `profile_configured`, `agency_code_prefix`, `pdf_include_broker`, `p2p_device_name`, `p2p_secret_hex`, `p2p_paired_peers`, `p2p_auto_sync`, `backup_encrypt_default`, `vault_key_salt_hex`, `vault_key_check_hash`.
+- **Seguridad en backups:** `HadronConfig::sanitized_for_backup()` excluye secretos locales (`p2p_secret_hex`, `p2p_paired_peers`, `vault_key_salt_hex`, `vault_key_check_hash`).

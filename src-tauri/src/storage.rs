@@ -26,6 +26,18 @@ pub struct P2pPairedPeer {
     pub last_sync_at: Option<String>,
 }
 
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq, Eq)]
+pub struct ExternalCrmProfile {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub base_url: String,
+    #[serde(default)]
+    pub notes: String,
+}
+
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct HadronConfig {
     pub workspace_dir: Option<String>,
@@ -56,6 +68,8 @@ pub struct HadronConfig {
     pub vault_key_salt_hex: Option<String>,
     #[serde(default)]
     pub vault_key_check_hash: Option<String>,
+    #[serde(default)]
+    pub external_crms: Option<Vec<ExternalCrmProfile>>,
 }
 
 impl HadronConfig {
@@ -179,6 +193,15 @@ impl WorkspaceStorage {
                     if cfg.p2p_auto_sync.is_none() && ws_cfg.p2p_auto_sync.is_some() {
                         cfg.p2p_auto_sync = ws_cfg.p2p_auto_sync;
                         imported = true;
+                    }
+                    let cur_crms_empty = cfg.external_crms.as_ref().map(|v| v.is_empty()).unwrap_or(true);
+                    if cur_crms_empty {
+                        if let Some(ref crms) = ws_cfg.external_crms {
+                            if !crms.is_empty() {
+                                cfg.external_crms = Some(crms.clone());
+                                imported = true;
+                            }
+                        }
                     }
                     if ws_cfg.profile_configured == Some(true) {
                         cfg.profile_configured = Some(true);

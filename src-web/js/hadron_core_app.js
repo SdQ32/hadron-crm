@@ -332,6 +332,9 @@
               if (cb) cb.checked = c.pdf_include_broker;
               localStorage.setItem('hadron_pdf_include_broker', c.pdf_include_broker ? 'true' : 'false');
             }
+            if (window.HadronExternalCrm && typeof window.HadronExternalCrm.syncFromConfig === 'function') {
+              window.HadronExternalCrm.syncFromConfig(c.external_crms || []);
+            }
           };
           window.HadronApplyConfigToUi = applyConfigToUi;
           applyConfigToUi(state.config);
@@ -792,6 +795,13 @@
         document.getElementById('fServices').value = prop.services || '';
         document.getElementById('fUrl').value = prop.url || '';
         document.getElementById('fAgent').value = prop.agent || '';
+        const extUrlEl = document.getElementById('fExternalCrmUrl');
+        if (extUrlEl) extUrlEl.value = prop.externalCrmUrl || '';
+        const extCodeEl = document.getElementById('fExternalCrmCode');
+        if (extCodeEl) extCodeEl.value = prop.externalCrmCode || '';
+        if (window.HadronExternalCrm && typeof window.HadronExternalCrm.syncPropertyBridge === 'function') {
+          window.HadronExternalCrm.syncPropertyBridge(prop);
+        }
         document.getElementById('fDescription').value = prop.description || '';
         document.getElementById('fValuationNotes').value = prop.valuationNotes || '';
         const segNotesEl = document.getElementById('segValuationNotes');
@@ -2368,7 +2378,8 @@
           autosave_seconds: Number(document.getElementById('cfgAutosave').value) || 30,
           broker_agency: brokerAgencyVal,
           broker_credential: brokerCredVal,
-          pdf_include_broker: pdfIncludeBrokerVal
+          pdf_include_broker: pdfIncludeBrokerVal,
+          external_crms: (window.HadronExternalCrm && typeof window.HadronExternalCrm.getProfiles === 'function') ? window.HadronExternalCrm.getProfiles() : ((state.config && state.config.external_crms) || [])
         };
         const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         if (r.ok) {
@@ -2437,8 +2448,9 @@
       });
 
       [['mpStatus','mpStatus'],['mpNumericPrice','mpNumericPrice'],['mpDate','mpDate'],['mpTitle','mpTitle'],['mpPostText','postText'],['mpFbLink','mpFbLink'],['mpNotes','mpNotes'],
-       ['fCode','code'],['fPrice','price'],['fAddress','address'],['fBetween','betweenStreets'],['fLocation','location'],['fSurfaces','surfaces'],['fFeatures','features'],['fServices','services'],['fUrl','url'],['fAgent','agent'],['fDescription','description'],['fValuationNotes','valuationNotes']].forEach(([id, key]) => {
-        document.getElementById(id).addEventListener('input', e => {
+       ['fCode','code'],['fPrice','price'],['fAddress','address'],['fBetween','betweenStreets'],['fLocation','location'],['fSurfaces','surfaces'],['fFeatures','features'],['fServices','services'],['fUrl','url'],['fExternalCrmUrl','externalCrmUrl'],['fExternalCrmCode','externalCrmCode'],['fAgent','agent'],['fDescription','description'],['fValuationNotes','valuationNotes']].forEach(([id, key]) => {
+        const fieldEl = document.getElementById(id); if (!fieldEl) return;
+        fieldEl.addEventListener('input', e => {
           const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
           p[key] = e.target.value; markDirty();
           if (key === 'valuationNotes') {

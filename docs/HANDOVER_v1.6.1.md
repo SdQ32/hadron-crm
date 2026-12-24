@@ -5,7 +5,7 @@
 **Objetivo:** Documento de traspaso listo para investigación, diseño detallado e implementación de los 3 ejes de **`v1.6.1`**:
 1. Integración de CRMs inmobiliarios de Argentina (interlazado de workflow).
 2. Asistente *Human-in-the-Loop* para Facebook Marketplace en ventana secundaria (sin bloqueos).
-3. Saneamiento arquitectónico y escalabilidad del repositorio (`v1.6.1` → `v2.0`).
+3. Saneamiento arquitectónico y escalabilidad del repositorio (`v1.6.1` → `v1.7.0`).
 
 ---
 
@@ -87,12 +87,11 @@ Facebook bloquea cuentas rápidamente ante señales de automatización DOM (`dis
 - **Base de datos:** SQLite WAL + JSON rinde excelente para cientos/miles de inmuebles. A futuro (`v1.7+`), evaluar **SQLite FTS5** nativo para búsqueda instantánea en miles de notas y consultas.
 - **Frontend (`src-web/js/`):** Principal punto de deuda técnica. Hoy conviven **34 archivos planos** con prefijos históricos de versión (`hadron_v5_*`, `hadron_v65_*`, `hadron_v116_*`, `hadron_v140_*`, `hadron_v150_*`, `hadron_v160_*`) y un monolito `hadron_core_app.js` de **181 KB**.
 
-### Plan de saneamiento recomendado (progresivo, sin Big Bang)
-1. **Higiene del repositorio (Sprint 0 de `v1.6.1`):**
-   - Verificar si existe la carpeta residual `Microsoft/` en la raíz del repo, asegurarse de que no esté trackeada en Git y agregarla a `.gitignore`.
-   - Actualizar `AGENTS.md` con:
-     - Módulos recientes en el Mapa de Saltos (`p2p_sync.rs`, `web_scraper.rs`, `pdf_export.rs`, `notes.rs`, `external_crm.rs`, `fb_assistant.rs`).
-     - Sección **Contratos de Datos** con nombres canónicos de campos (`operationType`, `priceUsd`, `priceArs`, `tracking.marketStatus`, `valuationNotes`, `mpStatus`, `mpFbLink`, `HadronConfig`) para que cualquier agente opere sin rastrear múltiples archivos.
+### Plan de saneamiento recomendado (progresivo, sin Big Bang — `v1.6.1` → `v1.7.0`)
+1. **Higiene del repositorio (Sprint 1 de `v1.6.1` — Completado):**
+   - [x] Carpeta residual `Microsoft/` eliminada de la raíz y agregada a `.gitignore`.
+   - [x] `AGENTS.md` actualizado con los módulos recientes en el Mapa de Saltos y la sección **Contratos de Datos**.
+   - [x] Carpeta base `src-web/js/features/publishers/` creada para alojar los módulos nuevos de `v1.6.1`.
 2. **Modularización por dominio (Feature-Sliced con ES Modules nativos, sin bundler):**
    - Todos los módulos nuevos de `v1.6.1` nacen directamente en la nueva jerarquía:
      ```text
@@ -114,7 +113,7 @@ Facebook bloquea cuentas rápidamente ante señales de automatización DOM (`dis
 ---
 
 ## 4. Secuencia sugerida de sprints para `v1.6.1`
-1. **Sprint 1 (Higiene + Base):** `.gitignore` (`Microsoft/`), actualización de `AGENTS.md` con Contratos de Datos, carpeta `src-web/js/features/publishers/`.
+1. **Sprint 1 (Higiene + Base — Completado):** `.gitignore` (`Microsoft/`), actualización de `AGENTS.md` con Contratos de Datos, carpeta `src-web/js/features/publishers/` y horizonte ajustado a `v1.7.0`.
 2. **Sprint 2 (Eje A — CRMs Externos):** `external_crm.rs`, `HadronConfig.external_crms`, UI en Opciones + barra "Puente CRM" + prueba real con Adinco.
 3. **Sprint 3 (Eje B — Facebook Marketplace):** `fb_assistant.rs`, barra guiada de 5 pasos + generador de tags + apertura de carpeta de fotos + cierre de seguimiento en Calendario.
 4. **Sprint 4 (QA + Release):** Auditoría `5/5`, prueba Windows + verificación de no-regresión en Android, cierre de `v1.6.1`.

@@ -513,6 +513,7 @@ pub fn restore_manual_backup_bytes(
             backup_encrypt_default: current_cfg.backup_encrypt_default,
             vault_key_salt_hex: current_cfg.vault_key_salt_hex,
             vault_key_check_hash: current_cfg.vault_key_check_hash,
+            external_crms: restored_cfg.external_crms.or(current_cfg.external_crms),
         };
         if WorkspaceStorage::save_config(app_handle, &merged_cfg).is_ok() {
             config_restored = true;
@@ -1003,6 +1004,7 @@ pub fn restore_selective_backup_bytes(
                 backup_encrypt_default: current_cfg.backup_encrypt_default,
                 vault_key_salt_hex: current_cfg.vault_key_salt_hex,
                 vault_key_check_hash: current_cfg.vault_key_check_hash,
+                external_crms: restored_cfg.external_crms.or(current_cfg.external_crms),
             };
             if WorkspaceStorage::save_config(app_handle, &merged_cfg).is_ok() {
                 config_restored = true;

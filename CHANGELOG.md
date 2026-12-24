@@ -1,3 +1,9 @@
+## [1.6.1-nightly.1] - 2026-12-24
+### Eje A — Integración de CRMs Externos + Saneamiento Base (`v1.6.1` → `v1.7.0`)
+- **Ventana secundaria persistente para CRMs argentinos** (`src-tauri/src/external_crm.rs`): apertura bajo demanda (0 MB en reposo) para Adinco, Tokko Broker, Xintel, KiteProp, MapaProp o 2clics, con sesión/cookies guardadas en `webview_sessions/crm_externo`, reutilización de ventana única, posicionamiento lateral derecho y liberación total de RAM al cerrar.
+- **Acceso rápido y barra Puente CRM** (`src-web/js/features/publishers/external_crm.js`): configuración de perfiles en Opciones (`HadronConfig.external_crms`), menú desplegable `CRMs Externos` dentro del menú superior de CRM, campos `externalCrmUrl` y `externalCrmCode` por propiedad y copia rápida en 1 clic (código, dirección, precio, superficies y descripción).
+- **Higiene y base arquitectónica (`v1.6.1` → `v1.7.0`)**: exclusión de `Microsoft/` en `.gitignore`, actualización de `AGENTS.md` con módulos actuales y Contratos de Datos, y carpeta modular `src-web/js/features/publishers/`.
+
 ## [1.6.0] - 2026-12-24
 ### Versión Estable `v1.6.0`
 - **Reutilización transparente de carpeta de datos**: Al reinstalar o seleccionar una carpeta de trabajo que ya contiene configuración empresarial o API Key de Gemini (`datos_sistema/hadron_config.json`), HADRON importa automáticamente el perfil y evita volver a mostrar el asistente de datos empresariales/API.

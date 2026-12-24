@@ -840,6 +840,20 @@
       return { cmd: 'cmd_scraper_close', args: {} };
     }
 
+    // Ventana secundaria persistente para CRMs externos (v1.6.1-nightly.1)
+    if (url === '/api/external-crm/open' && m === 'POST') {
+      return {
+        cmd: 'cmd_open_external_crm',
+        args: {
+          url: String((bodyObj && bodyObj.url) || '').trim(),
+          title: (bodyObj && bodyObj.title) ? String(bodyObj.title).trim() : null
+        }
+      };
+    }
+    if (url === '/api/external-crm/close' && m === 'POST') {
+      return { cmd: 'cmd_close_external_crm', args: {} };
+    }
+
     return null;
   }
 
