@@ -317,7 +317,7 @@
             setVal('cfgBaseUrl', c.base_url || '');
             setVal('cfgAgencyPrefix', c.agency_code_prefix || '');
             setVal('cfgApiKey', c.gemini_api_key || '');
-            setVal('cfgModel', c.gemini_model || 'gemini-3.5-flash-lite');
+            setVal('cfgModel', (c.gemini_model && c.gemini_model !== 'gemini-3.5-flash-lite') ? c.gemini_model : 'gemini-2.5-flash');
             setVal('cfgAutosave', c.autosave_seconds || 30);
             if (c.broker_agency !== undefined && c.broker_agency !== null && String(c.broker_agency).trim()) {
               setVal('cfgBrokerAgency', c.broker_agency);
@@ -351,7 +351,7 @@
       };
 
           document.getElementById('cfgApiKey').value = state.config.gemini_api_key || '';
-          document.getElementById('cfgModel').value = state.config.gemini_model || 'gemini-3.5-flash-lite';
+          document.getElementById('cfgModel').value = (state.config.gemini_model && state.config.gemini_model !== 'gemini-3.5-flash-lite') ? state.config.gemini_model : 'gemini-2.5-flash';
           document.getElementById('cfgAutosave').value = state.config.autosave_seconds || 30;
           if (!state.selectedId && state.properties.length) state.selectedId = state.properties[0].id;
           clearInterval(autosaveInterval);

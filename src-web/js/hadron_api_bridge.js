@@ -224,11 +224,75 @@
     return cached;
   }
 
+  async function callGeminiWithFallback(nativeFetch, apiKey, preferredModel, prompt, allowSearch) {
+    const cleanPref = String(preferredModel || '').trim();
+    const baseModels = [
+      cleanPref && cleanPref !== 'gemini-3.5-flash-lite' ? cleanPref : '',
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-2.0-flash-lite',
+      'gemini-2.0-flash'
+    ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
+
+    const attempts = [];
+    if (allowSearch) {
+      attempts.push({ model: baseModels[0], useSearch: true });
+      if (baseModels[0] !== 'gemini-2.5-flash') {
+        attempts.push({ model: 'gemini-2.5-flash', useSearch: true });
+      }
+    }
+    for (const m of baseModels) {
+      attempts.push({ model: m, useSearch: false });
+    }
+
+    let lastErr = 'Error consultando Gemini API.';
+    for (const att of attempts) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(att.model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const bodyObj = { contents: [{ parts: [{ text: prompt }] }] };
+      if (att.useSearch) {
+        bodyObj.tools = [{ google_search: {} }];
+      }
+      let r;
+      let d;
+      try {
+        r = await nativeFetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyObj)
+        });
+        d = await r.json();
+      } catch (netErr) {
+        lastErr = String(netErr.message || netErr);
+        continue;
+      }
+      if (r.ok && d?.candidates?.[0]) {
+        const cand = d.candidates[0];
+        const text = (cand?.content?.parts || []).map((pt) => pt.text || '').join('\n').trim();
+        const chunks = cand?.groundingMetadata?.groundingChunks || [];
+        const webSources = chunks
+          .map((c) => c?.web?.title || c?.web?.uri)
+          .filter(Boolean)
+          .filter((v, i, arr) => arr.indexOf(v) === i)
+          .slice(0, 3);
+        if (text) {
+          return { text, webSources, modelUsed: att.model, usedSearch: att.useSearch };
+        }
+      }
+      const msg = (d && d.error && d.error.message) || `HTTP ${r.status}`;
+      lastErr = msg;
+      const retryable = r.status === 429 || r.status === 404 || r.status === 400 || r.status === 403 || /quota|rate|not found|unsupported/i.test(msg);
+      if (!retryable) {
+        throw new Error(msg);
+      }
+    }
+    throw new Error(lastErr);
+  }
+
   async function refinePropertyWithGemini(nativeFetch, code) {
     const state = await window.__TAURI__.core.invoke('cmd_load_state', {});
     const cfg = (state && state.config) || {};
     const apiKey = (cfg.gemini_api_key || '').trim();
-    const model = (cfg.gemini_model || 'gemini-2.0-flash').trim();
+    const model = (cfg.gemini_model || 'gemini-2.5-flash').trim();
     if (!apiKey) {
       throw new Error('Configurá tu API Key de Gemini en Opciones para depurar fichas con IA.');
     }
@@ -253,18 +317,8 @@
       `Descripción original: ${prop.description || ''}`
     ].join('\n');
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const r = await nativeFetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
-    });
-    const d = await r.json();
-    if (!r.ok) {
-      throw new Error((d && d.error && d.error.message) || 'Error consultando Gemini API.');
-    }
-    let postText = d?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
-    // Eliminar cualquier preámbulo conversacional, separadores ---, códigos internos o líneas de contacto
+    const res = await callGeminiWithFallback(nativeFetch, apiKey, model, prompt, false);
+    let postText = res.text || '';
     postText = postText
       .replace(/^(?:aqu[ií]\s+ten[eé]s|claro|por\s+supuesto|a\s+continuaci[oó]n|te\s+dejo|propuesta\s+de)[^\n]*\n+/i, '')
       .replace(/^[-*_]{3,}\s*\n+/gm, '')
@@ -272,7 +326,7 @@
       .replace(/^\s*(?:C[oó]digo|Ref\.?|Contacto|WhatsApp)\s*:[^\n]*\n?/gim, '')
       .trim();
     if (!postText) throw new Error('Gemini no devolvió texto.');
-    logContractAudit('GEMINI_REFINE', 'Depurar texto comercial con Gemini API', `Generados ${postText.length} caracteres para ${code}`, 'OK');
+    logContractAudit('GEMINI_REFINE', 'Depurar texto comercial con Gemini API', `Generados ${postText.length} caracteres para ${code} (${res.modelUsed})`, 'OK');
     return { status: 'ok', postText };
   }
 
@@ -280,7 +334,7 @@
     const state = await window.__TAURI__.core.invoke('cmd_load_state', {});
     const cfg = (state && state.config) || {};
     const apiKey = (cfg.gemini_api_key || '').trim();
-    const model = (cfg.gemini_model || 'gemini-2.0-flash').trim();
+    const model = (cfg.gemini_model || 'gemini-2.5-flash').trim();
     if (!apiKey) {
       throw new Error('Configurá tu API Key de Gemini en Opciones para analizar estrategias con IA.');
     }
@@ -302,10 +356,10 @@
 
     const prompt = [
       'Actuá como un corredor inmobiliario matriculado senior en Argentina especializado en estrategia comercial y valuación.',
-      'Usá búsqueda web en tiempo real para verificar referencias actuales de mercado, precios por m² en la zona indicada y dinámica de demanda local.',
+      'Si disponés de búsqueda web, verificá referencias actuales de mercado y precios por m² en la zona indicada; si no, fundamentá con los datos comerciales y métricas de exposición provistos.',
       'Con TODOS los datos del inmueble y su seguimiento comercial, redactá un texto breve (1 a 2 párrafos concretos, máximo 160 palabras) destinado al propietario en un Informe de Exposición Comercial.',
       'Reglas estrictas:',
-      '- Proponé de forma clara cómo avanzar con la comercialización (mantener precio, ajustar valor, reforzar difusión o negociar) justificando con los datos del inmueble y contexto de mercado actual.',
+      '- Proponé de forma clara cómo avanzar con la comercialización (mantener precio, ajustar valor, reforzar difusión o negociar) justificando con los datos del inmueble y métricas de consultas/visitas.',
       '- Si usás referencias de mercado encontradas en la web, incluí al final una línea breve: "Fuentes consultadas: ..." con el nombre de los portales/medios.',
       '- Tono profesional, empático y ejecutivo en español rioplatense. NO uses markdown (**negritas**, títulos # ni viñetas), devolvé texto limpio listo para imprimir en PDF.',
       '',
@@ -323,37 +377,22 @@
       `Descripción: ${(prop.description || '').slice(0, 700)}`
     ].join('\n');
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const r = await nativeFetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        tools: [{ google_search: {} }]
-      })
-    });
-    const d = await r.json();
-    if (!r.ok) {
-      throw new Error((d && d.error && d.error.message) || 'Error consultando Gemini API.');
-    }
-    const cand = d?.candidates?.[0];
-    let strategyText = (cand?.content?.parts || []).map((pt) => pt.text || '').join('\n').trim();
-    strategyText = strategyText
+    const res = await callGeminiWithFallback(nativeFetch, apiKey, model, prompt, true);
+    let strategyText = (res.text || '')
       .replace(/^(?:aqu[ií]\s+ten[eé]s|claro|por\s+supuesto|a\s+continuaci[oó]n)[^\n]*\n+/i, '')
       .replace(/\*\*/g, '')
       .trim();
-    const chunks = cand?.groundingMetadata?.groundingChunks || [];
-    const webSources = chunks
-      .map((c) => c?.web?.title || c?.web?.uri)
-      .filter(Boolean)
-      .filter((v, i, arr) => arr.indexOf(v) === i)
-      .slice(0, 3);
-    if (webSources.length && !/fuentes\s+consultadas/i.test(strategyText)) {
-      strategyText += `\nFuentes consultadas: ${webSources.join(' · ')}`;
+    if (res.webSources.length && !/fuentes\s+consultadas/i.test(strategyText)) {
+      strategyText += `\nFuentes consultadas: ${res.webSources.join(' · ')}`;
     }
     if (!strategyText) throw new Error('Gemini no devolvió análisis.');
-    logContractAudit('GEMINI_STRATEGY', 'Analizar estrategia comercial con Gemini + Web', `Generados ${strategyText.length} caracteres para ${code}`, 'OK');
-    return { status: 'ok', strategyText, sources: webSources };
+    logContractAudit(
+      'GEMINI_STRATEGY',
+      'Analizar estrategia comercial con Gemini',
+      `Generados ${strategyText.length} caracteres para ${code} (${res.modelUsed}${res.usedSearch ? ' + Web' : ' · local'})`,
+      'OK'
+    );
+    return { status: 'ok', strategyText, sources: res.webSources, modelUsed: res.modelUsed, usedSearch: res.usedSearch };
   }
 
   async function shareOrDownloadZip(filename, zipBase64) {

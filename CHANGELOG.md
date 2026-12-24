@@ -1,3 +1,13 @@
+## [1.6.0] - 2026-12-24
+### Versión Estable `v1.6.0`
+- **Reutilización transparente de carpeta de datos**: Al reinstalar o seleccionar una carpeta de trabajo que ya contiene configuración empresarial o API Key de Gemini (`datos_sistema/hadron_config.json`), HADRON importa automáticamente el perfil y evita volver a mostrar el asistente de datos empresariales/API.
+- **Gemini resiliente (anti-cuota `429`)**: Cascada automática de modelos (`gemini-2.5-flash` → `gemini-2.5-flash-lite` → `gemini-2.0-flash-lite`) y fallback automático cuando la cuota de búsqueda web (`google_search`) está restringida en cuentas gratuitas de Google AI Studio.
+- **Consolidación completa del ciclo `v1.6.0-nightly.1` → `.11`**:
+  - Capturador de portales multi-URL con recordatorio ZonaProp, descarga paralela de fotos en segundo plano, recarga en vivo de cartelera y limpieza de recomendaciones/emails de consumidor.
+  - Rediseño editorial de PDFs (Ficha Comercial con mapa visual y Ficha de Exposición con foto circular, canales minimalistas y análisis estratégico con Gemini) y Excel (tipografía `Calibri 9.5pt`, altura dinámica de filas y hoja `Notas` en Excel Global con vínculos entrantes/salientes).
+  - Sincronización P2P Iroh no bloqueante, vinculación atómica bidireccional e hidratación limpia desde Android hacia Windows tras vaciar datos locales.
+  - Mejoras Android (`FileProvider` con `fsync`, limpieza al desinstalar, modo móvil refinado).
+
 ## [1.6.0-nightly.11] - 2026-12-23
 ### Corrección de compilación Rust
 - Actualizada la firma de `build_global_wb` en `src-tauri/src/exports.rs` para aceptar `Option<&WorkspaceStorage>`, resolviendo la llamada desde `export_excel_bytes_by_kind` (`E0061`).

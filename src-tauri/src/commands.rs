@@ -126,11 +126,11 @@ pub fn cmd_load_state(app: tauri::AppHandle) -> Result<Value, String> {
                 "is_mobile": WorkspaceStorage::is_mobile(),
                 "base_url": base_url,
                 "gemini_api_key": cfg.gemini_api_key.clone().unwrap_or_default(),
-                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-3.5-flash-lite".into()),
+                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-2.5-flash".into()),
                 "broker_agency": cfg.broker_agency.clone().unwrap_or_default(),
                 "broker_credential": cfg.broker_credential.clone().unwrap_or_default(),
-            "agency_code_prefix": cfg.agency_code_prefix.clone().unwrap_or_default(),
-                "needs_profile_setup": !cfg.profile_configured.unwrap_or(false)
+                "agency_code_prefix": cfg.agency_code_prefix.clone().unwrap_or_default(),
+                "needs_profile_setup": !WorkspaceStorage::has_configured_profile(&cfg)
             }),
         );
     }
@@ -1256,6 +1256,10 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
             if !trimmed.is_empty() {
                 cfg.workspace_dir = Some(trimmed.to_string());
                 cfg.first_run_configured = Some(true);
+                let _ = WorkspaceStorage::import_workspace_config_if_present(
+                    std::path::Path::new(trimmed),
+                    &mut cfg,
+                );
             }
         }
     }
@@ -1323,12 +1327,12 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
                 "needs_workspace_setup": true,
                 "is_mobile": WorkspaceStorage::is_mobile(),
                 "base_url": WorkspaceStorage::effective_base_url(&cfg),
-                "gemini_api_key": cfg.gemini_api_key.unwrap_or_default(),
-                "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-3.5-flash-lite".into()),
-                "broker_agency": cfg.broker_agency.unwrap_or_default(),
-                "broker_credential": cfg.broker_credential.unwrap_or_default(),
-                "agency_code_prefix": cfg.agency_code_prefix.unwrap_or_default(),
-                "needs_profile_setup": !cfg.profile_configured.unwrap_or(false)
+                "gemini_api_key": cfg.gemini_api_key.clone().unwrap_or_default(),
+                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-2.5-flash".into()),
+                "broker_agency": cfg.broker_agency.clone().unwrap_or_default(),
+                "broker_credential": cfg.broker_credential.clone().unwrap_or_default(),
+                "agency_code_prefix": cfg.agency_code_prefix.clone().unwrap_or_default(),
+                "needs_profile_setup": !WorkspaceStorage::has_configured_profile(&cfg)
             }
         }));
     }
@@ -1344,6 +1348,7 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
             WorkspaceStorage::effective_base_url(&cfg)
         ),
     );
+    let needs_prof = !WorkspaceStorage::has_configured_profile(&cfg);
     Ok(json!({
         "status": "ok",
         "config": {
@@ -1353,11 +1358,11 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
             "is_mobile": WorkspaceStorage::is_mobile(),
             "base_url": WorkspaceStorage::effective_base_url(&cfg),
             "gemini_api_key": cfg.gemini_api_key.unwrap_or_default(),
-            "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-3.5-flash-lite".into()),
+            "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-2.5-flash".into()),
             "broker_agency": cfg.broker_agency.unwrap_or_default(),
             "broker_credential": cfg.broker_credential.unwrap_or_default(),
-                "agency_code_prefix": cfg.agency_code_prefix.unwrap_or_default(),
-            "needs_profile_setup": !cfg.profile_configured.unwrap_or(false)
+            "agency_code_prefix": cfg.agency_code_prefix.unwrap_or_default(),
+            "needs_profile_setup": needs_prof
         }
     }))
 }
