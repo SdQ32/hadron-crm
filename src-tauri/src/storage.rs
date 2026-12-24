@@ -238,8 +238,14 @@ impl WorkspaceStorage {
             HadronConfig::default()
         };
         if !Self::has_configured_profile(&cfg) {
-            if let Some(ws) = cfg.workspace_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                let _ = Self::import_workspace_config_if_present(Path::new(ws), &mut cfg);
+            let ws_path = cfg
+                .workspace_dir
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from);
+            if let Some(ws) = ws_path {
+                let _ = Self::import_workspace_config_if_present(&ws, &mut cfg);
             }
         }
         cfg
