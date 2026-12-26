@@ -1,3 +1,17 @@
+## [1.6.1-nightly.5] - 2026-12-26
+### Pulido integral pre-Fase 2: Gemini 3, Logos Constelación, Onboarding Guiado, CRM Externo, HUD acoplado y Desinstalador 3 modos
+- **Gemini 3 (fin de errores de modelos retirados)**: migrada la cascada de modelos en `hadron_api_bridge.js`, `hadron_core_app.js`, `commands.rs` e `index.html` a `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite`, normalizando automáticamente cualquier configuración heredada de `2.0-*` o `2.5-*`.
+- **Selector de Perfiles, Logos Constelación y Onboarding Guiado (`profiles.rs`, `commands.rs`, `profile_manager.js`, `index.html`)**:
+  - Cada perfil genera su propio **logo constelación estilo HADRON** con semilla y paleta única, mostrado tanto en las tarjetas como en el botón superior de la barra.
+  - Eliminación de perfil con confirmación **dentro de la ventana de HADRON** (sin `window.prompt` externo), borrando de forma completa `profiles/<id>/`, sesión en RAM e historial en `global/backups_index.json`.
+  - **Bloquear ahora** muestra la pantalla de carga mientras cifra y vuelve limpiamente al Selector de Perfiles.
+  - Limpieza minimalista: eliminados micro-textos redundantes (`"Cifrado local HENC1 · 100% offline"`, `"0 MB hasta que los abrís"`), ayuda de perfiles movida a botón `?` con hover, lista de presets de CRMs reemplazada por autocompletado (`<datalist>`) en **Nombre**, y botones de inicio de sesión para **CRM Externo** y **Facebook Marketplace** agregados en *Opciones → Identidad e IA*.
+  - Filas de **Últimos backups** clickeables para abrir su carpeta en el Explorador, y nombre del `.zip` generado usando el **nombre actual del perfil** (no `principal`).
+  - **Onboarding guiado**: pantalla inicial con *"Abrir carpeta existente (`GestionInmobiliaria_Datos`)"* vs *"Crear nuevo perfil"* → datos de inmobiliaria/Gemini + accesos rápidos de inicio de sesión.
+- **CRM Externo (`external_crm.rs`)**: botón **Apagar CRM Externo** corregido (destruye la ventana y libera RAM), barra de carga más visible (`4px`), pestañas conectadas hacia abajo con títulos congelados independientes por pestaña, prefetch al pasar el cursor, rueda del mouse para abrir/cerrar pestañas y atajos de teclado (`Ctrl+W`, `Ctrl+R`, `Alt+←/→`, `Ctrl+Tab`).
+- **Asistente Facebook Marketplace (`fb_assistant.rs`, `fb_hud.html`, `facebook_assistant.js`)**: HUD acoplado magnéticamente sobre la ventana de Facebook (sin inyectar JS en el DOM), guía de primer inicio de sesión con botón para redirigir directo a crear publicación, y botón **Marcar Publicado + Recordatorio 7 días** bloqueado hasta pegar el link de la publicación.
+- **Desinstalador de Windows (`src-tauri/windows/hooks.nsh`)**: ofrece 3 modos claros al desinstalar: **Solo programa (`.exe`)**, **Parcial** (borra datos/perfiles conservando configuración y clave Gemini) o **Total** (borra todo lo creado por HADRON).
+
 ## [1.6.1-nightly.4] - 2026-12-26
 ### Selector de Perfiles, Separación Configuración/Datos, Cifrado `HENC1` y Specs `v1.7.0`
 - **Specs oficiales en `docs/specs/`**: creados `SPEC_01_CRITERIOS_Y_ARQUITECTURA_v1.7.md`, `SPEC_02_SELECTOR_PERFILES_Y_CIFRADO.md` y `SPEC_03_REFACTOR_FRONTEND_PROGRESIVO.md`.

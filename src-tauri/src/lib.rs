@@ -104,6 +104,7 @@ pub fn run() {
             commands::cmd_open_fb_marketplace,
             commands::cmd_close_fb_marketplace,
             commands::cmd_fb_hud_get_payload,
+            commands::cmd_fb_hud_confirm_login,
             commands::cmd_profiles_list,
             commands::cmd_profiles_create,
             commands::cmd_profiles_select,

@@ -1,12 +1,12 @@
 /**
- * HADRON — Selector de Perfiles, Cambio Rápido y Seguridad (Estética Cupertino)
+ * HADRON — Selector de Perfiles, Logos Constelación, Onboarding Guiado y Seguridad
  * Ubicación modular por dominio según SPEC_02 y SPEC_03: src-web/js/features/profiles/profile_manager.js
  */
 (function () {
   'use strict';
 
   const PALETTE = [
-    '#0a84ff', '#30d158', '#ff9f0a', '#bf5af2', '#ff375f', '#64d2ff', '#ffd60a', '#5e5ce6'
+    '#38bdf8', '#34d399', '#fb923c', '#a78bfa', '#f472b6', '#22d3ee', '#fbbf24', '#60a5fa'
   ];
 
   const state = {
@@ -17,10 +17,12 @@
     lastActivityAt: Date.now(),
     overlayEl: null,
     selectedForUnlock: null,
-    viewMode: 'grid', // 'grid' | 'create' | 'manage' | 'recovery'
+    viewMode: 'grid', // 'grid' | 'create' | 'manage' | 'recovery' | 'delete_confirm' | 'onboarding_welcome' | 'onboarding_identity'
     manageTargetId: null,
+    deleteTargetId: null,
     recoveryCode: '',
-    backupHistory: []
+    backupHistory: [],
+    onboardingCfg: null
   };
 
   function esc(str) {
@@ -31,10 +33,74 @@
       .replace(/"/g, '&quot;');
   }
 
-  function initials(name) {
-    const parts = String(name || 'P').trim().split(/\s+/).filter(Boolean);
-    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return String(name || 'P').trim().slice(0, 2).toUpperCase() || 'P';
+  function hashSeed(input) {
+    let h = Number(input) || 0;
+    if (!h && typeof input === 'string') {
+      for (let i = 0; i < input.length; i++) {
+        h = ((h << 5) - h + input.charCodeAt(i)) | 0;
+      }
+    }
+    return Math.abs(h) || 101;
+  }
+
+  function seededRand(seed) {
+    let s = seed >>> 0;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  /**
+   * Genera un logo estilo constelación HADRON único y determinista por perfil.
+   */
+  function renderHadronProfileLogo(seedVal, accentColor, bgColor, sizePx, encrypted) {
+    const seed = hashSeed(seedVal);
+    const rnd = seededRand(seed);
+    const fg = accentColor || '#38bdf8';
+    const bg = bgColor || '#0f172a';
+    const size = sizePx || 36;
+    const nodeColors = [fg, '#ffffff', '#64d2ff', '#30d158', '#d8b4fe', '#fbbf24'];
+    const nodeCount = 6 + (seed % 2); // 6 o 7 nodos como el logo HADRON original
+
+    let lines = '';
+    let dots = '';
+    for (let i = 0; i < nodeCount; i++) {
+      const baseAngle = (Math.PI * 2 * i) / nodeCount;
+      const angle = baseAngle + (rnd() - 0.5) * 0.42;
+      const dist = 8.2 + rnd() * 3.6;
+      const x = (16 + Math.cos(angle) * dist).toFixed(1);
+      const y = (16 + Math.sin(angle) * dist).toFixed(1);
+      const r = (1.6 + rnd() * 0.7).toFixed(1);
+      const col = i === 0 ? fg : nodeColors[Math.floor(rnd() * nodeColors.length)];
+      lines += `<line x1="16" y1="16" x2="${x}" y2="${y}" stroke="rgba(255,255,255,0.72)" stroke-width="1.45"/>`;
+      dots += `<circle cx="${x}" cy="${y}" r="${r}" fill="${col}"/>`;
+    }
+
+    const lockBadge = encrypted
+      ? `<g transform="translate(21.5,21.5)">
+           <circle cx="4.5" cy="4.5" r="5" fill="#1c1c1e" stroke="${esc(fg)}" stroke-width="1"/>
+           <rect x="2.6" y="4.2" width="3.8" height="3" rx="0.8" fill="#ffd60a"/>
+           <path d="M3.4 4.2V3.3a1.1 1.1 0 0 1 2.2 0v0.9" fill="none" stroke="#ffd60a" stroke-width="0.9"/>
+         </g>`
+      : '';
+
+    return `
+      <svg viewBox="0 0 32 32" width="${size}" height="${size}" class="block rounded-xl shrink-0" style="background:${esc(bg)};box-shadow:inset 0 0 0 1px rgba(255,255,255,0.12);" aria-hidden="true">
+        <defs>
+          <radialGradient id="hg_${seed}_${size}" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="${esc(fg)}" stop-opacity="0.35"/>
+            <stop offset="100%" stop-color="${esc(bg)}" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <rect width="32" height="32" fill="url(#hg_${seed}_${size})"/>
+        ${lines}
+        ${dots}
+        <circle cx="16" cy="16" r="4.1" fill="#ffffff"/>
+        <circle cx="16" cy="16" r="1.9" fill="${esc(fg)}"/>
+        ${lockBadge}
+      </svg>
+    `;
   }
 
   function notify(msg, isError) {
@@ -42,6 +108,16 @@
       window.HadronApp.toast(msg, isError ? 'error' : 'success');
     } else {
       console.log('[Perfiles]', msg);
+    }
+  }
+
+  function setBlockingLoader(show, message) {
+    const ov = document.getElementById('loadingOverlay');
+    if (ov) {
+      const txt = ov.querySelector('p, span, .loading-text');
+      if (txt && message) txt.textContent = message;
+      ov.classList.toggle('hidden', !show);
+      ov.classList.toggle('flex', show);
     }
   }
 
@@ -57,14 +133,17 @@
   }
 
   function updateTopChip() {
-    const dot = document.getElementById('profileChipDot');
-    const nameEl = document.getElementById('profileChipName');
-    const lockEl = document.getElementById('profileChipLock');
+    const btn = document.getElementById('btnProfileSwitcher');
+    const logoWrap = document.getElementById('profileChipLogo');
     const active = state.activeProfile;
     if (!active) return;
-    if (dot) dot.style.backgroundColor = active.color || '#0a84ff';
-    if (nameEl) nameEl.textContent = active.name || 'Principal';
-    if (lockEl) lockEl.classList.toggle('hidden', !active.encrypted);
+    const seed = active.logo_seed || hashSeed(active.id || active.name);
+    if (logoWrap) {
+      logoWrap.innerHTML = renderHadronProfileLogo(seed, active.color, active.bg_color, 30, active.encrypted);
+    }
+    if (btn) {
+      btn.title = `Perfil activo: ${active.name || 'Principal'}${active.encrypted ? ' (Protegido)' : ''} — Clic para cambiar o bloquear (Ctrl+L)`;
+    }
   }
 
   function ensureOverlay() {
@@ -78,7 +157,7 @@
   }
 
   function hideOverlay() {
-    if (state.locked) return; // No se puede cerrar si el perfil activo está bloqueado
+    if (state.locked) return;
     if (state.overlayEl) {
       state.overlayEl.classList.add('hidden');
       state.overlayEl.classList.remove('flex');
@@ -102,17 +181,16 @@
       const countText = p.properties_count >= 0
         ? `${p.properties_count} ${p.properties_count === 1 ? 'propiedad' : 'propiedades'}`
         : 'Bóveda cifrada';
+      const logoSvg = renderHadronProfileLogo(p.logo_seed || hashSeed(p.id), p.color, p.bg_color, 44, p.encrypted);
+
       return `
         <div class="rounded-2xl border ${isActive ? 'border-[#0a84ff]/70 bg-[#0a84ff]/[0.08]' : 'border-white/10 bg-white/[0.04] hover:bg-white/[0.07]'} p-4 transition-all flex flex-col justify-between gap-3">
           <div class="flex items-start justify-between gap-2">
             <div class="flex items-center gap-3 min-w-0">
-              <div class="w-11 h-11 rounded-2xl flex items-center justify-center text-sm font-bold text-white shrink-0 shadow-md" style="background:${esc(p.color || '#0a84ff')}">
-                ${esc(initials(p.name))}
-              </div>
+              ${logoSvg}
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5">
                   <span class="text-sm font-semibold text-white truncate">${esc(p.name)}</span>
-                  ${p.encrypted ? '<span class="text-xs text-[#ffd60a]" title="Protegido con contraseña">🔒</span>' : ''}
                 </div>
                 <div class="text-[11px] text-[#98989d]">${esc(countText)}${isActive && !state.locked ? ' · Activo' : ''}</div>
               </div>
@@ -138,13 +216,19 @@
     }).join('');
 
     const canLockNow = !state.locked && state.activeProfile && state.activeProfile.encrypted;
+    const helpTooltip = 'Cada perfil tiene su propia base de datos, fotos, notas y sesiones. La configuración global (tema, Gemini y CRMs) se mantiene.';
 
     return `
       <div class="cu-card shadow-2xl max-w-2xl w-full p-6 space-y-5 border border-white/15">
-        <div class="flex items-start justify-between gap-3 border-b border-white/10 pb-3.5">
-          <div>
+        <div class="flex items-center justify-between gap-3 border-b border-white/10 pb-3.5">
+          <div class="flex items-center gap-2">
             <h2 class="text-base font-semibold text-white">${state.locked ? 'Perfil protegido — Desbloquear HADRON' : 'Selector de Perfiles'}</h2>
-            <p class="text-xs text-[#98989d] mt-0.5">Cada perfil tiene su propia base de datos, fotos, notas y sesiones. La configuración global (tema, Gemini y CRMs) se mantiene.</p>
+            <div class="relative group inline-flex items-center">
+              <button type="button" class="cu-help-btn w-5 h-5 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-bold text-[#d1d1d6] flex items-center justify-center transition-colors" aria-label="Ayuda sobre perfiles">?</button>
+              <div class="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute left-0 top-7 z-50 w-72 p-3 rounded-xl bg-[#1c1c1e] border border-white/15 shadow-2xl text-[11px] leading-relaxed text-[#e5e5ea]">
+                ${esc(helpTooltip)}
+              </div>
+            </div>
           </div>
           ${state.locked ? '' : '<button type="button" id="hadronProfCloseBtn" class="text-[#98989d] hover:text-white text-xl font-bold px-2">×</button>'}
         </div>
@@ -158,7 +242,6 @@
             <button type="button" id="hadronProfNewBtn" class="cu-btn-primary px-3.5 py-1.5 text-xs font-semibold">+ Nuevo perfil</button>
             ${canLockNow ? '<button type="button" id="hadronProfLockNowBtn" class="cu-btn-secondary px-3 py-1.5 text-xs text-[#ffd60a]">🔒 Bloquear ahora (Ctrl+L)</button>' : ''}
           </div>
-          <span class="text-[11px] text-[#8e8e93]">Cifrado local HENC1 · 100% offline</span>
         </div>
       </div>
     `;
@@ -184,7 +267,7 @@
             <input id="hadronProfNewName" type="text" required placeholder="Ej.: Sucursal Norte, Alquileres, Pruebas..." class="cu-input w-full px-3 py-2 text-xs" />
           </div>
           <div>
-            <label class="block text-[11px] text-[#98989d] mb-1.5">Color identificador</label>
+            <label class="block text-[11px] text-[#98989d] mb-1.5">Color del logo constelación</label>
             <div class="flex flex-wrap gap-2">${swatches}</div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -217,7 +300,7 @@
         <div class="space-y-1">
           <div class="text-xs font-semibold uppercase tracking-wider text-[#ffd60a]">Guardá tu código de recuperación</div>
           <h3 class="text-sm font-semibold text-white">Se muestra una sola vez</h3>
-          <p class="text-xs text-[#98989d]">Como HADRON es 100% local, si alguna vez olvidás la contraseña de este perfil, este código es la única forma de desbloquear tus datos.</p>
+          <p class="text-xs text-[#98989d]">Si alguna vez olvidás la contraseña de este perfil, este código es la única forma de desbloquear tus datos.</p>
         </div>
         <div class="bg-black/50 border border-white/15 rounded-xl p-3.5 text-center font-mono-code text-base font-bold tracking-widest text-[#64d2ff] select-all">
           ${esc(state.recoveryCode)}
@@ -227,6 +310,28 @@
           <button type="button" id="hadronProfDoneRecovery" class="cu-btn-primary flex-1 py-2 text-xs font-semibold">Ya lo guardé</button>
         </div>
       </div>
+    `;
+  }
+
+  function renderDeleteConfirmView() {
+    const p = state.profiles.find((x) => x.id === state.deleteTargetId);
+    if (!p) return renderGridView();
+    return `
+      <form id="hadronProfDeleteConfirmForm" class="cu-card shadow-2xl max-w-md w-full p-6 space-y-4 border border-[#ff453a]/40">
+        <div class="space-y-1">
+          <div class="text-xs font-semibold uppercase tracking-wider text-[#ff6961]">Confirmar eliminación definitiva</div>
+          <h3 class="text-sm font-semibold text-white">Eliminar perfil "${esc(p.name)}"</h3>
+          <p class="text-xs text-[#98989d]">Se borrarán permanentemente su base de datos, fotos, notas y sesiones guardadas en disco. Esta acción no se puede deshacer.</p>
+        </div>
+        <div>
+          <label class="block text-[11px] text-[#98989d] mb-1">Escribí exactamente <strong class="text-white">${esc(p.name)}</strong> para confirmar:</label>
+          <input id="hadronProfDeleteConfirmInput" type="text" autocomplete="off" required placeholder="${esc(p.name)}" class="cu-input w-full px-3 py-2 text-xs" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
+          <button type="button" id="hadronProfCancelDelete" class="cu-btn-secondary px-4 py-1.5 text-xs">Cancelar</button>
+          <button type="submit" class="px-4 py-1.5 rounded-lg bg-[#ff453a] hover:bg-[#ff5a50] text-white text-xs font-semibold transition">Eliminar definitivamente</button>
+        </div>
+      </form>
     `;
   }
 
@@ -243,16 +348,21 @@
     const recentBackups = state.backupHistory
       .filter((b) => b.profile_id === p.id)
       .slice(0, 4)
-      .map((b) => `<div class="text-[10.5px] text-[#aeaeb2] flex items-center justify-between gap-2">
-        <span class="truncate">${b.encrypted ? '🔒 ' : ''}${esc(b.filename)}</span>
-        <span class="shrink-0 font-mono-code text-[#8e8e93]">${esc(b.created_at)}</span>
-      </div>`).join('') || '<div class="text-[11px] text-[#8e8e93]">Todavía no hay backups registrados para este perfil.</div>';
+      .map((b) => `
+        <button type="button" data-open-backup-path="${esc(b.path || '')}" class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-white/[0.08] transition-colors text-[10.5px] text-[#aeaeb2] hover:text-white flex items-center justify-between gap-2" title="Abrir ubicación del backup en el Explorador">
+          <span class="truncate">${b.encrypted ? '🔒 ' : '📦 '}${esc(b.filename)}</span>
+          <span class="shrink-0 font-mono-code text-[#8e8e93]">${esc(b.created_at)}</span>
+        </button>
+      `).join('') || '<div class="text-[11px] text-[#8e8e93]">Todavía no hay backups registrados para este perfil.</div>';
 
     return `
       <div class="cu-card shadow-2xl max-w-xl w-full p-6 space-y-4 border border-white/15">
         <div class="flex items-center justify-between border-b border-white/10 pb-3">
-          <h3 class="text-sm font-semibold text-white">Configurar perfil: ${esc(p.name)}</h3>
-          <button type="button" id="hadronProfBackGrid" class="text-xs text-[#98989d] hover:text-white">← Volver</button>
+          <div class="flex items-center gap-2.5 min-w-0">
+            ${renderHadronProfileLogo(p.logo_seed || hashSeed(p.id), p.color, p.bg_color, 30, p.encrypted)}
+            <h3 class="text-sm font-semibold text-white truncate">Configurar perfil: ${esc(p.name)}</h3>
+          </div>
+          <button type="button" id="hadronProfBackGrid" class="text-xs text-[#98989d] hover:text-white shrink-0">← Volver</button>
         </div>
 
         <form id="hadronProfEditMetaForm" class="space-y-3">
@@ -272,7 +382,7 @@
             </div>
           </div>
           <div>
-            <label class="block text-[11px] text-[#98989d] mb-1.5">Color</label>
+            <label class="block text-[11px] text-[#98989d] mb-1.5">Color del logo</label>
             <div class="flex flex-wrap gap-2">${swatches}</div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -299,8 +409,8 @@
           </button>
         </form>
 
-        <div class="cu-elevated p-3 space-y-1.5">
-          <div class="text-[10.5px] font-semibold uppercase tracking-wider text-[#98989d]">Últimos backups de este perfil</div>
+        <div class="cu-elevated p-3 space-y-1">
+          <div class="text-[10.5px] font-semibold uppercase tracking-wider text-[#98989d] px-1">Últimos backups de este perfil (clic para abrir carpeta)</div>
           ${recentBackups}
         </div>
 
@@ -314,13 +424,115 @@
     `;
   }
 
+  function renderOnboardingWelcomeView() {
+    const defDir = (state.onboardingCfg && (state.onboardingCfg.default_workspace_dir || state.onboardingCfg.workspace_dir)) || '';
+    return `
+      <div class="cu-card shadow-2xl max-w-2xl w-full p-6 space-y-5 border border-white/15">
+        <div class="flex items-center gap-3 border-b border-white/10 pb-4">
+          ${renderHadronProfileLogo(101, '#38bdf8', '#0f172a', 42, false)}
+          <div>
+            <h2 class="text-base font-semibold text-white">Bienvenido a HADRON</h2>
+            <p class="text-xs text-[#98989d]">Elegí cómo querés empezar tu espacio de trabajo local.</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <button type="button" id="hadronOnbOpenExisting" class="text-left rounded-2xl border border-white/12 bg-white/[0.04] hover:bg-[#0a84ff]/[0.12] hover:border-[#0a84ff]/60 p-4 space-y-2 transition-all">
+            <div class="text-sm font-semibold text-white">📂 Abrir carpeta existente</div>
+            <p class="text-[11.5px] text-[#aeaeb2] leading-relaxed">Seleccioná tu carpeta <code class="font-mono-code text-[#64d2ff]">GestionInmobiliaria_Datos</code> para recuperar tus perfiles, propiedades y clave de Gemini al instante.</p>
+          </button>
+
+          <button type="button" id="hadronOnbCreateNew" class="text-left rounded-2xl border border-white/12 bg-white/[0.04] hover:bg-[#30d158]/[0.12] hover:border-[#30d158]/60 p-4 space-y-2 transition-all">
+            <div class="text-sm font-semibold text-white">✨ Crear nuevo perfil</div>
+            <p class="text-[11.5px] text-[#aeaeb2] leading-relaxed">Elegí dónde guardar tus datos locales y configurá tu inmobiliaria, Gemini y tus accesos en un minuto.</p>
+          </button>
+        </div>
+
+        ${defDir ? `
+          <div class="pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-[11px] text-[#8e8e93]">
+            <span class="truncate font-mono-code">Carpeta sugerida: ${esc(defDir)}</span>
+            <button type="button" id="hadronOnbUseDefault" class="cu-btn-secondary px-3 py-1 text-[11px] shrink-0">Usar sugerida</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function renderOnboardingIdentityView() {
+    const cfg = state.onboardingCfg || {};
+    return `
+      <form id="hadronOnbIdentityForm" class="cu-card shadow-2xl max-w-xl w-full p-6 space-y-4 border border-white/15">
+        <div class="flex items-center gap-3 border-b border-white/10 pb-3.5">
+          ${renderHadronProfileLogo(202, '#34d399', '#06281e', 38, false)}
+          <div>
+            <h2 class="text-base font-semibold text-white">Configurá tu inmobiliaria y accesos</h2>
+            <p class="text-xs text-[#98989d]">Podés completar esto ahora o ajustarlo después desde Opciones.</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] text-[#98989d] mb-1">Inmobiliaria</label>
+            <input id="onbBrokerAgency" type="text" value="${esc(cfg.broker_agency || '')}" placeholder="Ej.: Tu Inmobiliaria" class="cu-input w-full px-3 py-1.5 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-[#98989d] mb-1">Corredor y Matrícula</label>
+            <input id="onbBrokerCred" type="text" value="${esc(cfg.broker_credential || '')}" placeholder="Ej.: Corredor Mat. N° XXXX" class="cu-input w-full px-3 py-1.5 text-xs" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-[11px] text-[#98989d] mb-1">Gemini API Key (opcional)</label>
+            <input id="onbGeminiKey" type="password" value="${esc(cfg.gemini_api_key || '')}" placeholder="AIzaSy... (para depurar textos y estrategias con Gemini 3)" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
+          </div>
+        </div>
+
+        <div class="cu-elevated p-3 space-y-2">
+          <div class="text-[11px] font-semibold text-[#d1d1d6]">Sesiones rápidas (opcional)</div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="onbBtnLoginExtCrm" class="cu-btn-secondary px-3 py-1.5 text-[11px] font-medium">🌐 Iniciar sesión en CRM Externo</button>
+            <button type="button" id="onbBtnLoginFb" class="cu-btn-secondary px-3 py-1.5 text-[11px] font-medium">📘 Iniciar sesión en Facebook Marketplace</button>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
+          <button type="button" id="onbBtnSkipIdentity" class="cu-btn-secondary px-4 py-1.5 text-xs">Más tarde</button>
+          <button type="submit" class="cu-btn-primary px-4 py-1.5 text-xs font-semibold">Guardar y entrar</button>
+        </div>
+      </form>
+    `;
+  }
+
   function renderOverlay() {
     const el = ensureOverlay();
     if (state.viewMode === 'create') el.innerHTML = renderCreateView();
     else if (state.viewMode === 'manage') el.innerHTML = renderManageView();
     else if (state.viewMode === 'recovery') el.innerHTML = renderRecoveryView();
+    else if (state.viewMode === 'delete_confirm') el.innerHTML = renderDeleteConfirmView();
+    else if (state.viewMode === 'onboarding_welcome') el.innerHTML = renderOnboardingWelcomeView();
+    else if (state.viewMode === 'onboarding_identity') el.innerHTML = renderOnboardingIdentityView();
     else el.innerHTML = renderGridView();
     bindOverlayEvents();
+  }
+
+  async function applySelectedWorkspaceDir(chosenDir, isCreatingNew) {
+    setBlockingLoader(true, 'Preparando espacio de trabajo...');
+    try {
+      const res = await apiJson('/api/config/workspace-dir', 'POST', { dir: chosenDir });
+      const loaded = await apiJson('/api/state', 'GET').catch(() => null);
+      const cfg = (loaded && loaded.config) || res || {};
+      const hasIdentity = Boolean((cfg.broker_agency || '').trim() || (cfg.gemini_api_key || '').trim());
+      setBlockingLoader(false);
+      if (isCreatingNew || !hasIdentity) {
+        state.onboardingCfg = cfg;
+        state.viewMode = 'onboarding_identity';
+        renderOverlay();
+      } else {
+        notify('Carpeta vinculada con tus datos y configuración.');
+        window.location.reload();
+      }
+    } catch (err) {
+      setBlockingLoader(false);
+      notify(err.message, true);
+    }
   }
 
   function bindOverlayEvents() {
@@ -415,20 +627,32 @@
       });
     });
 
+    el.querySelectorAll('[data-open-backup-path]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const path = btn.getAttribute('data-open-backup-path') || '';
+        if (!path) return;
+        try {
+          await apiJson('/api/open-path', 'POST', { path, reveal: true });
+        } catch (err) {
+          notify('No se pudo abrir la carpeta del backup: ' + err.message, true);
+        }
+      });
+    });
+
     const createForm = el.querySelector('#hadronProfCreateForm');
     if (createForm) {
       createForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const name = (el.querySelector('#hadronProfNewName') || {}).value || '';
         const colorEl = createForm.querySelector('input[name="profColor"]:checked');
-        const color = colorEl ? colorEl.value : '#30d158';
+        const color = colorEl ? colorEl.value : '';
         const agency = (el.querySelector('#hadronProfNewAgency') || {}).value || '';
         const cred = (el.querySelector('#hadronProfNewCred') || {}).value || '';
         const password = (el.querySelector('#hadronProfNewPass') || {}).value || '';
         try {
           const res = await apiJson('/api/profiles/create', 'POST', {
             name,
-            color,
+            color: color || null,
             agency_override: agency,
             credential_override: cred,
             password: password || null
@@ -455,7 +679,7 @@
         e.preventDefault();
         const name = (el.querySelector('#hadronProfEditName') || {}).value || '';
         const colorEl = editForm.querySelector('input[name="editProfColor"]:checked');
-        const color = colorEl ? colorEl.value : '#0a84ff';
+        const color = colorEl ? colorEl.value : '#38bdf8';
         const agency = (el.querySelector('#hadronProfEditAgency') || {}).value || '';
         const cred = (el.querySelector('#hadronProfEditCred') || {}).value || '';
         const autoLock = Number((el.querySelector('#hadronProfAutoLock') || {}).value || 0);
@@ -508,17 +732,121 @@
 
     const delBtn = el.querySelector('#hadronProfDeleteBtn');
     if (delBtn) {
-      delBtn.addEventListener('click', async () => {
-        const p = state.profiles.find((x) => x.id === state.manageTargetId);
+      delBtn.addEventListener('click', () => {
+        state.deleteTargetId = state.manageTargetId;
+        state.viewMode = 'delete_confirm';
+        renderOverlay();
+        const inp = el.querySelector('#hadronProfDeleteConfirmInput');
+        if (inp) inp.focus();
+      });
+    }
+
+    const cancelDelBtn = el.querySelector('#hadronProfCancelDelete');
+    if (cancelDelBtn) {
+      cancelDelBtn.addEventListener('click', () => {
+        state.deleteTargetId = null;
+        state.viewMode = 'manage';
+        renderOverlay();
+      });
+    }
+
+    const delConfirmForm = el.querySelector('#hadronProfDeleteConfirmForm');
+    if (delConfirmForm) {
+      delConfirmForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const p = state.profiles.find((x) => x.id === state.deleteTargetId);
         if (!p) return;
-        const typed = window.prompt(`Para eliminar definitivamente "${p.name}" y su base local, escribí exactamente su nombre:`);
-        if (!typed) return;
+        const typed = (el.querySelector('#hadronProfDeleteConfirmInput') || {}).value || '';
+        setBlockingLoader(true, `Eliminando perfil "${p.name}"...`);
         try {
           await apiJson('/api/profiles/delete', 'POST', {
             profile_id: p.id,
             confirm_name: typed
           });
-          notify(`Perfil "${p.name}" eliminado.`);
+          notify(`Perfil "${p.name}" y todos sus archivos eliminados.`);
+          window.location.reload();
+        } catch (err) {
+          setBlockingLoader(false);
+          notify(err.message, true);
+        }
+      });
+    }
+
+    // Onboarding Step 1
+    const onbExisting = el.querySelector('#hadronOnbOpenExisting');
+    if (onbExisting) {
+      onbExisting.addEventListener('click', async () => {
+        try {
+          const picked = await apiJson('/api/pick-folder', 'POST', {});
+          if (picked && picked.path) await applySelectedWorkspaceDir(picked.path, false);
+        } catch (err) {
+          notify(err.message, true);
+        }
+      });
+    }
+
+    const onbCreateNew = el.querySelector('#hadronOnbCreateNew');
+    if (onbCreateNew) {
+      onbCreateNew.addEventListener('click', async () => {
+        try {
+          const picked = await apiJson('/api/pick-folder', 'POST', {});
+          if (picked && picked.path) await applySelectedWorkspaceDir(picked.path, true);
+        } catch (err) {
+          notify(err.message, true);
+        }
+      });
+    }
+
+    const onbDefault = el.querySelector('#hadronOnbUseDefault');
+    if (onbDefault) {
+      onbDefault.addEventListener('click', async () => {
+        const defDir = (state.onboardingCfg && (state.onboardingCfg.default_workspace_dir || state.onboardingCfg.workspace_dir)) || '';
+        if (defDir) await applySelectedWorkspaceDir(defDir, true);
+      });
+    }
+
+    // Onboarding Step 2
+    const onbExtCrm = el.querySelector('#onbBtnLoginExtCrm');
+    if (onbExtCrm) {
+      onbExtCrm.addEventListener('click', () => {
+        if (window.HadronExternalCrm && typeof window.HadronExternalCrm.open === 'function') {
+          window.HadronExternalCrm.open('https://www.adinco.net/', 'CRM Externo');
+        }
+      });
+    }
+
+    const onbFb = el.querySelector('#onbBtnLoginFb');
+    if (onbFb) {
+      onbFb.addEventListener('click', () => {
+        if (window.HadronFbAssistant && typeof window.HadronFbAssistant.open === 'function') {
+          window.HadronFbAssistant.open();
+        }
+      });
+    }
+
+    const onbSkip = el.querySelector('#onbBtnSkipIdentity');
+    if (onbSkip) {
+      onbSkip.addEventListener('click', () => {
+        window.location.reload();
+      });
+    }
+
+    const onbIdentityForm = el.querySelector('#hadronOnbIdentityForm');
+    if (onbIdentityForm) {
+      onbIdentityForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const agency = ((el.querySelector('#onbBrokerAgency') || {}).value || '').trim();
+        const cred = ((el.querySelector('#onbBrokerCred') || {}).value || '').trim();
+        const apiKey = ((el.querySelector('#onbGeminiKey') || {}).value || '').trim();
+        try {
+          await apiJson('/api/config', 'POST', {
+            broker_agency: agency,
+            broker_credential: cred,
+            gemini_api_key: apiKey,
+            gemini_model: 'gemini-3.8-flash',
+            profile_setup_completed: true
+          });
+          notify('Configuración guardada.');
           window.location.reload();
         } catch (err) {
           notify(err.message, true);
@@ -528,27 +856,35 @@
   }
 
   async function switchProfile(profileId, password) {
+    setBlockingLoader(true, 'Abriendo perfil...');
     try {
       await apiJson('/api/profiles/select', 'POST', {
         profile_id: profileId,
         password: password || null
       });
       state.locked = false;
-      notify('Cambiando de perfil...');
       window.location.reload();
     } catch (err) {
+      setBlockingLoader(false);
       notify(err.message, true);
     }
   }
 
   async function lockCurrentProfile() {
+    setBlockingLoader(true, 'Cifrando y bloqueando perfil...');
+    if (state.overlayEl) {
+      state.overlayEl.classList.add('hidden');
+      state.overlayEl.classList.remove('flex');
+    }
     try {
       await apiJson('/api/profiles/lock', 'POST', {});
       state.locked = true;
       await refreshProfiles();
+      setBlockingLoader(false);
       openOverlay('grid');
       notify('Perfil bloqueado y cifrado en disco.');
     } catch (err) {
+      setBlockingLoader(false);
       notify(err.message, true);
     }
   }
@@ -609,7 +945,11 @@
   window.HadronProfiles = {
     open: () => openOverlay('grid'),
     lock: lockCurrentProfile,
-    refresh: refreshProfiles
+    refresh: refreshProfiles,
+    openOnboarding: (cfg, step) => {
+      state.onboardingCfg = cfg || {};
+      openOverlay(step === 'identity' ? 'onboarding_identity' : 'onboarding_welcome');
+    }
   };
 
   if (document.readyState === 'loading') {

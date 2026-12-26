@@ -240,11 +240,31 @@
     );
   }
 
+  function updateFinishBtnState() {
+    const finishBtn = document.getElementById('btnFbAssistFinish');
+    const linkEl = document.getElementById('mpFbLink');
+    if (!finishBtn) return;
+    const val = (linkEl ? linkEl.value : '').trim();
+    const hasLink = /^https?:\/\/\S+/i.test(val);
+    finishBtn.disabled = !hasLink;
+    finishBtn.classList.toggle('opacity-45', !hasLink);
+    finishBtn.classList.toggle('cursor-not-allowed', !hasLink);
+    finishBtn.title = hasLink
+      ? 'Marcar como Publicado hoy y crear recordatorio de renovación en 7 días'
+      : 'Pegá primero el link de la publicación en Facebook para habilitar este botón';
+  }
+
   function bindEvents() {
     const openBtn = document.getElementById('btnFbAssistOpenWin');
     if (openBtn && !openBtn.dataset.bound) {
       openBtn.dataset.bound = '1';
       openBtn.addEventListener('click', openFacebookMarketplace);
+    }
+
+    const optLoginFb = document.getElementById('btnOptLoginFb');
+    if (optLoginFb && !optLoginFb.dataset.bound) {
+      optLoginFb.dataset.bound = '1';
+      optLoginFb.addEventListener('click', openFacebookMarketplace);
     }
 
     const closeBtn = document.getElementById('btnFbAssistCloseWin');
@@ -258,6 +278,14 @@
       finishBtn.dataset.bound = '1';
       finishBtn.addEventListener('click', finishAndScheduleFollowUp);
     }
+
+    const linkEl = document.getElementById('mpFbLink');
+    if (linkEl && !linkEl.dataset.fbLinkBound) {
+      linkEl.dataset.fbLinkBound = '1';
+      linkEl.addEventListener('input', updateFinishBtnState);
+      linkEl.addEventListener('change', updateFinishBtnState);
+    }
+    updateFinishBtnState();
   }
 
   window.HadronFbAssistant = {
@@ -265,6 +293,7 @@
       currentProp = prop || null;
       bindEvents();
       updateCloseBtn();
+      updateFinishBtnState();
     },
     buildTags: buildMarketplaceTags,
     open: openFacebookMarketplace,
@@ -275,9 +304,11 @@
     document.addEventListener('DOMContentLoaded', () => {
       bindEvents();
       updateCloseBtn();
+      updateFinishBtnState();
     });
   } else {
     bindEvents();
+    updateFinishBtnState();
     updateCloseBtn();
   }
 })();

@@ -75,11 +75,15 @@
 </head>
 <body>
   <div class="hud">
-    <div class="drag-grip" data-tauri-drag-region title="Arrastrá para mover la barra">
+    <div class="drag-grip" data-tauri-drag-region title="Barra acoplada a Facebook Marketplace">
       <span id="hudCode" class="code" data-tauri-drag-region>HADRON</span>
       <span id="hudProg" class="prog" data-tauri-drag-region>0/5</span>
     </div>
-    <div class="steps">
+    <div id="loginGuideBar" class="steps" style="display:none;">
+      <span style="font-size:11.5px;color:#d1d1d6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">1ª vez: iniciá sesión en tu cuenta de Facebook abajo y cuando termines tocá el botón →</span>
+      <button id="btnConfirmFbLogin" type="button" class="btn active" style="margin-left:auto;">Ya inicié sesión · Ir a publicar</button>
+    </div>
+    <div id="stepsBar" class="steps">
       <button type="button" class="btn" data-step="1"><span data-num>1.</span><span>Título de venta</span></button>
       <button type="button" class="btn" data-step="2"><span data-num>2.</span><span>Precio</span></button>
       <button type="button" class="btn" data-step="3"><span data-num>3.</span><span>Descripción</span></button>
@@ -127,8 +131,13 @@
       }
 
       function render() {
+        const needsLogin = !!data.needsLogin;
+        const loginBar = document.getElementById('loginGuideBar');
+        const stepsBar = document.getElementById('stepsBar');
+        if (loginBar) loginBar.style.display = needsLogin ? 'flex' : 'none';
+        if (stepsBar) stepsBar.style.display = needsLogin ? 'none' : 'flex';
         document.getElementById('hudCode').textContent = data.code || 'Marketplace';
-        document.getElementById('hudProg').textContent = `${completed.length}/5`;
+        document.getElementById('hudProg').textContent = needsLogin ? 'Login' : `${completed.length}/5`;
         const nextStep = [1, 2, 3, 4, 5].find((n) => !completed.includes(n)) || 5;
         document.querySelectorAll('[data-step]').forEach((btn) => {
           const n = Number(btn.dataset.step);
@@ -138,6 +147,8 @@
           const numEl = btn.querySelector('[data-num]');
           if (numEl) numEl.textContent = isDone ? '✓' : `${n}.`;
         });
+        document.getElementById('btnUndo').style.display = needsLogin ? 'none' : '';
+        document.getElementById('btnRedo').style.display = needsLogin ? 'none' : '';
         document.getElementById('btnUndo').disabled = completed.length === 0;
         document.getElementById('btnRedo').disabled = redoStack.length === 0;
       }
@@ -202,6 +213,20 @@
         render();
         flash(`Paso ${redone} rehecho`);
       });
+
+      const confirmLoginBtn = document.getElementById('btnConfirmFbLogin');
+      if (confirmLoginBtn) {
+        confirmLoginBtn.addEventListener('click', async () => {
+          try {
+            await window.__TAURI__.core.invoke('cmd_fb_hud_confirm_login', {});
+            data.needsLogin = false;
+            render();
+            flash('✓ Redirigiendo a publicar en Marketplace...');
+          } catch (err) {
+            flash('Error: ' + (err && err.message ? err.message : err));
+          }
+        });
+      }
 
       document.getElementById('btnClose').addEventListener('click', async () => {
         try {

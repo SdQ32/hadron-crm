@@ -162,7 +162,7 @@ pub fn cmd_load_state(app: tauri::AppHandle) -> Result<Value, String> {
                 "is_mobile": WorkspaceStorage::is_mobile(),
                 "base_url": base_url,
                 "gemini_api_key": cfg.gemini_api_key.clone().unwrap_or_default(),
-                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-2.5-flash".into()),
+                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-3.8-flash".into()),
                 "broker_agency": effective_agency,
                 "broker_credential": effective_credential,
                 "agency_code_prefix": cfg.agency_code_prefix.clone().unwrap_or_default(),
@@ -1389,7 +1389,7 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
                 "is_mobile": WorkspaceStorage::is_mobile(),
                 "base_url": WorkspaceStorage::effective_base_url(&cfg),
                 "gemini_api_key": cfg.gemini_api_key.clone().unwrap_or_default(),
-                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-2.5-flash".into()),
+                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-3.8-flash".into()),
                 "broker_agency": cfg.broker_agency.clone().unwrap_or_default(),
                 "broker_credential": cfg.broker_credential.clone().unwrap_or_default(),
                 "agency_code_prefix": cfg.agency_code_prefix.clone().unwrap_or_default(),
@@ -1420,7 +1420,7 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
             "is_mobile": WorkspaceStorage::is_mobile(),
             "base_url": WorkspaceStorage::effective_base_url(&cfg),
             "gemini_api_key": cfg.gemini_api_key.unwrap_or_default(),
-            "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-2.5-flash".into()),
+            "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-3.8-flash".into()),
             "broker_agency": cfg.broker_agency.unwrap_or_default(),
             "broker_credential": cfg.broker_credential.unwrap_or_default(),
             "agency_code_prefix": cfg.agency_code_prefix.unwrap_or_default(),
@@ -1594,9 +1594,10 @@ pub async fn cmd_backup_export(
     }
 
     let suffix = if clean_pass.is_some() { "_CIFRADO" } else { "" };
+    let safe_prof_name = crate::profiles::sanitize_profile_id(&profile_name);
     let default_name = format!(
         "HADRON_Backup_{}_{}{suffix}.zip",
-        profile_id,
+        safe_prof_name,
         chrono::Local::now().format("%Y%m%d_%H%M%S")
     );
     let default_dir = dirs::desktop_dir()
@@ -3097,6 +3098,11 @@ pub fn cmd_fb_hud_get_payload() -> Result<Value, String> {
     Ok(crate::fb_assistant::get_fb_hud_payload())
 }
 
+#[tauri::command]
+pub fn cmd_fb_hud_confirm_login(app: tauri::AppHandle) -> Result<Value, String> {
+    crate::fb_assistant::confirm_fb_login_and_go_marketplace(&app)
+}
+
 // ============================================================================
 // SELECTOR DE PERFILES, SEPARACIÓN CONFIG/DATOS Y CIFRADO EN REPOSO (v1.7.0)
 // ============================================================================
@@ -3151,10 +3157,14 @@ pub fn cmd_profiles_create(
         suffix += 1;
     }
     let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let (logo_seed, rand_color, rand_bg) = crate::profiles::generate_random_logo_seed();
+    let chosen_color = color.filter(|s| !s.trim().is_empty()).unwrap_or(rand_color);
     let mut entry = crate::profiles::ProfileEntry {
         id: id.clone(),
         name: clean_name.to_string(),
-        color: color.unwrap_or_else(|| "#30d158".to_string()),
+        color: chosen_color,
+        bg_color: rand_bg,
+        logo_seed,
         icon: icon.unwrap_or_else(|| "building-2".to_string()),
         encrypted: false,
         salt_hex: None,
@@ -3375,10 +3385,22 @@ pub fn cmd_profiles_delete(
         return Err("El nombre de confirmación no coincide.".to_string());
     }
     let removed = reg.profiles.remove(idx);
-    let p_root = crate::profiles::profile_data_root(&ws_root, &removed);
-    if p_root != ws_root && p_root.starts_with(ws_root.join("profiles")) {
-        let _ = fs::remove_dir_all(&p_root);
+    if reg.active_profile_id == removed.id {
+        let _ = crate::external_crm::close_external_crm(&app);
+        let _ = crate::fb_assistant::close_fb_marketplace(&app);
     }
+    crate::profiles::clear_profile_from_ram(&removed.id);
+    let p_root = crate::profiles::profile_data_root(&ws_root, &removed);
+    if p_root != ws_root && p_root.starts_with(ws_root.join("profiles")) && p_root.exists() {
+        if let Err(e) = fs::remove_dir_all(&p_root) {
+            // Reintento breve por si SQLite/WebView liberó el handle un instante después
+            std::thread::sleep(std::time::Duration::from_millis(180));
+            if let Err(e2) = fs::remove_dir_all(&p_root) {
+                return Err(format!("No se pudieron eliminar todos los archivos del perfil: {e} / {e2}"));
+            }
+        }
+    }
+    crate::profiles::remove_profile_from_backup_history(&ws_root, &removed.id);
     if reg.active_profile_id == removed.id {
         reg.active_profile_id = reg.profiles[0].id.clone();
         cfg.active_profile_id = Some(reg.active_profile_id.clone());

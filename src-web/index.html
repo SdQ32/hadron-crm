@@ -187,10 +187,8 @@
 
       <!-- Right HUD Controls: Profile Switcher, Command Palette (Ctrl+K), Right Rail Toggle & Options -->
       <div class="flex items-center justify-end gap-2">
-        <button id="btnProfileSwitcher" type="button" class="h-9 px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white inline-flex items-center gap-2 text-xs transition-colors" title="Cambiar de perfil o bloquear (Ctrl+L)">
-          <span id="profileChipDot" class="w-2 h-2 rounded-full bg-[#0a84ff] shrink-0"></span>
-          <span id="profileChipName" class="max-w-[110px] truncate text-[11px] font-medium">Principal</span>
-          <span id="profileChipLock" class="hidden text-[10px] text-[#ffd60a]" title="Perfil protegido con contraseña">🔒</span>
+        <button id="btnProfileSwitcher" type="button" class="w-9 h-9 p-0.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center transition-colors" title="Cambiar de perfil o bloquear (Ctrl+L)">
+          <span id="profileChipLogo" class="w-full h-full flex items-center justify-center rounded-lg overflow-hidden"></span>
         </button>
         <button id="btnOpenCommandPalette" type="button" class="h-9 px-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[#aeaeb2] hover:text-white inline-flex items-center gap-2 text-xs transition-colors" title="Búsqueda rápida y comandos (Ctrl+K)">
           <i data-lucide="search" class="w-3.5 h-3.5"></i>
@@ -2050,23 +2048,30 @@
           <div>
             <label class="block text-[10px] text-[#98989d] mb-1">Modelo Gemini</label>
             <select id="cfgModel" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code">
-              <option value="gemini-2.5-flash">gemini-2.5-flash (Recomendado)</option>
-              <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
-              <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash (Recomendado)</option>
+              <option value="gemini-3.6-flash">gemini-3.6-flash</option>
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Liviano)</option>
             </select>
           </div>
         </div>
+        <div class="pt-2.5 border-t border-white/10 flex flex-wrap items-center gap-2">
+          <button id="btnOptLoginExtCrm" type="button" class="cu-btn-secondary px-3 py-1.5 text-[11px] font-medium inline-flex items-center gap-1.5">
+            <i data-lucide="globe" class="w-3.5 h-3.5 text-[#64d2ff]"></i><span>Iniciar sesión en CRM Externo</span>
+          </button>
+          <button id="btnOptLoginFb" type="button" class="cu-btn-secondary px-3 py-1.5 text-[11px] font-medium inline-flex items-center gap-1.5">
+            <i data-lucide="store" class="w-3.5 h-3.5 text-[#0a84ff]"></i><span>Iniciar sesión en Facebook Marketplace</span>
+          </button>
+        </div>
       </div>
 
-      <!-- CRMs EXTERNOS (v1.6.1-nightly.1: Adinco, Tokko, Xintel, etc.) -->
+      <!-- CRMs EXTERNOS (Adinco, Tokko, Xintel, etc.) -->
       <div id="cfgExternalCrmsCard" data-opt-group="identidad" class="cu-elevated p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">CRMs Externos (Ventana con sesión guardada)</span>
-          <span class="text-[10px] text-[#8e8e93]">0 MB hasta que los abrís</span>
         </div>
-        <div id="cfgExternalCrmPresets" class="flex flex-wrap gap-1.5"></div>
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
-          <input id="cfgExtCrmName" type="text" placeholder="Nombre (ej.: Adinco)" class="cu-input sm:col-span-3 px-2.5 py-1.5 text-xs" />
+          <input id="cfgExtCrmName" type="text" list="dlExternalCrmNames" placeholder="Nombre (ej.: Adinco)" class="cu-input sm:col-span-3 px-2.5 py-1.5 text-xs" />
+          <datalist id="dlExternalCrmNames"></datalist>
           <input id="cfgExtCrmUrl" type="url" placeholder="URL de acceso de tu inmobiliaria" class="cu-input sm:col-span-5 px-2.5 py-1.5 text-xs font-mono-code" />
           <input id="cfgExtCrmNotes" type="text" placeholder="Nota breve (opcional)" class="cu-input sm:col-span-2 px-2.5 py-1.5 text-xs" />
           <button id="btnAddExternalCrm" type="button" class="cu-btn-secondary sm:col-span-2 px-2.5 py-1.5 text-xs font-semibold">Agregar</button>
@@ -2405,7 +2410,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.1-nightly.4</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.1-nightly.5</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>

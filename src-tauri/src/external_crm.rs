@@ -64,12 +64,19 @@ mod desktop_impl {
     /// - Pestañas para capturar `target="_blank"` y `window.open()` (Adinco/Xintel)
     /// - Barra de progreso animada al iniciar sesión / cambiar de página
     /// - Botón "Apagar CRM Externo" para cerrar y liberar RAM al instante
+    const CLOSE_SENTINEL_HOST: &str = "hadron-close-crm.local";
+
+    /// Barra superior Cupertino conectada estilo HADRON dentro de la ventana CRM:
+    /// - Pestañas conectadas con título fijo independiente, clic con ruedita y Ctrl+W
+    /// - Barra de progreso más gruesa (4px) y prefetch en hover para navegación ágil
+    /// - Botón "Apagar CRM Externo" interceptado por Rust (`on_navigation`) para liberar 100% RAM
     fn build_crm_tabs_init_script() -> &'static str {
         r#"(function(){
   if (window !== window.top || window.__hadronCrmTabsInit) return;
   window.__hadronCrmTabsInit = true;
-  const KEY = '__hadron_crm_tabs_v1';
-  const BAR_H = 42;
+  const KEY = '__hadron_crm_tabs_v2';
+  const BAR_H = 44;
+  const CLOSE_URL = 'https://hadron-close-crm.local/poweroff';
 
   function loadTabs() {
     try {
@@ -78,14 +85,14 @@ mod desktop_impl {
     } catch (_) { return []; }
   }
   function saveTabs(tabs) {
-    try { sessionStorage.setItem(KEY, JSON.stringify(tabs.slice(-10))); } catch (_) {}
+    try { sessionStorage.setItem(KEY, JSON.stringify(tabs.slice(-12))); } catch (_) {}
   }
   function shortTitle(url, fallback) {
-    if (fallback && fallback.trim() && fallback.trim() !== url) return fallback.trim().slice(0, 26);
+    if (fallback && fallback.trim() && fallback.trim() !== url) return fallback.trim().slice(0, 28);
     try {
       const u = new URL(url);
       const seg = u.pathname.split('/').filter(Boolean).pop();
-      return (seg ? decodeURIComponent(seg) : u.hostname.replace(/^www\./, '')).slice(0, 26);
+      return (seg ? decodeURIComponent(seg) : u.hostname.replace(/^www\./, '')).slice(0, 28);
     } catch (_) { return 'Pestaña'; }
   }
 
@@ -93,13 +100,18 @@ mod desktop_impl {
   const curUrl = location.href;
   let activeIdx = tabs.findIndex(t => t.url === curUrl);
   if (activeIdx === -1) {
-    tabs.push({ url: curUrl, title: shortTitle(curUrl, document.title) });
-    if (tabs.length > 10) tabs.shift();
+    tabs.push({ id: 't_' + Date.now(), url: curUrl, title: shortTitle(curUrl, document.title), titleLocked: false });
+    if (tabs.length > 12) tabs.shift();
     activeIdx = tabs.length - 1;
     saveTabs(tabs);
   }
 
-  function openInTab(rawUrl) {
+  function closeCrmWindow() {
+    showLoading();
+    location.href = CLOSE_URL;
+  }
+
+  function openInTab(rawUrl, switchNow) {
     if (!rawUrl || /^javascript:/i.test(rawUrl)) return;
     let abs = rawUrl;
     try { abs = new URL(rawUrl, location.href).href; } catch (_) {}
@@ -107,19 +119,59 @@ mod desktop_impl {
     tabs = loadTabs();
     const existing = tabs.findIndex(t => t.url === abs);
     if (existing === -1) {
-      tabs.push({ url: abs, title: shortTitle(abs, '') });
-      if (tabs.length > 10) tabs.shift();
+      tabs.push({ id: 't_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), url: abs, title: shortTitle(abs, ''), titleLocked: false });
+      if (tabs.length > 12) tabs.shift();
       saveTabs(tabs);
     }
-    showLoading();
-    location.href = abs;
+    if (switchNow !== false) {
+      showLoading();
+      location.href = abs;
+    } else {
+      renderTabs();
+      prefetchUrl(abs);
+    }
   }
 
-  // Interceptar window.open y enlaces target="_blank" (soluciona propiedades en Adinco)
+  function closeTabAt(idx) {
+    tabs = loadTabs();
+    if (idx < 0 || idx >= tabs.length) return;
+    if (tabs.length <= 1) {
+      closeCrmWindow();
+      return;
+    }
+    const cur = location.href;
+    const removed = tabs.splice(idx, 1)[0];
+    saveTabs(tabs);
+    if (removed && removed.url === cur && tabs.length) {
+      showLoading();
+      location.href = tabs[Math.max(0, idx - 1)].url;
+    } else {
+      renderTabs();
+    }
+  }
+
+  // Prefetch liviano al pasar el mouse sobre enlaces para que el cambio de página sea más ágil
+  const prefetched = new Set();
+  function prefetchUrl(u) {
+    if (!u || prefetched.has(u) || prefetched.size > 24 || !/^https?:/i.test(u)) return;
+    prefetched.add(u);
+    try {
+      const link = document.createElement('link');
+      link.rel = 'prefetch';
+      link.href = u;
+      (document.head || document.documentElement).appendChild(link);
+    } catch (_) {}
+  }
+  document.addEventListener('mouseover', function(ev) {
+    const a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+    if (a && a.href && /^https?:/i.test(a.href)) prefetchUrl(a.href);
+  }, { passive: true, capture: true });
+
+  // Interceptar window.open y enlaces target="_blank"
   const nativeOpen = window.open;
   window.open = function(u) {
     if (typeof u === 'string' && u.trim()) {
-      openInTab(u.trim());
+      openInTab(u.trim(), true);
       return window;
     }
     return nativeOpen ? nativeOpen.apply(window, arguments) : null;
@@ -134,13 +186,57 @@ mod desktop_impl {
     if (target === '_blank' || target === 'new' || ev.ctrlKey || ev.metaKey) {
       ev.preventDefault();
       ev.stopPropagation();
-      openInTab(a.href);
+      openInTab(a.href, true);
     } else {
       showLoading();
     }
   }, true);
 
+  // Clic con la ruedita del mouse (botón central) abre el enlace en otra pestaña
+  document.addEventListener('auxclick', function(ev) {
+    if (ev.button !== 1) return;
+    const a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+    if (!a) return;
+    const href = a.getAttribute('href') || '';
+    if (!href || href.startsWith('#') || /^javascript:/i.test(href)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    openInTab(a.href, false);
+  }, true);
+
   document.addEventListener('submit', function() { showLoading(); }, true);
+
+  // Atajos de teclado: Ctrl+W cerrar pestaña, Ctrl+R recargar, Alt+Flechas navegar, Ctrl+Tab cambiar pestaña
+  document.addEventListener('keydown', function(ev) {
+    const k = (ev.key || '').toLowerCase();
+    if ((ev.ctrlKey || ev.metaKey) && k === 'w') {
+      ev.preventDefault();
+      tabs = loadTabs();
+      const idx = tabs.findIndex(t => t.url === location.href);
+      closeTabAt(idx === -1 ? 0 : idx);
+    } else if ((ev.ctrlKey || ev.metaKey) && k === 'r') {
+      ev.preventDefault();
+      showLoading();
+      location.reload();
+    } else if (ev.altKey && ev.key === 'ArrowLeft') {
+      ev.preventDefault();
+      showLoading();
+      history.back();
+    } else if (ev.altKey && ev.key === 'ArrowRight') {
+      ev.preventDefault();
+      showLoading();
+      history.forward();
+    } else if (ev.ctrlKey && ev.key === 'Tab') {
+      ev.preventDefault();
+      tabs = loadTabs();
+      if (tabs.length > 1) {
+        const idx = tabs.findIndex(t => t.url === location.href);
+        const next = ev.shiftKey ? (idx - 1 + tabs.length) % tabs.length : (idx + 1) % tabs.length;
+        showLoading();
+        location.href = tabs[next].url;
+      }
+    }
+  }, true);
 
   let host = null;
   let shadow = null;
@@ -153,15 +249,17 @@ mod desktop_impl {
     if (loaderEl) loaderEl.classList.remove('loading');
   }
 
-  function renderTabs() {
+  function renderTabs(captureTitleNow) {
     if (!shadow) return;
     const strip = shadow.getElementById('hc-tabs');
     if (!strip) return;
     tabs = loadTabs();
     const cur = location.href;
     const idx = tabs.findIndex(t => t.url === cur);
-    if (idx !== -1 && document.title) {
+    // Solo fija el título de ESTA pestaña una vez cargada para no pisar títulos ajenos
+    if (idx !== -1 && captureTitleNow && document.title && document.title.trim()) {
       tabs[idx].title = shortTitle(cur, document.title);
+      tabs[idx].titleLocked = true;
       saveTabs(tabs);
     }
     strip.innerHTML = '';
@@ -178,20 +276,16 @@ mod desktop_impl {
         const x = document.createElement('span');
         x.className = 'hc-tab-x';
         x.textContent = '×';
-        x.title = 'Cerrar pestaña';
+        x.title = 'Cerrar pestaña (Ctrl+W)';
         x.addEventListener('click', (e) => {
           e.stopPropagation();
-          tabs.splice(i, 1);
-          saveTabs(tabs);
-          if (t.url === cur && tabs.length) {
-            showLoading();
-            location.href = tabs[Math.max(0, i - 1)].url;
-          } else {
-            renderTabs();
-          }
+          closeTabAt(i);
         });
         btn.appendChild(x);
       }
+      btn.addEventListener('auxclick', (e) => {
+        if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closeTabAt(i); }
+      });
       btn.addEventListener('click', () => {
         if (t.url !== cur) {
           showLoading();
@@ -211,31 +305,33 @@ mod desktop_impl {
     shadow.innerHTML = `
       <style>
         *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
-        .bar{height:${BAR_H}px;background:#1c1c1e;border-bottom:1px solid rgba(255,255,255,.12);display:flex;align-items:center;gap:6px;padding:0 10px;color:#f5f5f7;user-select:none;position:relative;}
-        .nav{display:flex;gap:4px;flex-shrink:0;}
+        .bar{height:${BAR_H}px;background:#1c1c1e;border-bottom:1px solid rgba(255,255,255,.14);display:flex;align-items:flex-end;gap:8px;padding:0 10px;color:#f5f5f7;user-select:none;position:relative;}
+        .nav{display:flex;gap:4px;flex-shrink:0;align-self:center;}
         .btn{height:28px;padding:0 9px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#e5e5ea;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;}
         .btn:hover{background:rgba(255,255,255,.14);color:#fff;}
-        .tabs{display:flex;align-items:center;gap:4px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;}
+        .tabs{display:flex;align-items:flex-end;gap:3px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;height:100%;padding-top:8px;}
         .tabs::-webkit-scrollbar{display:none;}
-        .hc-tab{height:28px;max-width:190px;padding:0 9px;border-radius:8px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.04);color:#aeaeb2;font-size:11.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;flex-shrink:0;}
-        .hc-tab.active{background:rgba(10,132,255,.22);border-color:rgba(10,132,255,.55);color:#fff;font-weight:600;}
+        .hc-tab{height:35px;max-width:210px;padding:0 11px;border-radius:10px 10px 0 0;border:1px solid rgba(255,255,255,.08);border-bottom:none;background:rgba(255,255,255,.04);color:#aeaeb2;font-size:11.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;flex-shrink:0;transition:background .12s,color .12s;}
+        .hc-tab:hover{background:rgba(255,255,255,.09);color:#fff;}
+        .hc-tab.active{background:#2c2c2e;border-color:rgba(10,132,255,.65);color:#fff;font-weight:600;box-shadow:inset 0 2px 0 #0a84ff;margin-bottom:-1px;height:36px;}
         .hc-tab-lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-        .hc-tab-x{opacity:.7;font-weight:700;padding:0 2px;border-radius:4px;}
-        .hc-tab-x:hover{opacity:1;background:rgba(255,69,58,.3);color:#fff;}
-        .off{background:rgba(255,69,58,.18);border-color:rgba(255,69,58,.45);color:#ff6961;font-weight:600;flex-shrink:0;}
+        .hc-tab-x{opacity:.7;font-weight:700;padding:0 3px;border-radius:4px;}
+        .hc-tab-x:hover{opacity:1;background:rgba(255,69,58,.32);color:#fff;}
+        .off{align-self:center;background:rgba(255,69,58,.18);border-color:rgba(255,69,58,.45);color:#ff6961;font-weight:600;flex-shrink:0;}
         .off:hover{background:rgba(255,69,58,.32);color:#fff;}
-        .loader{position:absolute;left:0;right:0;bottom:0;height:2px;background:transparent;overflow:hidden;pointer-events:none;}
-        .loader.loading::after{content:"";position:absolute;top:0;left:-40%;width:40%;height:100%;background:#0a84ff;animation:hcSlide 1s infinite ease-in-out;}
-        @keyframes hcSlide{0%{left:-40%}100%{left:100%}}
+        .loader{position:absolute;left:0;right:0;bottom:0;height:4px;background:transparent;overflow:hidden;pointer-events:none;z-index:2;}
+        .loader.loading{background:rgba(10,132,255,.16);}
+        .loader.loading::after{content:"";position:absolute;top:0;left:-42%;width:42%;height:100%;background:linear-gradient(90deg,#0a84ff,#64d2ff,#0a84ff);box-shadow:0 0 10px rgba(10,132,255,.75);animation:hcSlide .95s infinite ease-in-out;}
+        @keyframes hcSlide{0%{left:-42%}100%{left:100%}}
       </style>
       <div class="bar">
         <div class="nav">
-          <button id="hc-back" class="btn" title="Atrás">←</button>
-          <button id="hc-fwd" class="btn" title="Adelante">→</button>
-          <button id="hc-reload" class="btn" title="Recargar">↻</button>
+          <button id="hc-back" class="btn" title="Atrás (Alt+←)">←</button>
+          <button id="hc-fwd" class="btn" title="Adelante (Alt+→)">→</button>
+          <button id="hc-reload" class="btn" title="Recargar (Ctrl+R)">↻</button>
         </div>
         <div id="hc-tabs" class="tabs"></div>
-        <button id="hc-poweroff" class="btn off" title="Cerrar CRM externo y liberar toda la RAM">Apagar CRM Externo</button>
+        <button id="hc-poweroff" class="btn off" title="Apagar CRM externo y liberar RAM">Apagar CRM Externo</button>
         <div id="hc-loader" class="loader loading"></div>
       </div>
     `;
@@ -245,19 +341,19 @@ mod desktop_impl {
     shadow.getElementById('hc-back').addEventListener('click', () => { showLoading(); history.back(); });
     shadow.getElementById('hc-fwd').addEventListener('click', () => { showLoading(); history.forward(); });
     shadow.getElementById('hc-reload').addEventListener('click', () => { showLoading(); location.reload(); });
-    shadow.getElementById('hc-poweroff').addEventListener('click', () => { window.close(); });
-    renderTabs();
+    shadow.getElementById('hc-poweroff').addEventListener('click', () => { closeCrmWindow(); });
+    renderTabs(false);
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => { mountBar(); renderTabs(); });
+    document.addEventListener('DOMContentLoaded', () => { mountBar(); renderTabs(false); });
   } else {
     mountBar();
-    renderTabs();
+    renderTabs(false);
   }
-  window.addEventListener('load', () => { mountBar(); renderTabs(); hideLoading(); });
+  window.addEventListener('load', () => { mountBar(); renderTabs(true); hideLoading(); });
   window.addEventListener('beforeunload', () => { showLoading(); });
-  setTimeout(() => { mountBar(); hideLoading(); }, 4500);
+  setTimeout(() => { mountBar(); renderTabs(true); hideLoading(); }, 4500);
 })();"#
     }
 
@@ -294,6 +390,7 @@ mod desktop_impl {
         std::fs::create_dir_all(&session_dir)
             .map_err(|e| format!("No se pudo preparar la carpeta de sesión del CRM externo: {e}"))?;
 
+        let app_for_nav = app.clone();
         let mut builder = WebviewWindowBuilder::new(
             app,
             EXTERNAL_CRM_WINDOW_LABEL,
@@ -303,6 +400,16 @@ mod desktop_impl {
         .data_directory(session_dir)
         .disable_drag_drop_handler()
         .initialization_script(build_crm_tabs_init_script())
+        .on_navigation(move |nav_url| {
+            if nav_url.host_str() == Some(CLOSE_SENTINEL_HOST) {
+                let app_close = app_for_nav.clone();
+                std::thread::spawn(move || {
+                    let _ = close_external_crm(&app_close);
+                });
+                return false;
+            }
+            true
+        })
         .resizable(true);
 
         // 3. Igualar el tamaño y posición de la ventana principal de HADRON para integrarse en bloques

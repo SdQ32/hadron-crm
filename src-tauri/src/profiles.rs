@@ -31,6 +31,10 @@ pub struct ProfileEntry {
     pub name: String,
     #[serde(default = "default_profile_color")]
     pub color: String,
+    #[serde(default = "default_profile_bg_color")]
+    pub bg_color: String,
+    #[serde(default)]
+    pub logo_seed: u32,
     #[serde(default = "default_profile_icon")]
     pub icon: String,
     #[serde(default)]
@@ -61,8 +65,30 @@ fn default_profile_color() -> String {
     "#0a84ff".to_string()
 }
 
+fn default_profile_bg_color() -> String {
+    "#111827".to_string()
+}
+
 fn default_profile_icon() -> String {
     "building-2".to_string()
+}
+
+pub fn generate_random_logo_seed() -> (u32, String, String) {
+    let nanos = Local::now().timestamp_nanos_opt().unwrap_or(1337) as u64;
+    let mixed = nanos.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    let seed = ((mixed >> 16) as u32).max(1);
+    let palettes: &[(&str, &str)] = &[
+        ("#38bdf8", "#0f172a"),
+        ("#34d399", "#06281e"),
+        ("#a78bfa", "#1e1438"),
+        ("#fb923c", "#2a160c"),
+        ("#f472b6", "#2c1024"),
+        ("#22d3ee", "#082530"),
+        ("#fbbf24", "#271d09"),
+        ("#60a5fa", "#111d36"),
+    ];
+    let (fg, bg) = palettes[(seed as usize) % palettes.len()];
+    (seed, fg.to_string(), bg.to_string())
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -184,7 +210,9 @@ pub fn load_or_init_registry(ws_root: &Path, cfg: &HadronConfig) -> Result<Profi
     let principal = ProfileEntry {
         id: DEFAULT_PROFILE_ID.to_string(),
         name: default_name,
-        color: "#0a84ff".to_string(),
+        color: "#38bdf8".to_string(),
+        bg_color: "#0f172a".to_string(),
+        logo_seed: 101,
         icon: "building-2".to_string(),
         encrypted: false,
         salt_hex: None,
@@ -531,6 +559,12 @@ pub fn lock_active_session(ws_root: &Path, cfg: &HadronConfig) -> Result<usize, 
     Ok(sealed)
 }
 
+pub fn clear_profile_from_ram(profile_id: &str) {
+    if let Ok(mut g) = session_lock().lock() {
+        g.unlocked_passwords.remove(profile_id);
+    }
+}
+
 pub fn serialize_profile_public(entry: &ProfileEntry, ws_root: &Path, is_active: bool) -> Value {
     let root = profile_data_root(ws_root, entry);
     let unlocked = !entry.encrypted || is_profile_unlocked_in_ram(&entry.id);
@@ -546,6 +580,8 @@ pub fn serialize_profile_public(entry: &ProfileEntry, ws_root: &Path, is_active:
         "id": entry.id,
         "name": entry.name,
         "color": entry.color,
+        "bg_color": entry.bg_color,
+        "logo_seed": entry.logo_seed,
         "icon": entry.icon,
         "encrypted": entry.encrypted,
         "unlocked": unlocked,
@@ -580,6 +616,18 @@ pub fn load_backup_history(ws_root: &Path) -> Vec<BackupHistoryEntry> {
         .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default()
+}
+
+pub fn remove_profile_from_backup_history(ws_root: &Path, profile_id: &str) {
+    let p = backups_index_path(ws_root);
+    if let Ok(raw) = fs::read_to_string(&p) {
+        if let Ok(mut list) = serde_json::from_str::<Vec<BackupHistoryEntry>>(&raw) {
+            list.retain(|item| item.profile_id != profile_id);
+            if let Ok(updated) = serde_json::to_string_pretty(&list) {
+                let _ = fs::write(&p, updated);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

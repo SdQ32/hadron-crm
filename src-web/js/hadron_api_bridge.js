@@ -226,19 +226,20 @@
 
   async function callGeminiWithFallback(nativeFetch, apiKey, preferredModel, prompt, allowSearch) {
     const rawPref = String(preferredModel || '').trim();
-    const isRetired = !rawPref || /^gemini-2\.0-/i.test(rawPref) || /^gemini-3\.5-/i.test(rawPref);
-    const cleanPref = isRetired ? 'gemini-2.5-flash' : rawPref;
+    const isRetired = !rawPref || /^gemini-2\.(0|5)-/i.test(rawPref);
+    const cleanPref = isRetired ? 'gemini-3.8-flash' : rawPref;
     const baseModels = [
       cleanPref,
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite'
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3.5-flash-lite'
     ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
     const attempts = [];
     if (allowSearch) {
       attempts.push({ model: baseModels[0], useSearch: true });
-      if (baseModels[0] !== 'gemini-2.5-flash') {
-        attempts.push({ model: 'gemini-2.5-flash', useSearch: true });
+      if (baseModels[0] !== 'gemini-3.8-flash') {
+        attempts.push({ model: 'gemini-3.8-flash', useSearch: true });
       }
     }
     for (const m of baseModels) {
@@ -292,7 +293,7 @@
     const state = await window.__TAURI__.core.invoke('cmd_load_state', {});
     const cfg = (state && state.config) || {};
     const apiKey = (cfg.gemini_api_key || '').trim();
-    const model = (cfg.gemini_model || 'gemini-2.5-flash').trim();
+    const model = (cfg.gemini_model || 'gemini-3.8-flash').trim();
     if (!apiKey) {
       throw new Error('Configurá tu API Key de Gemini en Opciones para depurar fichas con IA.');
     }
@@ -334,7 +335,7 @@
     const state = await window.__TAURI__.core.invoke('cmd_load_state', {});
     const cfg = (state && state.config) || {};
     const apiKey = (cfg.gemini_api_key || '').trim();
-    const model = (cfg.gemini_model || 'gemini-2.5-flash').trim();
+    const model = (cfg.gemini_model || 'gemini-3.8-flash').trim();
     if (!apiKey) {
       throw new Error('Configurá tu API Key de Gemini en Opciones para analizar estrategias con IA.');
     }
@@ -1100,9 +1101,19 @@
                 } catch (_) {}
               }
               if (res.config.needs_workspace_setup && !res.config.is_mobile) {
-                showFirstRunWorkspaceModal(res.config.default_workspace_dir || res.config.workspace_dir);
+                if (window.HadronProfiles && typeof window.HadronProfiles.openOnboarding === 'function') {
+                  window.HadronProfiles.openOnboarding(res.config, 'welcome');
+                } else {
+                  showFirstRunWorkspaceModal(res.config.default_workspace_dir || res.config.workspace_dir);
+                }
               } else if (res.config.needs_profile_setup) {
-                setTimeout(() => showBrokerProfileSetupModal(res.config), 250);
+                setTimeout(() => {
+                  if (window.HadronProfiles && typeof window.HadronProfiles.openOnboarding === 'function') {
+                    window.HadronProfiles.openOnboarding(res.config, 'identity');
+                  } else {
+                    showBrokerProfileSetupModal(res.config);
+                  }
+                }, 250);
               }
             }
 

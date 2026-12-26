@@ -35,6 +35,18 @@ pub fn get_fb_hud_payload() -> Value {
     res
 }
 
+pub fn confirm_fb_login_and_go_marketplace(app: &tauri::AppHandle) -> Result<Value, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        desktop_impl::confirm_fb_login_and_go_marketplace(app)
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(json!({ "status": "ok", "unsupported": true }))
+    }
+}
+
 pub fn default_fb_marketplace_url() -> String {
     concat!("https", "://", "www.facebook.com/marketplace/create/item").to_string()
 }
@@ -94,10 +106,61 @@ mod desktop_impl {
         }
     }
 
+    const HUD_HEIGHT: f64 = 58.0;
+
+    fn sync_hud_to_fb_window(app: &AppHandle) {
+        let (Some(fb), Some(hud)) = (
+            app.get_webview_window(FB_MARKETPLACE_WINDOW_LABEL),
+            app.get_webview_window(FB_HUD_WINDOW_LABEL),
+        ) else {
+            return;
+        };
+        let scale = fb.scale_factor().unwrap_or(1.0).max(1.0);
+        if let (Ok(pos), Ok(size)) = (fb.outer_position(), fb.outer_size()) {
+            let x = pos.x as f64 / scale;
+            let y = ((pos.y as f64 / scale) - HUD_HEIGHT - 2.0).max(4.0);
+            let w = (size.width as f64 / scale).max(520.0);
+            let _ = hud.set_size(tauri::LogicalSize::new(w, HUD_HEIGHT));
+            let _ = hud.set_position(tauri::LogicalPosition::new(x, y));
+        }
+    }
+
+    fn fb_login_marker_path(app: &AppHandle) -> Option<std::path::PathBuf> {
+        WorkspaceStorage::for_app(app)
+            .ok()
+            .map(|st| st.root.join("webview_sessions").join("facebook").join("fb_logged_in.flag"))
+    }
+
+    pub fn confirm_fb_login_and_go_marketplace(app: &AppHandle) -> Result<Value, String> {
+        if let Some(marker) = fb_login_marker_path(app) {
+            if let Some(parent) = marker.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(&marker, b"ok");
+        }
+        let mut cur = super::get_fb_hud_payload();
+        if let Some(obj) = cur.as_object_mut() {
+            obj.insert("needsLogin".into(), json!(false));
+        }
+        set_fb_hud_payload(Some(cur));
+        let target = super::default_fb_marketplace_url();
+        if let (Some(fb), Ok(parsed)) = (
+            app.get_webview_window(FB_MARKETPLACE_WINDOW_LABEL),
+            tauri::Url::parse(&target),
+        ) {
+            let _ = fb.navigate(parsed);
+            let _ = fb.set_focus();
+        }
+        if let Some(hud) = app.get_webview_window(FB_HUD_WINDOW_LABEL) {
+            let _ = hud.emit("hadron-fb-hud-refresh", json!({ "ok": true }));
+        }
+        Ok(json!({ "status": "ok", "url": target }))
+    }
+
     fn open_or_update_hud(app: &AppHandle, win_w: f64, pos_x: f64, pos_y: f64) {
-        let hud_h = 64.0;
-        let hud_y = (pos_y - hud_h - 8.0).max(12.0);
+        let hud_y = (pos_y - HUD_HEIGHT - 2.0).max(4.0);
         if let Some(existing_hud) = app.get_webview_window(FB_HUD_WINDOW_LABEL) {
+            sync_hud_to_fb_window(app);
             let _ = existing_hud.emit("hadron-fb-hud-refresh", json!({ "ok": true }));
             let _ = existing_hud.unminimize();
             let _ = existing_hud.show();
@@ -109,7 +172,7 @@ mod desktop_impl {
             WebviewUrl::App("fb_hud.html".into()),
         )
         .title("HADRON · Pasos Facebook Marketplace")
-        .inner_size(win_w, hud_h)
+        .inner_size(win_w, HUD_HEIGHT)
         .position(pos_x, hud_y)
         .always_on_top(true)
         .decorations(false)
@@ -133,14 +196,20 @@ mod desktop_impl {
         url: Option<String>,
         payload: Option<Value>,
     ) -> Result<Value, String> {
-        set_fb_hud_payload(payload);
+        let needs_login = fb_login_marker_path(app).map(|p| !p.exists()).unwrap_or(true);
+        let mut enriched = payload.unwrap_or_else(|| json!({}));
+        if let Some(obj) = enriched.as_object_mut() {
+            obj.insert("needsLogin".into(), json!(needs_login));
+        }
+        set_fb_hud_payload(Some(enriched));
+
         let clean_url = sanitize_fb_marketplace_url(url.as_deref())?;
         let parsed_url = tauri::Url::parse(&clean_url)
             .map_err(|e| format!("URL de Facebook Marketplace inválida: {e}"))?;
         let win_title = "HADRON · Facebook Marketplace";
         let (win_w, win_h, pos_x, pos_y) = compute_layout(app);
 
-        // 1. Reutilizar la ventana existente y refrescar la barra HUD flotante
+        // 1. Reutilizar la ventana existente y refrescar la barra HUD acoplada
         if let Some(existing) = app.get_webview_window(FB_MARKETPLACE_WINDOW_LABEL) {
             if url.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false) {
                 existing
@@ -154,7 +223,8 @@ mod desktop_impl {
             return Ok(json!({
                 "status": "ok",
                 "reused": true,
-                "url": clean_url
+                "url": clean_url,
+                "needs_login": needs_login
             }));
         }
 
@@ -179,20 +249,28 @@ mod desktop_impl {
         .build()
         .map_err(|e| format!("No se pudo abrir la ventana de Facebook Marketplace: {e}"))?;
 
-        let app_for_close = app.clone();
-        fb_win.on_window_event(move |event| {
-            if matches!(
-                event,
-                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
-            ) {
-                if let Some(hud) = app_for_close.get_webview_window(FB_HUD_WINDOW_LABEL) {
+        let app_for_ev = app.clone();
+        fb_win.on_window_event(move |event| match event {
+            tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed => {
+                if let Some(hud) = app_for_ev.get_webview_window(FB_HUD_WINDOW_LABEL) {
                     let _ = hud.destroy();
                 }
             }
+            tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                sync_hud_to_fb_window(&app_for_ev);
+            }
+            tauri::WindowEvent::Focused(true) => {
+                sync_hud_to_fb_window(&app_for_ev);
+                if let Some(hud) = app_for_ev.get_webview_window(FB_HUD_WINDOW_LABEL) {
+                    let _ = hud.show();
+                }
+            }
+            _ => {}
         });
 
-        // 4. Mini-barra HUD flotante nativa encima de Facebook (fuera del DOM de Facebook)
+        // 4. Barra HUD acoplada magnéticamente encima de Facebook (fuera del DOM de Facebook)
         open_or_update_hud(app, win_w, pos_x, pos_y);
+        sync_hud_to_fb_window(app);
 
         append_structured_log(
             &st.log_file(),

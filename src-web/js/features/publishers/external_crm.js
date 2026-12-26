@@ -228,20 +228,25 @@
   }
 
   function bindStaticEvents() {
-    const presetWrap = document.getElementById('cfgExternalCrmPresets');
-    if (presetWrap && !presetWrap.dataset.bound) {
-      presetWrap.dataset.bound = '1';
-      presetWrap.innerHTML = PRESET_NAMES.map(
-        (name) =>
-          `<button type="button" data-crm-preset="${esc(name)}" class="px-2 py-0.5 rounded-md text-[10.5px] bg-white/5 hover:bg-white/10 text-[#d1d1d6] border border-white/10 transition">${esc(name)}</button>`
-      ).join('');
-      presetWrap.querySelectorAll('[data-crm-preset]').forEach((btn) => {
-        btn.addEventListener('click', () => {
+    const dl = document.getElementById('dlExternalCrmNames');
+    if (dl && !dl.dataset.populated) {
+      dl.dataset.populated = '1';
+      dl.innerHTML = PRESET_NAMES.map((name) => `<option value="${esc(name)}"></option>`).join('');
+    }
+
+    const optLoginBtn = document.getElementById('btnOptLoginExtCrm');
+    if (optLoginBtn && !optLoginBtn.dataset.bound) {
+      optLoginBtn.dataset.bound = '1';
+      optLoginBtn.addEventListener('click', () => {
+        if (profiles.length > 0) {
+          openExternalCrmWindow(profiles[0].base_url, profiles[0].name);
+        } else {
+          const card = document.getElementById('cfgExternalCrmsCard');
+          if (card && card.scrollIntoView) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
           const nameInp = document.getElementById('cfgExtCrmName');
-          const urlInp = document.getElementById('cfgExtCrmUrl');
-          if (nameInp) nameInp.value = btn.dataset.crmPreset || '';
-          if (urlInp) urlInp.focus();
-        });
+          if (nameInp) nameInp.focus();
+          showToast('Agregá primero la URL de tu CRM externo debajo para iniciar sesión.', 'info');
+        }
       });
     }
 
