@@ -868,6 +868,72 @@
       return { cmd: 'cmd_close_fb_marketplace', args: {} };
     }
 
+    // Selector de Perfiles, Separación Config/Datos y Cifrado (v1.7.0)
+    if (url === '/api/profiles/list' && m === 'GET') {
+      return { cmd: 'cmd_profiles_list', args: {} };
+    }
+    if (url === '/api/profiles/create' && m === 'POST') {
+      return {
+        cmd: 'cmd_profiles_create',
+        args: {
+          name: String((bodyObj && bodyObj.name) || '').trim(),
+          color: (bodyObj && bodyObj.color) ? String(bodyObj.color) : null,
+          icon: (bodyObj && bodyObj.icon) ? String(bodyObj.icon) : null,
+          password: (bodyObj && bodyObj.password) ? String(bodyObj.password) : null,
+          agencyOverride: (bodyObj && bodyObj.agency_override) ? String(bodyObj.agency_override) : null,
+          credentialOverride: (bodyObj && bodyObj.credential_override) ? String(bodyObj.credential_override) : null
+        }
+      };
+    }
+    if (url === '/api/profiles/select' && m === 'POST') {
+      return {
+        cmd: 'cmd_profiles_select',
+        args: {
+          profileId: String((bodyObj && bodyObj.profile_id) || '').trim(),
+          password: (bodyObj && bodyObj.password) ? String(bodyObj.password) : null
+        }
+      };
+    }
+    if (url === '/api/profiles/lock' && m === 'POST') {
+      return { cmd: 'cmd_profiles_lock', args: {} };
+    }
+    if (url === '/api/profiles/update' && m === 'POST') {
+      return {
+        cmd: 'cmd_profiles_update_meta',
+        args: {
+          profileId: String((bodyObj && bodyObj.profile_id) || '').trim(),
+          name: (bodyObj && bodyObj.name != null) ? String(bodyObj.name) : null,
+          color: (bodyObj && bodyObj.color != null) ? String(bodyObj.color) : null,
+          icon: (bodyObj && bodyObj.icon != null) ? String(bodyObj.icon) : null,
+          agencyOverride: (bodyObj && bodyObj.agency_override != null) ? String(bodyObj.agency_override) : null,
+          credentialOverride: (bodyObj && bodyObj.credential_override != null) ? String(bodyObj.credential_override) : null,
+          autoLockMinutes: (bodyObj && bodyObj.auto_lock_minutes != null) ? Number(bodyObj.auto_lock_minutes) : null
+        }
+      };
+    }
+    if (url === '/api/profiles/password' && m === 'POST') {
+      return {
+        cmd: 'cmd_profiles_set_password',
+        args: {
+          profileId: String((bodyObj && bodyObj.profile_id) || '').trim(),
+          currentPassword: (bodyObj && bodyObj.current_password) ? String(bodyObj.current_password) : null,
+          newPassword: (bodyObj && bodyObj.new_password) ? String(bodyObj.new_password) : null
+        }
+      };
+    }
+    if (url === '/api/profiles/delete' && m === 'POST') {
+      return {
+        cmd: 'cmd_profiles_delete',
+        args: {
+          profileId: String((bodyObj && bodyObj.profile_id) || '').trim(),
+          confirmName: String((bodyObj && bodyObj.confirm_name) || '').trim()
+        }
+      };
+    }
+    if (url === '/api/profiles/backups' && m === 'GET') {
+      return { cmd: 'cmd_profiles_backup_history', args: {} };
+    }
+
     return null;
   }
 

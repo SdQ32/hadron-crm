@@ -185,8 +185,13 @@
         </div>
       </nav>
 
-      <!-- Right HUD Controls: Command Palette (Ctrl+K), Right Rail Toggle & Options -->
+      <!-- Right HUD Controls: Profile Switcher, Command Palette (Ctrl+K), Right Rail Toggle & Options -->
       <div class="flex items-center justify-end gap-2">
+        <button id="btnProfileSwitcher" type="button" class="h-9 px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white inline-flex items-center gap-2 text-xs transition-colors" title="Cambiar de perfil o bloquear (Ctrl+L)">
+          <span id="profileChipDot" class="w-2 h-2 rounded-full bg-[#0a84ff] shrink-0"></span>
+          <span id="profileChipName" class="max-w-[110px] truncate text-[11px] font-medium">Principal</span>
+          <span id="profileChipLock" class="hidden text-[10px] text-[#ffd60a]" title="Perfil protegido con contraseña">🔒</span>
+        </button>
         <button id="btnOpenCommandPalette" type="button" class="h-9 px-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[#aeaeb2] hover:text-white inline-flex items-center gap-2 text-xs transition-colors" title="Búsqueda rápida y comandos (Ctrl+K)">
           <i data-lucide="search" class="w-3.5 h-3.5"></i>
           <span class="hidden md:inline text-[11px]">Buscar</span>
@@ -2400,7 +2405,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.1-nightly.3</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.1-nightly.4</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>
@@ -2433,5 +2438,6 @@
   <script src="./js/hadron_v160_scraper_queue.js"></script>
   <script src="./js/features/publishers/external_crm.js"></script>
   <script src="./js/features/publishers/facebook_assistant.js"></script>
+  <script src="./js/features/profiles/profile_manager.js"></script>
 </body>
 </html>

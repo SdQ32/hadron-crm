@@ -514,6 +514,9 @@ pub fn restore_manual_backup_bytes(
             vault_key_salt_hex: current_cfg.vault_key_salt_hex,
             vault_key_check_hash: current_cfg.vault_key_check_hash,
             external_crms: restored_cfg.external_crms.or(current_cfg.external_crms),
+            active_profile_id: current_cfg.active_profile_id,
+            remember_last_profile: current_cfg.remember_last_profile,
+            profile_auto_lock_minutes: current_cfg.profile_auto_lock_minutes,
         };
         if WorkspaceStorage::save_config(app_handle, &merged_cfg).is_ok() {
             config_restored = true;
@@ -1005,6 +1008,9 @@ pub fn restore_selective_backup_bytes(
                 vault_key_salt_hex: current_cfg.vault_key_salt_hex,
                 vault_key_check_hash: current_cfg.vault_key_check_hash,
                 external_crms: restored_cfg.external_crms.or(current_cfg.external_crms),
+                active_profile_id: current_cfg.active_profile_id,
+                remember_last_profile: current_cfg.remember_last_profile,
+                profile_auto_lock_minutes: current_cfg.profile_auto_lock_minutes,
             };
             if WorkspaceStorage::save_config(app_handle, &merged_cfg).is_ok() {
                 config_restored = true;

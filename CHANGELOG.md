@@ -1,3 +1,12 @@
+## [1.6.1-nightly.4] - 2026-12-26
+### Selector de Perfiles, Separación Configuración/Datos, Cifrado `HENC1` y Specs `v1.7.0`
+- **Specs oficiales en `docs/specs/`**: creados `SPEC_01_CRITERIOS_Y_ARQUITECTURA_v1.7.md`, `SPEC_02_SELECTOR_PERFILES_Y_CIFRADO.md` y `SPEC_03_REFACTOR_FRONTEND_PROGRESIVO.md`.
+- **Auditoría recursiva (`scripts/audit_hadron.py`)**: Anillos 1 y 3 actualizados a `os.walk()` para auditar subcarpetas modulares de `src-web/js/` (`core/`, `features/`, `ui/`) y `src-tauri/src/`.
+- **Selector de Perfiles y Cifrado en Reposo (`src-tauri/src/profiles.rs`, `src-web/js/features/profiles/profile_manager.js`)**:
+  - Separación entre **Rama Global** (`global/profiles_registry.json`, `global/backups_index.json`, tema, clave Gemini, CRMs externos) y **Rama por Perfil** (`profiles/<id>/` con su propia `cartera.db`, `propiedades/`, `notas/` y `backups/`), migrando de forma transparente `v1.6.x` al perfil **Principal** sin mover fotos ni romper rutas.
+  - Contraseña opcional por perfil usando el motor `HENC1` (cifra `cartera.db`, notas `.md` y fotos al bloquear o cambiar de perfil) + **Código de Recuperación Único** (`HADRON-XXXX-XXXX-XXXX`) y bloqueo rápido `Ctrl+L` / por inactividad (5, 15 o 30 min).
+  - Backups conscientes del perfil: los perfiles protegidos cifran automáticamente sus backups `.zip` y registran el historial en `global/backups_index.json`.
+
 ## [1.6.1-nightly.3] - 2026-12-26
 ### Correcciones críticas de QA, CRMs con pestañas y HUD flotante de Facebook Marketplace
 - **Reutilización real de carpeta de datos (`commands.rs`, `storage.rs`)**: `cmd_pick_folder` ahora importa `datos_sistema/hadron_config.json` (datos empresariales, API Key de Gemini y CRMs externos) **antes** de guardar el nuevo puntero de carpeta, evitando repetir el asistente inicial.

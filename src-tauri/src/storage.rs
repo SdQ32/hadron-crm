@@ -70,6 +70,12 @@ pub struct HadronConfig {
     pub vault_key_check_hash: Option<String>,
     #[serde(default)]
     pub external_crms: Option<Vec<ExternalCrmProfile>>,
+    #[serde(default)]
+    pub active_profile_id: Option<String>,
+    #[serde(default)]
+    pub remember_last_profile: Option<bool>,
+    #[serde(default)]
+    pub profile_auto_lock_minutes: Option<u32>,
 }
 
 impl HadronConfig {
@@ -345,11 +351,15 @@ impl WorkspaceStorage {
     }
 
     pub fn for_app(app: &tauri::AppHandle) -> Result<Self, String> {
-        let (root, _, needs_setup) = Self::resolve_workspace_for_app(app);
+        let (ws_root, cfg, needs_setup) = Self::resolve_workspace_for_app(app);
         if needs_setup {
             return Err("Workspace pendiente de configuración inicial.".into());
         }
-        Self::new(root)
+        let (profile_root, _entry, locked) = crate::profiles::resolve_active_profile_root(&ws_root, &cfg)?;
+        if locked {
+            return Err(crate::profiles::PROFILE_LOCKED_ERR.into());
+        }
+        Self::new(profile_root)
     }
 
     pub fn empty_state_payload(workspace_dir: &Path) -> Value {

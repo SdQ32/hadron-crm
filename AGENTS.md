@@ -37,6 +37,7 @@
 | `security.rs` | Cifrado de bóveda/backups y utilidades criptográficas |
 | `external_crm.rs` | Ventana CRM externo con sesión persistente, pestañas (`target="_blank"`), carga visual y Apagar CRM |
 | `fb_assistant.rs` | Facebook Marketplace con drag&drop nativo + mini-barra HUD flotante aislada (`hadron_fb_hud`) |
+| `profiles.rs` | Perfiles múltiples, separación Config Global vs Datos, cifrado en reposo `HENC1` y código de recuperación |
 
 ### Instaladores y CI
 | Archivo | Responsabilidad |
