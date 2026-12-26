@@ -2988,3 +2988,26 @@ pub async fn cmd_close_external_crm(app: tauri::AppHandle) -> Result<Value, Stri
     .await
     .map_err(|e| format!("Error cerrando ventana de CRM externo: {e}"))
 }
+
+#[tauri::command]
+pub async fn cmd_open_fb_marketplace(
+    app: tauri::AppHandle,
+    url: Option<String>,
+) -> Result<Value, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::fb_assistant::open_fb_marketplace(&app_clone, url)
+    })
+    .await
+    .map_err(|e| format!("Error abriendo Facebook Marketplace: {e}"))?
+}
+
+#[tauri::command]
+pub async fn cmd_close_fb_marketplace(app: tauri::AppHandle) -> Result<Value, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::fb_assistant::close_fb_marketplace(&app_clone)
+    })
+    .await
+    .map_err(|e| format!("Error cerrando Facebook Marketplace: {e}"))
+}

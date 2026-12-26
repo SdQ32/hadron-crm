@@ -1,3 +1,9 @@
+## [1.6.1-nightly.2] - 2026-12-26
+### Eje B — Asistente Human-in-the-Loop para Facebook Marketplace
+- **Ventana secundaria nativa anti-bloqueo** (`src-tauri/src/fb_assistant.rs`): abre Facebook Marketplace en WebView2 nativo con sesión persistente (`webview_sessions/facebook`), cero inyección de JavaScript en el DOM de Facebook, posicionamiento lateral derecho, instancia única reutilizable y destrucción completa al cerrar para liberar toda la RAM.
+- **Asistente guiado de 5 pasos** (`src-web/js/features/publishers/facebook_assistant.js`): copia rápida con progreso visual (`0/5` → `5/5`) de título, precio numérico, descripción depurada, generador local determinístico de etiquetas (tags) y apertura directa de la carpeta de fotos para arrastrar manualmente.
+- **Cierre y seguimiento integrados**: pegado rápido del link publicado (`mpFbLink`), marcado automático como `Publicado` con la fecha de hoy (`mpDate`) y creación en 1 clic de tarea de renovación/seguimiento a 7 días en el Calendario (`tasks`).
+
 ## [1.6.1-nightly.1] - 2026-12-24
 ### Eje A — Integración de CRMs Externos + Saneamiento Base (`v1.6.1` → `v1.7.0`)
 - **Ventana secundaria persistente para CRMs argentinos** (`src-tauri/src/external_crm.rs`): apertura bajo demanda (0 MB en reposo) para Adinco, Tokko Broker, Xintel, KiteProp, MapaProp o 2clics, con sesión/cookies guardadas en `webview_sessions/crm_externo`, reutilización de ventana única, posicionamiento lateral derecho y liberación total de RAM al cerrar.

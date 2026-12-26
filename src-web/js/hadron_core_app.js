@@ -802,6 +802,9 @@
         if (window.HadronExternalCrm && typeof window.HadronExternalCrm.syncPropertyBridge === 'function') {
           window.HadronExternalCrm.syncPropertyBridge(prop);
         }
+        if (window.HadronFbAssistant && typeof window.HadronFbAssistant.syncProperty === 'function') {
+          window.HadronFbAssistant.syncProperty(prop);
+        }
         document.getElementById('fDescription').value = prop.description || '';
         document.getElementById('fValuationNotes').value = prop.valuationNotes || '';
         const segNotesEl = document.getElementById('segValuationNotes');

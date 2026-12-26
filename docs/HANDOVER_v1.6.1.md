@@ -114,6 +114,6 @@ Facebook bloquea cuentas rápidamente ante señales de automatización DOM (`dis
 
 ## 4. Secuencia sugerida de sprints para `v1.6.1`
 1. **Sprint 1 (Higiene + Base — Completado):** `.gitignore` (`Microsoft/`), actualización de `AGENTS.md` con Contratos de Datos, carpeta `src-web/js/features/publishers/` y horizonte ajustado a `v1.7.0`.
-2. **Sprint 2 (Eje A — CRMs Externos):** `external_crm.rs`, `HadronConfig.external_crms`, UI en Opciones + barra "Puente CRM" + prueba real con Adinco.
-3. **Sprint 3 (Eje B — Facebook Marketplace):** `fb_assistant.rs`, barra guiada de 5 pasos + generador de tags + apertura de carpeta de fotos + cierre de seguimiento en Calendario.
+2. **Sprint 2 (Eje A — CRMs Externos — Completado en `v1.6.1-nightly.1`):** `external_crm.rs`, `HadronConfig.external_crms`, UI en Opciones + menú `CRMs Externos` + barra "Puente CRM".
+3. **Sprint 3 (Eje B — Facebook Marketplace — Completado en `v1.6.1-nightly.2`):** `fb_assistant.rs`, barra guiada de 5 pasos + generador local de tags + apertura de carpeta de fotos + cierre de seguimiento en Calendario a 7 días.
 4. **Sprint 4 (QA + Release):** Auditoría `5/5`, prueba Windows + verificación de no-regresión en Android, cierre de `v1.6.1`.

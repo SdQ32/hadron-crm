@@ -854,6 +854,19 @@
       return { cmd: 'cmd_close_external_crm', args: {} };
     }
 
+    // Asistente Human-in-the-Loop para Facebook Marketplace (v1.6.1-nightly.2)
+    if (url === '/api/fb-marketplace/open' && m === 'POST') {
+      return {
+        cmd: 'cmd_open_fb_marketplace',
+        args: {
+          url: (bodyObj && bodyObj.url) ? String(bodyObj.url).trim() : null
+        }
+      };
+    }
+    if (url === '/api/fb-marketplace/close' && m === 'POST') {
+      return { cmd: 'cmd_close_fb_marketplace', args: {} };
+    }
+
     return null;
   }
 
