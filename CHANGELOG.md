@@ -1,3 +1,11 @@
+## [1.6.1-nightly.3] - 2026-12-26
+### Correcciones críticas de QA, CRMs con pestañas y HUD flotante de Facebook Marketplace
+- **Reutilización real de carpeta de datos (`commands.rs`, `storage.rs`)**: `cmd_pick_folder` ahora importa `datos_sistema/hadron_config.json` (datos empresariales, API Key de Gemini y CRMs externos) **antes** de guardar el nuevo puntero de carpeta, evitando repetir el asistente inicial.
+- **Gemini sin modelos retirados (`hadron_api_bridge.js`, `index.html`)**: eliminados `gemini-2.0-flash` y `gemini-2.0-flash-lite` de la cascada de fallback y del selector de Opciones; cualquier perfil heredado se normaliza automáticamente a `gemini-2.5-flash`.
+- **Persistencia de CRMs Externos + Pestañas + Indicador de carga (`external_crm.rs`, `external_crm.js`)**: corregida la hidratación al reiniciar HADRON; la ventana del CRM ahora iguala el tamaño de HADRON, intercepta enlaces `target="_blank"` / `window.open()` (fichas de Adinco) en pestañas reales, muestra barra de carga animada al iniciar sesión/navegar y ofrece el botón **Apagar CRM Externo** para destruir la ventana y liberar 100% de la RAM.
+- **Facebook Marketplace: arrastre nativo de fotos + HUD flotante de 5 pasos (`fb_assistant.rs`, `fb_hud.html`, `facebook_assistant.js`)**: activado `disable_drag_drop_handler()` para permitir arrastrar fotos directo desde el Explorador de Windows hacia Facebook; los 5 pasos (copiando `mpSaleTitle` *"Título de venta"*, precio, descripción, tags y apertura de carpeta de fotos + **Deshacer / Rehacer paso**) ahora viven en una mini-barra flotante nativa (`hadron_fb_hud`) completamente fuera del DOM de Facebook (0% riesgo de bloqueo).
+- **Limpieza de interfaz**: eliminados el bloque de vínculo CRM en *Datos y Documentación*, la barra *Puente CRM* y los campos duplicados en *Ficha de Publicación*, ubicando el Asistente Facebook Marketplace compacto al pie.
+
 ## [1.6.1-nightly.2] - 2026-12-26
 ### Eje B — Asistente Human-in-the-Loop para Facebook Marketplace
 - **Ventana secundaria nativa anti-bloqueo** (`src-tauri/src/fb_assistant.rs`): abre Facebook Marketplace en WebView2 nativo con sesión persistente (`webview_sessions/facebook`), cero inyección de JavaScript en el DOM de Facebook, posicionamiento lateral derecho, instancia única reutilizable y destrucción completa al cerrar para liberar toda la RAM.

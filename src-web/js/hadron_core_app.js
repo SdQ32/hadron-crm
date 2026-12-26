@@ -317,7 +317,9 @@
             setVal('cfgBaseUrl', c.base_url || '');
             setVal('cfgAgencyPrefix', c.agency_code_prefix || '');
             setVal('cfgApiKey', c.gemini_api_key || '');
-            setVal('cfgModel', (c.gemini_model && c.gemini_model !== 'gemini-3.5-flash-lite') ? c.gemini_model : 'gemini-2.5-flash');
+            const rawModel = String(c.gemini_model || '').trim();
+            const safeModel = (rawModel && !/^gemini-2\.0-/i.test(rawModel) && !/^gemini-3\.5-/i.test(rawModel)) ? rawModel : 'gemini-2.5-flash';
+            setVal('cfgModel', safeModel);
             setVal('cfgAutosave', c.autosave_seconds || 30);
             if (c.broker_agency !== undefined && c.broker_agency !== null && String(c.broker_agency).trim()) {
               setVal('cfgBrokerAgency', c.broker_agency);
@@ -332,8 +334,9 @@
               if (cb) cb.checked = c.pdf_include_broker;
               localStorage.setItem('hadron_pdf_include_broker', c.pdf_include_broker ? 'true' : 'false');
             }
+            window.__hadronInitialExternalCrms = Array.isArray(c.external_crms) ? c.external_crms : [];
             if (window.HadronExternalCrm && typeof window.HadronExternalCrm.syncFromConfig === 'function') {
-              window.HadronExternalCrm.syncFromConfig(c.external_crms || []);
+              window.HadronExternalCrm.syncFromConfig(window.__hadronInitialExternalCrms);
             }
           };
           window.HadronApplyConfigToUi = applyConfigToUi;
@@ -795,13 +798,6 @@
         document.getElementById('fServices').value = prop.services || '';
         document.getElementById('fUrl').value = prop.url || '';
         document.getElementById('fAgent').value = prop.agent || '';
-        const extUrlEl = document.getElementById('fExternalCrmUrl');
-        if (extUrlEl) extUrlEl.value = prop.externalCrmUrl || '';
-        const extCodeEl = document.getElementById('fExternalCrmCode');
-        if (extCodeEl) extCodeEl.value = prop.externalCrmCode || '';
-        if (window.HadronExternalCrm && typeof window.HadronExternalCrm.syncPropertyBridge === 'function') {
-          window.HadronExternalCrm.syncPropertyBridge(prop);
-        }
         if (window.HadronFbAssistant && typeof window.HadronFbAssistant.syncProperty === 'function') {
           window.HadronFbAssistant.syncProperty(prop);
         }
@@ -2451,7 +2447,7 @@
       });
 
       [['mpStatus','mpStatus'],['mpNumericPrice','mpNumericPrice'],['mpDate','mpDate'],['mpTitle','mpTitle'],['mpPostText','postText'],['mpFbLink','mpFbLink'],['mpNotes','mpNotes'],
-       ['fCode','code'],['fPrice','price'],['fAddress','address'],['fBetween','betweenStreets'],['fLocation','location'],['fSurfaces','surfaces'],['fFeatures','features'],['fServices','services'],['fUrl','url'],['fExternalCrmUrl','externalCrmUrl'],['fExternalCrmCode','externalCrmCode'],['fAgent','agent'],['fDescription','description'],['fValuationNotes','valuationNotes']].forEach(([id, key]) => {
+       ['fCode','code'],['fPrice','price'],['fAddress','address'],['fBetween','betweenStreets'],['fLocation','location'],['fSurfaces','surfaces'],['fFeatures','features'],['fServices','services'],['fUrl','url'],['fAgent','agent'],['fDescription','description'],['fValuationNotes','valuationNotes']].forEach(([id, key]) => {
         const fieldEl = document.getElementById(id); if (!fieldEl) return;
         fieldEl.addEventListener('input', e => {
           const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;

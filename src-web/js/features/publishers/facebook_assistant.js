@@ -1,22 +1,12 @@
-// HADRON CRM v1.6.1-nightly.2 — Eje B: Asistente Human-in-the-Loop para Facebook Marketplace
-// Regla anti-bloqueo: cero scripts inyectados en Facebook, cero automatización DOM.
-// Flujo guiado en 5 pasos (copia en 1 clic + carpeta de fotos + cierre con recordatorio a 7 días).
+// HADRON CRM v1.6.1-nightly.3 — Eje B: Asistente Human-in-the-Loop para Facebook Marketplace
+// Regla anti-bloqueo: cero scripts inyectados en Facebook. Los 5 pasos (con deshacer/rehacer)
+// viven en la mini-barra HUD flotante nativa (`fb_hud.html`) encima de la ventana de Facebook.
 (function () {
   if (window.__hadronFbAssistantInit) return;
   window.__hadronFbAssistantInit = true;
 
   let currentProp = null;
   let fbWindowOpen = false;
-  let completedSteps = new Set();
-  let activeStep = 1;
-
-  function esc(str) {
-    return String(str == null ? '' : str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
 
   function showToast(msg, type) {
     if (window.HadronApp && typeof window.HadronApp.toast === 'function') {
@@ -44,10 +34,14 @@
     return `${yyyy}-${mm}-${dd}`;
   }
 
-  function resolveTitle(prop) {
+  // Prioriza "Título de venta (destacado en portales y fichas)" (`mpSaleTitle` / `prop.saleTitle`)
+  function resolveSaleTitle(prop) {
     if (!prop) return '';
-    const manual = (document.getElementById('mpTitle')?.value || prop.mpTitle || '').trim();
-    if (manual) return manual;
+    const saleEl = document.getElementById('mpSaleTitle');
+    const saleVal = (saleEl && saleEl.value ? saleEl.value : prop.saleTitle || '').trim();
+    if (saleVal) return saleVal;
+    const pubVal = (document.getElementById('mpTitle')?.value || prop.mpTitle || '').trim();
+    if (pubVal) return pubVal;
     return [prop.propertyType, prop.operationType ? `en ${prop.operationType}` : '', prop.address || prop.location]
       .filter(Boolean)
       .join(' · ')
@@ -62,8 +56,7 @@
     const ars = Number(prop.priceArs) || 0;
     if (usd > 0) return String(Math.round(usd));
     if (ars > 0) return String(Math.round(ars));
-    const digits = String(prop.price || '').replace(/[^\d]/g, '');
-    return digits;
+    return String(prop.price || '').replace(/[^\d]/g, '');
   }
 
   function resolveDescription(prop) {
@@ -73,7 +66,6 @@
     return String(prop.description || '').trim();
   }
 
-  // Generador determinístico local de etiquetas (tags) para Marketplace
   function buildMarketplaceTags(prop) {
     if (!prop) return [];
     const rawTokens = [];
@@ -111,7 +103,6 @@
       if (combinedText.includes(kw)) pushClean(kw);
     });
 
-    // Deduplicación preservando orden (normalizando acentos para evitar "balcon" + "balcón")
     const seen = new Set();
     const out = [];
     for (const tok of rawTokens) {
@@ -125,81 +116,34 @@
     return out;
   }
 
-  async function copyToClipboard(text) {
-    const val = String(text || '').trim();
-    if (!val) return false;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(val);
-      return true;
-    }
-    const ta = document.createElement('textarea');
-    ta.value = val;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand('copy');
-    ta.remove();
-    return true;
+  function buildHudPayload(prop) {
+    return {
+      code: (prop && prop.code) || '',
+      saleTitle: resolveSaleTitle(prop),
+      price: resolveNumericPrice(prop),
+      description: resolveDescription(prop),
+      tags: buildMarketplaceTags(prop).join(', ')
+    };
   }
 
-  function updateStepUI() {
-    const progressEl = document.getElementById('fbAssistProgress');
-    if (progressEl) {
-      progressEl.textContent = `${completedSteps.size}/5`;
-    }
-    document.querySelectorAll('[data-fb-step]').forEach((btn) => {
-      const step = Number(btn.dataset.fbStep);
-      const isDone = completedSteps.has(step);
-      const isActive = step === activeStep && !isDone;
-      btn.classList.toggle('border-[#30d158]/60', isDone);
-      btn.classList.toggle('text-[#30d158]', isDone);
-      btn.classList.toggle('border-[#0a84ff]/70', isActive);
-      btn.classList.toggle('ring-1', isActive);
-      btn.classList.toggle('ring-[#0a84ff]/40', isActive);
-      const badge = btn.querySelector('[data-fb-step-icon]');
-      if (badge) {
-        badge.textContent = isDone ? '✓' : `${step}.`;
-      }
-    });
-
+  function updateCloseBtn() {
     const closeBtn = document.getElementById('btnFbAssistCloseWin');
     if (closeBtn) {
       closeBtn.classList.toggle('hidden', !fbWindowOpen || isMobileViewport());
     }
   }
 
-  function renderTagsPreview() {
-    const box = document.getElementById('fbAssistTagsPreview');
-    if (!box) return;
-    const tags = buildMarketplaceTags(currentProp);
-    if (!tags.length) {
-      box.innerHTML = '<span class="text-[10.5px] text-[#8e8e93]">Cargá tipología, localidad o características para generar etiquetas automáticas.</span>';
-      return;
-    }
-    box.innerHTML = tags
-      .map((t) => `<span class="px-2 py-0.5 rounded-full text-[10px] bg-white/5 border border-white/10 text-[#d1d1d6]">${esc(t)}</span>`)
-      .join('');
-  }
-
-  function markStepDone(stepNum) {
-    completedSteps.add(stepNum);
-    if (stepNum < 5) {
-      activeStep = stepNum + 1;
-    }
-    updateStepUI();
-  }
-
   async function openFacebookMarketplace() {
     if (isMobileViewport()) {
-      showToast('En Android podés copiar los 5 pasos desde acá y publicarlo en la app de Facebook.', 'info');
+      showToast('En Android podés copiar los textos desde esta ficha y publicarlos en la app de Facebook.', 'info');
       return;
     }
     try {
+      const payload = buildHudPayload(currentProp);
       const res = await fetch('/api/fb-marketplace/open', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({})
+        body: JSON.stringify({ payload })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.error) {
@@ -207,11 +151,11 @@
         return;
       }
       fbWindowOpen = true;
-      updateStepUI();
+      updateCloseBtn();
       showToast(
         data.reused
-          ? 'Facebook Marketplace enfocado en la ventana abierta.'
-          : 'Facebook Marketplace abierto (sesión guardada, sin scripts invasivos).',
+          ? 'Facebook Marketplace y barra de pasos actualizados.'
+          : 'Facebook Marketplace abierto con barra flotante de 5 pasos y arrastre de fotos activo.',
         'success'
       );
     } catch (err) {
@@ -228,58 +172,13 @@
       });
       const data = await res.json().catch(() => ({}));
       fbWindowOpen = false;
-      updateStepUI();
+      updateCloseBtn();
       if (data && data.closed) {
-        showToast('Ventana de Facebook Marketplace cerrada y memoria liberada.', 'success');
+        showToast('Facebook Marketplace y barra de pasos cerrados (RAM liberada).', 'success');
       }
     } catch (_err) {
       fbWindowOpen = false;
-      updateStepUI();
-    }
-  }
-
-  async function handleStepAction(stepNum) {
-    if (!currentProp) {
-      showToast('Seleccioná una propiedad primero.', 'info');
-      return;
-    }
-    try {
-      if (stepNum === 1) {
-        const title = resolveTitle(currentProp);
-        if (!title) return showToast('Cargá un título de publicación primero.', 'info');
-        await copyToClipboard(title);
-        markStepDone(1);
-        showToast('Paso 1 listo: título copiado.', 'success');
-      } else if (stepNum === 2) {
-        const price = resolveNumericPrice(currentProp);
-        if (!price) return showToast('Cargá el precio numérico primero.', 'info');
-        await copyToClipboard(price);
-        markStepDone(2);
-        showToast('Paso 2 listo: precio numérico copiado.', 'success');
-      } else if (stepNum === 3) {
-        const desc = resolveDescription(currentProp);
-        if (!desc) return showToast('Cargá o depurá el texto de publicación primero.', 'info');
-        await copyToClipboard(desc);
-        markStepDone(3);
-        showToast('Paso 3 listo: descripción copiada.', 'success');
-      } else if (stepNum === 4) {
-        const tags = buildMarketplaceTags(currentProp);
-        if (!tags.length) return showToast('No hay suficientes datos para generar etiquetas.', 'info');
-        await copyToClipboard(tags.join(', '));
-        markStepDone(4);
-        showToast(`Paso 4 listo: ${tags.length} etiquetas copiadas.`, 'success');
-      } else if (stepNum === 5) {
-        if (!currentProp.code) return showToast('La propiedad no tiene código asignado.', 'info');
-        const res = await fetch(`/api/property/${encodeURIComponent(currentProp.code)}/open-photos-folder`, {
-          method: 'POST'
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || data.error || 'No se pudo abrir la carpeta de fotos');
-        markStepDone(5);
-        showToast('Paso 5 listo: arrastrá las fotos desde la carpeta hacia Facebook.', 'success');
-      }
-    } catch (err) {
-      showToast(err && err.message ? err.message : 'No se pudo completar el paso.', 'error');
+      updateCloseBtn();
     }
   }
 
@@ -289,16 +188,12 @@
       return;
     }
     const app = window.HadronApp;
-    const linkInput = document.getElementById('fbAssistLinkInput');
-    const typedLink = (linkInput ? linkInput.value : '').trim();
+    const linkEl = document.getElementById('mpFbLink');
+    const typedLink = (linkEl ? linkEl.value : '').trim();
     const today = todayIsoLocal(0);
     const due7 = todayIsoLocal(7);
 
-    if (typedLink) {
-      currentProp.mpFbLink = typedLink;
-      const mpFbEl = document.getElementById('mpFbLink');
-      if (mpFbEl) mpFbEl.value = typedLink;
-    }
+    if (typedLink) currentProp.mpFbLink = typedLink;
     currentProp.mpStatus = 'Publicado';
     currentProp.mpDate = today;
 
@@ -307,7 +202,6 @@
     const dateEl = document.getElementById('mpDate');
     if (dateEl) dateEl.value = today;
 
-    // Agendar recordatorio de renovación/seguimiento a 7 días en el Calendario
     let taskCreated = false;
     if (app && app.state) {
       app.state.tasks = app.state.tasks || [];
@@ -347,16 +241,6 @@
   }
 
   function bindEvents() {
-    const toggleBtn = document.getElementById('btnToggleFbAssistant');
-    const bodyEl = document.getElementById('fbAssistantBody');
-    if (toggleBtn && bodyEl && !toggleBtn.dataset.bound) {
-      toggleBtn.dataset.bound = '1';
-      toggleBtn.addEventListener('click', () => {
-        const isHidden = bodyEl.classList.toggle('hidden');
-        toggleBtn.textContent = isHidden ? 'Mostrar pasos' : 'Ocultar pasos';
-      });
-    }
-
     const openBtn = document.getElementById('btnFbAssistOpenWin');
     if (openBtn && !openBtn.dataset.bound) {
       openBtn.dataset.bound = '1';
@@ -369,28 +253,6 @@
       closeBtn.addEventListener('click', closeFacebookMarketplace);
     }
 
-    document.querySelectorAll('[data-fb-step]').forEach((btn) => {
-      if (btn.dataset.bound) return;
-      btn.dataset.bound = '1';
-      btn.addEventListener('click', () => {
-        handleStepAction(Number(btn.dataset.fbStep));
-      });
-    });
-
-    const linkInput = document.getElementById('fbAssistLinkInput');
-    if (linkInput && !linkInput.dataset.bound) {
-      linkInput.dataset.bound = '1';
-      linkInput.addEventListener('input', (e) => {
-        const val = e.target.value;
-        if (currentProp) currentProp.mpFbLink = val;
-        const mpFbEl = document.getElementById('mpFbLink');
-        if (mpFbEl && mpFbEl.value !== val) mpFbEl.value = val;
-        if (window.HadronApp && typeof window.HadronApp.markDirty === 'function') {
-          window.HadronApp.markDirty();
-        }
-      });
-    }
-
     const finishBtn = document.getElementById('btnFbAssistFinish');
     if (finishBtn && !finishBtn.dataset.bound) {
       finishBtn.dataset.bound = '1';
@@ -400,19 +262,9 @@
 
   window.HadronFbAssistant = {
     syncProperty(prop) {
-      const changed = !currentProp || !prop || currentProp.id !== prop.id;
       currentProp = prop || null;
-      if (changed) {
-        completedSteps = new Set();
-        activeStep = 1;
-      }
       bindEvents();
-      const linkInput = document.getElementById('fbAssistLinkInput');
-      if (linkInput) {
-        linkInput.value = (currentProp && currentProp.mpFbLink) || '';
-      }
-      renderTagsPreview();
-      updateStepUI();
+      updateCloseBtn();
     },
     buildTags: buildMarketplaceTags,
     open: openFacebookMarketplace,
@@ -422,10 +274,10 @@
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
       bindEvents();
-      updateStepUI();
+      updateCloseBtn();
     });
   } else {
     bindEvents();
-    updateStepUI();
+    updateCloseBtn();
   }
 })();

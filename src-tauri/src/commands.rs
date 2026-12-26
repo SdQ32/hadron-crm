@@ -2613,6 +2613,7 @@ pub async fn cmd_pick_folder(app: tauri::AppHandle) -> Result<Value, String> {
                 let mut cfg = WorkspaceStorage::load_config(&app);
                 cfg.workspace_dir = Some(p_str.clone());
                 cfg.first_run_configured = Some(true);
+                let _ = WorkspaceStorage::import_workspace_config_if_present(&p, &mut cfg);
                 WorkspaceStorage::save_config(&app, &cfg)?;
                 let st = WorkspaceStorage::new(p)?;
                 append_structured_log(
@@ -2993,10 +2994,11 @@ pub async fn cmd_close_external_crm(app: tauri::AppHandle) -> Result<Value, Stri
 pub async fn cmd_open_fb_marketplace(
     app: tauri::AppHandle,
     url: Option<String>,
+    payload: Option<Value>,
 ) -> Result<Value, String> {
     let app_clone = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        crate::fb_assistant::open_fb_marketplace(&app_clone, url)
+        crate::fb_assistant::open_fb_marketplace(&app_clone, url, payload)
     })
     .await
     .map_err(|e| format!("Error abriendo Facebook Marketplace: {e}"))?
@@ -3010,4 +3012,9 @@ pub async fn cmd_close_fb_marketplace(app: tauri::AppHandle) -> Result<Value, St
     })
     .await
     .map_err(|e| format!("Error cerrando Facebook Marketplace: {e}"))
+}
+
+#[tauri::command]
+pub fn cmd_fb_hud_get_payload() -> Result<Value, String> {
+    Ok(crate::fb_assistant::get_fb_hud_payload())
 }

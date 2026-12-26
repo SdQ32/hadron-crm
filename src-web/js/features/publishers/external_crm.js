@@ -1,13 +1,11 @@
-// HADRON CRM v1.6.1-nightly.1 — Eje A: Integración de CRMs Externos + Barra Puente CRM
-// Diseño Cupertino / Progressive Disclosure: 0 MB en reposo, copia en 1 clic con feedback visual
-// y liberación total de RAM al cerrar la ventana secundaria.
+// HADRON CRM v1.6.1-nightly.3 — Eje A: Gestión de CRMs Externos (Adinco, Tokko, Xintel, etc.)
+// Sesión persistente, pestañas integradas, indicador de carga y botón "Apagar CRM Externo" para liberar RAM.
 (function () {
   if (window.__hadronExternalCrmInit) return;
   window.__hadronExternalCrmInit = true;
 
   const PRESET_NAMES = ['Adinco', 'Tokko Broker', 'Xintel', 'KiteProp', 'MapaProp', '2clics'];
   let profiles = [];
-  let currentProp = null;
   let windowOpenFlag = false;
 
   function esc(str) {
@@ -19,71 +17,49 @@
   }
 
   function showToast(msg, type) {
-    if (typeof window.toast === 'function') {
-      window.toast(msg, type || 'info');
+    if (window.HadronApp && typeof window.HadronApp.toast === 'function') {
+      window.HadronApp.toast(msg, type || 'info');
       return;
     }
-    const box = document.getElementById('toastBox');
-    if (!box) return;
-    const el = document.createElement('div');
-    el.className = 'px-3 py-2 rounded-xl text-xs font-medium shadow-xl border backdrop-blur-md ' +
-      (type === 'error'
-        ? 'bg-[#ff453a]/20 border-[#ff453a]/40 text-[#ffd1ce]'
-        : type === 'success'
-          ? 'bg-[#30d158]/20 border-[#30d158]/40 text-[#d4f8dd]'
-          : 'bg-[#1c1c1e]/95 border-white/15 text-white');
-    el.textContent = msg;
-    box.appendChild(el);
-    setTimeout(() => { el.remove(); }, 3200);
+    if (typeof window.toast === 'function') {
+      window.toast(msg, type || 'info');
+    }
   }
 
   function isMobileViewport() {
     const html = document.documentElement;
     if (html && html.getAttribute('data-viewport') === 'mobile') return true;
-    return !!(window.state && window.state.config && window.state.config.is_mobile);
+    const st = window.HadronApp && window.HadronApp.state;
+    return !!(st && st.config && st.config.is_mobile);
   }
 
-  async function copyTextWithFeedback(text, btn) {
-    const val = String(text || '').trim();
-    if (!val) {
-      showToast('No hay contenido cargado en ese campo para copiar.', 'info');
-      return false;
+  function normalizeProfiles(list) {
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((x) => x && x.name && x.base_url)
+      .map((x, i) => ({
+        id: String(x.id || `crm_${i + 1}`),
+        name: String(x.name).trim(),
+        base_url: String(x.base_url).trim(),
+        notes: String(x.notes || '').trim()
+      }));
+  }
+
+  function hydrateFromExistingState() {
+    if (Array.isArray(window.__hadronInitialExternalCrms) && window.__hadronInitialExternalCrms.length) {
+      profiles = normalizeProfiles(window.__hadronInitialExternalCrms);
+      return;
     }
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(val);
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = val;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
-      }
-      if (btn) {
-        const origHtml = btn.dataset.origHtml || btn.innerHTML;
-        btn.dataset.origHtml = origHtml;
-        btn.innerHTML = '<span class="text-[#30d158] font-semibold">✓ Copiado</span>';
-        btn.classList.add('border-[#30d158]/50');
-        clearTimeout(btn._copyTimer);
-        btn._copyTimer = setTimeout(() => {
-          btn.innerHTML = origHtml;
-          btn.classList.remove('border-[#30d158]/50');
-        }, 1600);
-      }
-      return true;
-    } catch (_err) {
-      showToast('No se pudo copiar al portapapeles.', 'error');
-      return false;
+    const cfgList = window.HadronApp && window.HadronApp.state && window.HadronApp.state.config && window.HadronApp.state.config.external_crms;
+    if (Array.isArray(cfgList) && cfgList.length) {
+      profiles = normalizeProfiles(cfgList);
     }
   }
 
   async function openExternalCrmWindow(url, title) {
     const targetUrl = String(url || '').trim();
     if (!targetUrl) {
-      showToast('Cargá primero la URL de tu CRM externo en Opciones o en la ficha de la propiedad.', 'info');
+      showToast('Cargá primero la dirección de tu CRM externo en Opciones.', 'info');
       return;
     }
     if (isMobileViewport()) {
@@ -98,16 +74,15 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.error) {
-        showToast(data.error || 'No se pudo abrir la ventana del CRM externo.', 'error');
+        showToast(data.error || 'No se pudo abrir el CRM externo.', 'error');
         return;
       }
       windowOpenFlag = true;
       renderNavDropdown();
-      updateCloseButtonVisibility();
       showToast(
         data.reused
           ? 'CRM externo actualizado en la ventana abierta.'
-          : 'CRM externo abierto (tu sesión queda guardada).',
+          : 'CRM externo abierto con pestañas y sesión guardada.',
         'success'
       );
     } catch (err) {
@@ -125,33 +100,26 @@
       const data = await res.json().catch(() => ({}));
       windowOpenFlag = false;
       renderNavDropdown();
-      updateCloseButtonVisibility();
       if (data && data.closed) {
-        showToast('Ventana de CRM externo cerrada y memoria liberada.', 'success');
+        showToast('CRM externo apagado y memoria liberada.', 'success');
       }
     } catch (_err) {
       windowOpenFlag = false;
-      updateCloseButtonVisibility();
-    }
-  }
-
-  function updateCloseButtonVisibility() {
-    const btnClose = document.getElementById('btnBridgeCloseExternalCrm');
-    if (btnClose) {
-      btnClose.classList.toggle('hidden', !windowOpenFlag || isMobileViewport());
+      renderNavDropdown();
     }
   }
 
   async function persistProfilesNow() {
+    window.__hadronInitialExternalCrms = profiles.slice();
+    if (window.HadronApp && window.HadronApp.state && window.HadronApp.state.config) {
+      window.HadronApp.state.config.external_crms = profiles.slice();
+    }
     try {
-      const res = await fetch('/api/config', {
+      await fetch('/api/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ external_crms: profiles })
       });
-      if (res.ok && window.state && window.state.config) {
-        window.state.config.external_crms = profiles.slice();
-      }
     } catch (_err) {
       // Se persistirá también al pulsar "Aplicar cambios" en Opciones
     }
@@ -175,11 +143,11 @@
         );
       });
     }
-    if (windowOpenFlag && !isMobileViewport()) {
+    if (!isMobileViewport()) {
       rows.push(
-        `<button type="button" data-close-ext-crm="1" class="hadron-nav-dropdown-item text-[#ff9f0a]">` +
+        `<button type="button" data-close-ext-crm="1" class="hadron-nav-dropdown-item text-[#ff6961]">` +
           `<i data-lucide="power" class="w-3.5 h-3.5"></i>` +
-          `<span>Cerrar ventana CRM (liberar RAM)</span>` +
+          `<span>Apagar CRM Externo</span>` +
         `</button>`
       );
     }
@@ -222,7 +190,7 @@
     if (!listEl) return;
     if (!profiles.length) {
       listEl.innerHTML =
-        '<div class="text-[11px] text-[#8e8e93] py-1">Agregá la dirección de acceso de Adinco, Tokko, Xintel u otro portal para abrirlo en ventana propia con sesión guardada.</div>';
+        '<div class="text-[11px] text-[#8e8e93] py-1">Agregá la dirección de acceso de Adinco, Tokko, Xintel u otro portal para abrirlo con pestañas y sesión guardada.</div>';
       return;
     }
     listEl.innerHTML = profiles
@@ -257,31 +225,6 @@
         persistProfilesNow();
       });
     });
-  }
-
-  function formatPropertyPrice(prop) {
-    if (!prop) return '';
-    const usd = Number(prop.priceUsd) || 0;
-    const ars = Number(prop.priceArs) || 0;
-    if (usd > 0 && ars > 0) return `USD ${usd.toLocaleString('es-AR')} / ARS ${ars.toLocaleString('es-AR')}`;
-    if (usd > 0) return `USD ${usd.toLocaleString('es-AR')}`;
-    if (ars > 0) return `ARS ${ars.toLocaleString('es-AR')}`;
-    return String(prop.price || prop.mpNumericPrice || '').trim();
-  }
-
-  function formatPropertyAddress(prop) {
-    if (!prop) return '';
-    return [prop.address, prop.betweenStreets ? `(${prop.betweenStreets})` : '', prop.location]
-      .map((s) => String(s || '').trim())
-      .filter(Boolean)
-      .join(' · ');
-  }
-
-  function resolvePropertyTargetUrl(prop) {
-    const direct = String((prop && prop.externalCrmUrl) || '').trim();
-    if (direct) return { url: direct, title: (prop && prop.code ? `CRM · ${prop.code}` : 'CRM Externo') };
-    if (profiles.length > 0) return { url: profiles[0].base_url, title: profiles[0].name };
-    return { url: '', title: 'CRM Externo' };
   }
 
   function bindStaticEvents() {
@@ -324,103 +267,36 @@
         renderOptionsList();
         renderNavDropdown();
         persistProfilesNow();
-        showToast(`${name} agregado a tus CRMs externos.`, 'success');
+        showToast(`${name} guardado en tus CRMs externos.`, 'success');
       });
     }
-
-    const openPropBtn = document.getElementById('btnOpenPropExternalCrm');
-    if (openPropBtn && !openPropBtn.dataset.bound) {
-      openPropBtn.dataset.bound = '1';
-      openPropBtn.addEventListener('click', () => {
-        const urlInput = document.getElementById('fExternalCrmUrl');
-        const typedUrl = urlInput ? urlInput.value.trim() : '';
-        if (typedUrl) {
-          openExternalCrmWindow(typedUrl, currentProp && currentProp.code ? `CRM · ${currentProp.code}` : 'CRM Externo');
-          return;
-        }
-        const target = resolvePropertyTargetUrl(currentProp);
-        openExternalCrmWindow(target.url, target.title);
-      });
-    }
-
-    const bridgeOpenBtn = document.getElementById('btnBridgeOpenExternalCrm');
-    if (bridgeOpenBtn && !bridgeOpenBtn.dataset.bound) {
-      bridgeOpenBtn.dataset.bound = '1';
-      bridgeOpenBtn.addEventListener('click', () => {
-        const target = resolvePropertyTargetUrl(currentProp);
-        openExternalCrmWindow(target.url, target.title);
-      });
-    }
-
-    const bridgeCloseBtn = document.getElementById('btnBridgeCloseExternalCrm');
-    if (bridgeCloseBtn && !bridgeCloseBtn.dataset.bound) {
-      bridgeCloseBtn.dataset.bound = '1';
-      bridgeCloseBtn.addEventListener('click', () => { closeExternalCrmWindow(); });
-    }
-
-    document.querySelectorAll('[data-crm-bridge-copy]').forEach((btn) => {
-      if (btn.dataset.bound) return;
-      btn.dataset.bound = '1';
-      btn.addEventListener('click', () => {
-        if (!currentProp) {
-          showToast('Seleccioná una propiedad primero.', 'info');
-          return;
-        }
-        const field = btn.dataset.crmBridgeCopy;
-        let text = '';
-        if (field === 'code') text = currentProp.externalCrmCode || currentProp.code || '';
-        else if (field === 'address') text = formatPropertyAddress(currentProp);
-        else if (field === 'price') text = formatPropertyPrice(currentProp);
-        else if (field === 'surfaces') text = currentProp.surfaces || '';
-        else if (field === 'description') text = currentProp.postText || currentProp.description || '';
-        copyTextWithFeedback(text, btn);
-      });
-    });
   }
 
   window.HadronExternalCrm = {
     syncFromConfig(list) {
-      profiles = Array.isArray(list)
-        ? list
-            .filter((x) => x && x.name && x.base_url)
-            .map((x, i) => ({
-              id: String(x.id || `crm_${i + 1}`),
-              name: String(x.name).trim(),
-              base_url: String(x.base_url).trim(),
-              notes: String(x.notes || '').trim()
-            }))
-        : [];
+      profiles = normalizeProfiles(list);
+      window.__hadronInitialExternalCrms = profiles.slice();
       bindStaticEvents();
       renderOptionsList();
       renderNavDropdown();
-      updateCloseButtonVisibility();
     },
     getProfiles() {
       return profiles.slice();
-    },
-    syncPropertyBridge(prop) {
-      currentProp = prop || null;
-      bindStaticEvents();
-      const label = document.getElementById('bridgePropCodeBadge');
-      if (label) {
-        const codeTxt = currentProp ? (currentProp.externalCrmCode || currentProp.code || 'Sin código') : '—';
-        label.textContent = codeTxt;
-      }
-      updateCloseButtonVisibility();
     },
     open: openExternalCrmWindow,
     close: closeExternalCrmWindow
   };
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-      bindStaticEvents();
-      renderOptionsList();
-      renderNavDropdown();
-    });
-  } else {
+  function boot() {
+    hydrateFromExistingState();
     bindStaticEvents();
     renderOptionsList();
     renderNavDropdown();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
   }
 })();

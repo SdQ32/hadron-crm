@@ -35,7 +35,8 @@
 | `parser_media.rs` | Parseo de fichas/textos y gestión de fotos/archivos locales |
 | `text_cleaners.rs` | Limpieza y normalización de descripciones y textos inmobiliarios |
 | `security.rs` | Cifrado de bóveda/backups y utilidades criptográficas |
-| *(Plan `v1.6.1`)* | `external_crm.rs` (WebView persistente CRMs) y `fb_assistant.rs` (Facebook Marketplace) |
+| `external_crm.rs` | Ventana CRM externo con sesión persistente, pestañas (`target="_blank"`), carga visual y Apagar CRM |
+| `fb_assistant.rs` | Facebook Marketplace con drag&drop nativo + mini-barra HUD flotante aislada (`hadron_fb_hud`) |
 
 ### Instaladores y CI
 | Archivo | Responsabilidad |
@@ -62,7 +63,8 @@
 | `js/hadron_v150_sync_hub.js` | UI minimalista Paquete `.ZIP` + LAN Wi-Fi + P2P + Diff Preview |
 | `js/hadron_spellcheck.js` | Diccionario personal sincronizado (`spell_custom_dict`) |
 | `js/hadron_v6_calendar.js` | Renderizado grilla mensual y cronología |
-| `js/features/publishers/` | Nueva estructura modular por dominio (`v1.6.1` → `v1.7.0`): `external_crm.js` y `facebook_assistant.js` |
+| `fb_hud.html` | Mini-barra flotante nativa de 5 pasos (con deshacer/rehacer) para Facebook Marketplace |
+| `js/features/publishers/` | Estructura modular por dominio (`v1.6.1` → `v1.7.0`): `external_crm.js` y `facebook_assistant.js` |
 
 ## 4. Contratos de Datos (Campos Canónicos)
 

@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permisos locales para HADRON v1.0.0 (ventanas, diálogos, apertura de archivos y notificaciones)",
-  "windows": ["main"],
+  "windows": ["main", "hadron_fb_hud"],
   "permissions": [
     "core:default",
     "dialog:default",

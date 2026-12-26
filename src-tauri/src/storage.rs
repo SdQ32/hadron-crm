@@ -260,7 +260,10 @@ impl WorkspaceStorage {
         } else {
             HadronConfig::default()
         };
-        if !Self::has_configured_profile(&cfg) {
+        let needs_ws_import = !Self::has_configured_profile(&cfg)
+            || cfg.gemini_api_key.as_deref().map(|s| s.trim().is_empty()).unwrap_or(true)
+            || cfg.external_crms.as_ref().map(|v| v.is_empty()).unwrap_or(true);
+        if needs_ws_import {
             let ws_path = cfg
                 .workspace_dir
                 .as_deref()

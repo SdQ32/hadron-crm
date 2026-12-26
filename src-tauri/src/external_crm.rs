@@ -1,12 +1,16 @@
-//! Ventana secundaria aislada con sesión persistente para CRMs externos (Adinco, Tokko, Xintel, etc.).
+//! Ventana secundaria aislada con sesión persistente, barra de pestañas y carga visual para CRMs externos
+//! (Adinco, Tokko Broker, Xintel, KiteProp, MapaProp, 2clics, etc.).
 //!
-//! Principios de diseño y rendimiento (`v1.6.1-nightly.1`):
+//! Principios de diseño y rendimiento (`v1.6.1-nightly.3`):
 //! - Creación 100% bajo demanda: consume 0 MB de RAM hasta que el usuario abre un CRM.
-//! - Instancia única reutilizable: al abrir otra ficha, navega la ventana existente sin multiplicar procesos WebView2.
-//! - Liberación total de RAM al cerrar: destruir la ventana libera los procesos WebView2 de inmediato,
-//!   manteniendo cookies y sesión guardadas en disco (`webview_sessions/crm_externo`).
-//! - Aislamiento estricto: el label `"hadron_external_crm"` NO está en `capabilities/default.json`
-//!   y NO inyecta scripts en el DOM del CRM externo.
+//! - Ocupa exactamente el mismo espacio/tamaño que la ventana principal de HADRON para integrarse en bloques.
+//! - Barra superior liviana en Shadow DOM (estética Cupertino) con:
+//!   - Indicador visual de carga al iniciar sesión o navegar.
+//!   - Pestañas reales que capturan enlaces `target="_blank"` y `window.open()` (soluciona fichas en Adinco).
+//!   - Botón "Apagar CRM Externo" que cierra y destruye la ventana, liberando 100% de la RAM de inmediato
+//!     mientras mantiene las cookies/sesión guardadas en disco (`webview_sessions/crm_externo`).
+//! - `disable_drag_drop_handler()` activado para permitir arrastrar archivos/fotos nativamente.
+//! - El label `"hadron_external_crm"` NO está en `capabilities/default.json` (cero acceso al IPC de Tauri).
 //! - Solo activo en escritorio (`not(android/ios)`). En Android compila un stub limpio.
 
 use serde_json::Value;
@@ -56,6 +60,207 @@ mod desktop_impl {
         }
     }
 
+    /// Barra superior Cupertino liviana dentro de la ventana CRM:
+    /// - Pestañas para capturar `target="_blank"` y `window.open()` (Adinco/Xintel)
+    /// - Barra de progreso animada al iniciar sesión / cambiar de página
+    /// - Botón "Apagar CRM Externo" para cerrar y liberar RAM al instante
+    fn build_crm_tabs_init_script() -> &'static str {
+        r#"(function(){
+  if (window !== window.top || window.__hadronCrmTabsInit) return;
+  window.__hadronCrmTabsInit = true;
+  const KEY = '__hadron_crm_tabs_v1';
+  const BAR_H = 42;
+
+  function loadTabs() {
+    try {
+      const parsed = JSON.parse(sessionStorage.getItem(KEY) || '[]');
+      return Array.isArray(parsed) ? parsed.filter(t => t && t.url) : [];
+    } catch (_) { return []; }
+  }
+  function saveTabs(tabs) {
+    try { sessionStorage.setItem(KEY, JSON.stringify(tabs.slice(-10))); } catch (_) {}
+  }
+  function shortTitle(url, fallback) {
+    if (fallback && fallback.trim() && fallback.trim() !== url) return fallback.trim().slice(0, 26);
+    try {
+      const u = new URL(url);
+      const seg = u.pathname.split('/').filter(Boolean).pop();
+      return (seg ? decodeURIComponent(seg) : u.hostname.replace(/^www\./, '')).slice(0, 26);
+    } catch (_) { return 'Pestaña'; }
+  }
+
+  let tabs = loadTabs();
+  const curUrl = location.href;
+  let activeIdx = tabs.findIndex(t => t.url === curUrl);
+  if (activeIdx === -1) {
+    tabs.push({ url: curUrl, title: shortTitle(curUrl, document.title) });
+    if (tabs.length > 10) tabs.shift();
+    activeIdx = tabs.length - 1;
+    saveTabs(tabs);
+  }
+
+  function openInTab(rawUrl) {
+    if (!rawUrl || /^javascript:/i.test(rawUrl)) return;
+    let abs = rawUrl;
+    try { abs = new URL(rawUrl, location.href).href; } catch (_) {}
+    if (!/^https?:/i.test(abs)) return;
+    tabs = loadTabs();
+    const existing = tabs.findIndex(t => t.url === abs);
+    if (existing === -1) {
+      tabs.push({ url: abs, title: shortTitle(abs, '') });
+      if (tabs.length > 10) tabs.shift();
+      saveTabs(tabs);
+    }
+    showLoading();
+    location.href = abs;
+  }
+
+  // Interceptar window.open y enlaces target="_blank" (soluciona propiedades en Adinco)
+  const nativeOpen = window.open;
+  window.open = function(u) {
+    if (typeof u === 'string' && u.trim()) {
+      openInTab(u.trim());
+      return window;
+    }
+    return nativeOpen ? nativeOpen.apply(window, arguments) : null;
+  };
+
+  document.addEventListener('click', function(ev) {
+    const a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+    if (!a) return;
+    const href = a.getAttribute('href') || '';
+    if (!href || href.startsWith('#') || /^javascript:/i.test(href)) return;
+    const target = (a.getAttribute('target') || '').toLowerCase();
+    if (target === '_blank' || target === 'new' || ev.ctrlKey || ev.metaKey) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openInTab(a.href);
+    } else {
+      showLoading();
+    }
+  }, true);
+
+  document.addEventListener('submit', function() { showLoading(); }, true);
+
+  let host = null;
+  let shadow = null;
+  let loaderEl = null;
+
+  function showLoading() {
+    if (loaderEl) loaderEl.classList.add('loading');
+  }
+  function hideLoading() {
+    if (loaderEl) loaderEl.classList.remove('loading');
+  }
+
+  function renderTabs() {
+    if (!shadow) return;
+    const strip = shadow.getElementById('hc-tabs');
+    if (!strip) return;
+    tabs = loadTabs();
+    const cur = location.href;
+    const idx = tabs.findIndex(t => t.url === cur);
+    if (idx !== -1 && document.title) {
+      tabs[idx].title = shortTitle(cur, document.title);
+      saveTabs(tabs);
+    }
+    strip.innerHTML = '';
+    tabs.forEach((t, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'hc-tab' + (t.url === cur ? ' active' : '');
+      const lbl = document.createElement('span');
+      lbl.className = 'hc-tab-lbl';
+      lbl.textContent = t.title || shortTitle(t.url, '');
+      lbl.title = t.url;
+      btn.appendChild(lbl);
+      if (tabs.length > 1) {
+        const x = document.createElement('span');
+        x.className = 'hc-tab-x';
+        x.textContent = '×';
+        x.title = 'Cerrar pestaña';
+        x.addEventListener('click', (e) => {
+          e.stopPropagation();
+          tabs.splice(i, 1);
+          saveTabs(tabs);
+          if (t.url === cur && tabs.length) {
+            showLoading();
+            location.href = tabs[Math.max(0, i - 1)].url;
+          } else {
+            renderTabs();
+          }
+        });
+        btn.appendChild(x);
+      }
+      btn.addEventListener('click', () => {
+        if (t.url !== cur) {
+          showLoading();
+          location.href = t.url;
+        }
+      });
+      strip.appendChild(btn);
+    });
+  }
+
+  function mountBar() {
+    if (host || !document.documentElement) return;
+    host = document.createElement('div');
+    host.id = 'hadron-crm-shell-bar';
+    host.style.cssText = 'position:fixed;top:0;left:0;right:0;height:' + BAR_H + 'px;z-index:2147483647;';
+    shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `
+      <style>
+        *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
+        .bar{height:${BAR_H}px;background:#1c1c1e;border-bottom:1px solid rgba(255,255,255,.12);display:flex;align-items:center;gap:6px;padding:0 10px;color:#f5f5f7;user-select:none;position:relative;}
+        .nav{display:flex;gap:4px;flex-shrink:0;}
+        .btn{height:28px;padding:0 9px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#e5e5ea;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;}
+        .btn:hover{background:rgba(255,255,255,.14);color:#fff;}
+        .tabs{display:flex;align-items:center;gap:4px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;}
+        .tabs::-webkit-scrollbar{display:none;}
+        .hc-tab{height:28px;max-width:190px;padding:0 9px;border-radius:8px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.04);color:#aeaeb2;font-size:11.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;flex-shrink:0;}
+        .hc-tab.active{background:rgba(10,132,255,.22);border-color:rgba(10,132,255,.55);color:#fff;font-weight:600;}
+        .hc-tab-lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+        .hc-tab-x{opacity:.7;font-weight:700;padding:0 2px;border-radius:4px;}
+        .hc-tab-x:hover{opacity:1;background:rgba(255,69,58,.3);color:#fff;}
+        .off{background:rgba(255,69,58,.18);border-color:rgba(255,69,58,.45);color:#ff6961;font-weight:600;flex-shrink:0;}
+        .off:hover{background:rgba(255,69,58,.32);color:#fff;}
+        .loader{position:absolute;left:0;right:0;bottom:0;height:2px;background:transparent;overflow:hidden;pointer-events:none;}
+        .loader.loading::after{content:"";position:absolute;top:0;left:-40%;width:40%;height:100%;background:#0a84ff;animation:hcSlide 1s infinite ease-in-out;}
+        @keyframes hcSlide{0%{left:-40%}100%{left:100%}}
+      </style>
+      <div class="bar">
+        <div class="nav">
+          <button id="hc-back" class="btn" title="Atrás">←</button>
+          <button id="hc-fwd" class="btn" title="Adelante">→</button>
+          <button id="hc-reload" class="btn" title="Recargar">↻</button>
+        </div>
+        <div id="hc-tabs" class="tabs"></div>
+        <button id="hc-poweroff" class="btn off" title="Cerrar CRM externo y liberar toda la RAM">Apagar CRM Externo</button>
+        <div id="hc-loader" class="loader loading"></div>
+      </div>
+    `;
+    document.documentElement.appendChild(host);
+    document.documentElement.style.marginTop = BAR_H + 'px';
+    loaderEl = shadow.getElementById('hc-loader');
+    shadow.getElementById('hc-back').addEventListener('click', () => { showLoading(); history.back(); });
+    shadow.getElementById('hc-fwd').addEventListener('click', () => { showLoading(); history.forward(); });
+    shadow.getElementById('hc-reload').addEventListener('click', () => { showLoading(); location.reload(); });
+    shadow.getElementById('hc-poweroff').addEventListener('click', () => { window.close(); });
+    renderTabs();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => { mountBar(); renderTabs(); });
+  } else {
+    mountBar();
+    renderTabs();
+  }
+  window.addEventListener('load', () => { mountBar(); renderTabs(); hideLoading(); });
+  window.addEventListener('beforeunload', () => { showLoading(); });
+  setTimeout(() => { mountBar(); hideLoading(); }, 4500);
+})();"#
+    }
+
     pub fn open_external_crm(
         app: &AppHandle,
         url: String,
@@ -96,29 +301,27 @@ mod desktop_impl {
         )
         .title(&win_title)
         .data_directory(session_dir)
+        .disable_drag_drop_handler()
+        .initialization_script(build_crm_tabs_init_script())
         .resizable(true);
 
-        // 3. Posicionamiento inteligente en la mitad derecha del monitor activo (sin deformar la ventana principal)
-        let monitor_opt = app
-            .get_webview_window("main")
-            .and_then(|w| w.current_monitor().ok().flatten())
-            .or_else(|| app.primary_monitor().ok().flatten());
-
-        if let Some(mon) = monitor_opt {
-            let scale = mon.scale_factor().max(1.0);
-            let mon_w = mon.size().width as f64 / scale;
-            let mon_h = mon.size().height as f64 / scale;
-            let mon_x = mon.position().x as f64 / scale;
-            let mon_y = mon.position().y as f64 / scale;
-
-            let win_w = (mon_w * 0.50).clamp(760.0, 1020.0).min((mon_w - 40.0).max(640.0));
-            let win_h = (mon_h - 88.0).clamp(620.0, 900.0).min((mon_h - 48.0).max(520.0));
-            let pos_x = (mon_x + mon_w - win_w - 16.0).max(mon_x + 12.0);
-            let pos_y = mon_y + 32.0;
-
-            builder = builder.inner_size(win_w, win_h).position(pos_x, pos_y);
+        // 3. Igualar el tamaño y posición de la ventana principal de HADRON para integrarse en bloques
+        if let Some(main_win) = app.get_webview_window("main") {
+            let scale = main_win.scale_factor().unwrap_or(1.0).max(1.0);
+            if let (Ok(size), Ok(pos)) = (main_win.inner_size(), main_win.outer_position()) {
+                let w = (size.width as f64 / scale).max(960.0);
+                let h = (size.height as f64 / scale).max(640.0);
+                let x = pos.x as f64 / scale;
+                let y = pos.y as f64 / scale;
+                builder = builder.inner_size(w, h).position(x, y);
+            } else {
+                builder = builder.inner_size(1380.0, 860.0).center();
+            }
+            if main_win.is_maximized().unwrap_or(false) {
+                builder = builder.maximized(true);
+            }
         } else {
-            builder = builder.inner_size(960.0, 820.0).center();
+            builder = builder.inner_size(1380.0, 860.0).center();
         }
 
         let _win = builder
@@ -129,7 +332,7 @@ mod desktop_impl {
             &st.log_file(),
             "OK",
             "EXTERNAL_CRM_OPEN",
-            "Abrir CRM externo en ventana secundaria con sesión persistente",
+            "Abrir CRM externo con barra de pestañas, indicador de carga y sesión persistente",
             &format!("title={}, url={}", win_title, clean_url),
         );
 

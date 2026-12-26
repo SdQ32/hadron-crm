@@ -225,13 +225,13 @@
   }
 
   async function callGeminiWithFallback(nativeFetch, apiKey, preferredModel, prompt, allowSearch) {
-    const cleanPref = String(preferredModel || '').trim();
+    const rawPref = String(preferredModel || '').trim();
+    const isRetired = !rawPref || /^gemini-2\.0-/i.test(rawPref) || /^gemini-3\.5-/i.test(rawPref);
+    const cleanPref = isRetired ? 'gemini-2.5-flash' : rawPref;
     const baseModels = [
-      cleanPref && cleanPref !== 'gemini-3.5-flash-lite' ? cleanPref : '',
+      cleanPref,
       'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
-      'gemini-2.0-flash-lite',
-      'gemini-2.0-flash'
+      'gemini-2.5-flash-lite'
     ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
     const attempts = [];
@@ -854,12 +854,13 @@
       return { cmd: 'cmd_close_external_crm', args: {} };
     }
 
-    // Asistente Human-in-the-Loop para Facebook Marketplace (v1.6.1-nightly.2)
+    // Asistente Human-in-the-Loop para Facebook Marketplace (v1.6.1-nightly.3)
     if (url === '/api/fb-marketplace/open' && m === 'POST') {
       return {
         cmd: 'cmd_open_fb_marketplace',
         args: {
-          url: (bodyObj && bodyObj.url) ? String(bodyObj.url).trim() : null
+          url: (bodyObj && bodyObj.url) ? String(bodyObj.url).trim() : null,
+          payload: (bodyObj && bodyObj.payload) ? bodyObj.payload : null
         }
       };
     }

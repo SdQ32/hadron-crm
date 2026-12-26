@@ -101,7 +101,8 @@ pub fn run() {
             commands::cmd_open_external_crm,
             commands::cmd_close_external_crm,
             commands::cmd_open_fb_marketplace,
-            commands::cmd_close_fb_marketplace
+            commands::cmd_close_fb_marketplace,
+            commands::cmd_fb_hud_get_payload
         ])
         .run(tauri::generate_context!())
         .expect("error while running HADRON Tauri application");

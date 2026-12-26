@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HADRON · Pasos Facebook Marketplace</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #1c1c1e; color: #f5f5f7; user-select: none; }
+    .hud {
+      height: 100%;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 10px;
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 10px;
+      background: linear-gradient(180deg, #252529 0%, #1c1c1e 100%);
+    }
+    .drag-grip {
+      cursor: grab;
+      padding: 4px 6px;
+      border-radius: 7px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.08);
+      display: flex;
+      flex-direction: column;
+      line-height: 1.1;
+      flex-shrink: 0;
+    }
+    .code { font-size: 10.5px; font-weight: 700; color: #64d2ff; font-family: ui-monospace, Consolas, monospace; }
+    .prog { font-size: 9.5px; color: #aeaeb2; font-family: ui-monospace, Consolas, monospace; }
+    .steps { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+    .steps::-webkit-scrollbar { display: none; }
+    .btn {
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.06);
+      color: #e5e5ea;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+    }
+    .btn:hover { background: rgba(255,255,255,0.14); color: #fff; }
+    .btn.active { border-color: rgba(10,132,255,0.8); background: rgba(10,132,255,0.18); color: #fff; font-weight: 600; }
+    .btn.done { border-color: rgba(48,209,88,0.65); background: rgba(48,209,88,0.14); color: #30d158; }
+    .btn.icon { padding: 0 8px; font-size: 13px; }
+    .btn.icon:disabled { opacity: 0.35; cursor: not-allowed; }
+    .btn.close { background: rgba(255,69,58,0.18); border-color: rgba(255,69,58,0.45); color: #ff6961; font-weight: 600; }
+    .btn.close:hover { background: rgba(255,69,58,0.32); color: #fff; }
+    .toast {
+      position: fixed;
+      bottom: 2px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 10px;
+      color: #30d158;
+      background: rgba(28,28,30,0.95);
+      padding: 1px 8px;
+      border-radius: 6px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div class="drag-grip" data-tauri-drag-region title="Arrastrá para mover la barra">
+      <span id="hudCode" class="code" data-tauri-drag-region>HADRON</span>
+      <span id="hudProg" class="prog" data-tauri-drag-region>0/5</span>
+    </div>
+    <div class="steps">
+      <button type="button" class="btn" data-step="1"><span data-num>1.</span><span>Título de venta</span></button>
+      <button type="button" class="btn" data-step="2"><span data-num>2.</span><span>Precio</span></button>
+      <button type="button" class="btn" data-step="3"><span data-num>3.</span><span>Descripción</span></button>
+      <button type="button" class="btn" data-step="4"><span data-num>4.</span><span>Tags</span></button>
+      <button type="button" class="btn" data-step="5"><span data-num>5.</span><span>Fotos</span></button>
+    </div>
+    <button id="btnUndo" type="button" class="btn icon" title="Deshacer último paso" disabled>↶</button>
+    <button id="btnRedo" type="button" class="btn icon" title="Rehacer paso" disabled>↷</button>
+    <button id="btnClose" type="button" class="btn close" title="Cerrar Facebook y liberar RAM">Cerrar</button>
+  </div>
+  <div id="hudToast" class="toast"></div>
+
+  <script>
+    (function () {
+      let data = {};
+      let completed = [];
+      let redoStack = [];
+      let toastTimer = null;
+
+      function flash(msg) {
+        const el = document.getElementById('hudToast');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 1700);
+      }
+
+      async function copyText(txt) {
+        const val = String(txt || '').trim();
+        if (!val) return false;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(val);
+          return true;
+        }
+        const ta = document.createElement('textarea');
+        ta.value = val;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        return true;
+      }
+
+      function render() {
+        document.getElementById('hudCode').textContent = data.code || 'Marketplace';
+        document.getElementById('hudProg').textContent = `${completed.length}/5`;
+        const nextStep = [1, 2, 3, 4, 5].find((n) => !completed.includes(n)) || 5;
+        document.querySelectorAll('[data-step]').forEach((btn) => {
+          const n = Number(btn.dataset.step);
+          const isDone = completed.includes(n);
+          btn.classList.toggle('done', isDone);
+          btn.classList.toggle('active', !isDone && n === nextStep);
+          const numEl = btn.querySelector('[data-num]');
+          if (numEl) numEl.textContent = isDone ? '✓' : `${n}.`;
+        });
+        document.getElementById('btnUndo').disabled = completed.length === 0;
+        document.getElementById('btnRedo').disabled = redoStack.length === 0;
+      }
+
+      async function loadPayload() {
+        try {
+          if (window.__TAURI__ && window.__TAURI__.core) {
+            const p = await window.__TAURI__.core.invoke('cmd_fb_hud_get_payload', {});
+            data = p || {};
+            completed = [];
+            redoStack = [];
+            render();
+          }
+        } catch (_) {}
+      }
+
+      async function runStep(step) {
+        try {
+          if (step === 1) {
+            if (!(await copyText(data.saleTitle))) return flash('Sin título de venta cargado');
+            flash('✓ Título de venta copiado');
+          } else if (step === 2) {
+            if (!(await copyText(data.price))) return flash('Sin precio numérico');
+            flash('✓ Precio copiado');
+          } else if (step === 3) {
+            if (!(await copyText(data.description))) return flash('Sin descripción cargada');
+            flash('✓ Descripción copiada');
+          } else if (step === 4) {
+            if (!(await copyText(data.tags))) return flash('Sin tags generados');
+            flash('✓ Tags copiados');
+          } else if (step === 5) {
+            if (!data.code) return flash('Sin código de propiedad');
+            await window.__TAURI__.core.invoke('cmd_open_property_photos_folder', { code: data.code });
+            flash('✓ Carpeta abierta · arrastrá las fotos a Facebook');
+          }
+          if (!completed.includes(step)) {
+            completed.push(step);
+            redoStack = [];
+          }
+          render();
+        } catch (err) {
+          flash('Error: ' + (err && err.message ? err.message : err));
+        }
+      }
+
+      document.querySelectorAll('[data-step]').forEach((btn) => {
+        btn.addEventListener('click', () => runStep(Number(btn.dataset.step)));
+      });
+
+      document.getElementById('btnUndo').addEventListener('click', () => {
+        if (!completed.length) return;
+        const undone = completed.pop();
+        redoStack.push(undone);
+        render();
+        flash(`Paso ${undone} deshecho`);
+      });
+
+      document.getElementById('btnRedo').addEventListener('click', () => {
+        if (!redoStack.length) return;
+        const redone = redoStack.pop();
+        if (!completed.includes(redone)) completed.push(redone);
+        render();
+        flash(`Paso ${redone} rehecho`);
+      });
+
+      document.getElementById('btnClose').addEventListener('click', async () => {
+        try {
+          await window.__TAURI__.core.invoke('cmd_close_fb_marketplace', {});
+        } catch (_) {
+          window.close();
+        }
+      });
+
+      if (window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen) {
+        window.__TAURI__.event.listen('hadron-fb-hud-refresh', () => { loadPayload(); });
+      }
+      loadPayload();
+    })();
+  </script>
+</body>
+</html>

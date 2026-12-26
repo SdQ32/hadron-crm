@@ -497,57 +497,6 @@
 
             <!-- SUB-TAB 2: MARKETPLACE -->
             <div id="tabMarketplace" class="hidden p-5 space-y-4">
-              <!-- BARRA PUENTE CRM (v1.6.1-nightly.1: copia rápida en 1 clic) -->
-              <div id="hadronCrmBridgeBar" class="cu-elevated px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="text-[10.5px] font-semibold uppercase tracking-wider text-[#98989d] mr-1">Puente CRM · <span id="bridgePropCodeBadge" class="font-mono-code text-[#64d2ff]">—</span></span>
-                  <button type="button" data-crm-bridge-copy="code" class="cu-btn-secondary px-2 py-1 text-[11px] font-medium">Código</button>
-                  <button type="button" data-crm-bridge-copy="address" class="cu-btn-secondary px-2 py-1 text-[11px] font-medium">Dirección</button>
-                  <button type="button" data-crm-bridge-copy="price" class="cu-btn-secondary px-2 py-1 text-[11px] font-medium">Precio</button>
-                  <button type="button" data-crm-bridge-copy="surfaces" class="cu-btn-secondary px-2 py-1 text-[11px] font-medium">Superficies</button>
-                  <button type="button" data-crm-bridge-copy="description" class="cu-btn-secondary px-2 py-1 text-[11px] font-medium">Descripción</button>
-                </div>
-                <div class="flex items-center gap-1.5">
-                  <button id="btnBridgeOpenExternalCrm" type="button" class="cu-btn-primary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1.5" title="Abrir esta ficha o tu CRM externo con sesión guardada">
-                    <i data-lucide="external-link" class="w-3 h-3"></i><span>Abrir CRM</span>
-                  </button>
-                  <button id="btnBridgeCloseExternalCrm" type="button" class="hidden cu-btn-secondary px-2 py-1 text-[11px] text-[#ff9f0a]" title="Cerrar ventana del CRM externo y liberar memoria">Cerrar CRM</button>
-                </div>
-              </div>
-
-              <!-- ASISTENTE FACEBOOK MARKETPLACE (v1.6.1-nightly.2: 5 pasos Human-in-the-Loop anti-bloqueo) -->
-              <div id="hadronFbAssistantCard" class="cu-elevated p-3.5 space-y-3">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div class="flex items-center gap-2">
-                    <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Asistente Facebook Marketplace</span>
-                    <span id="fbAssistProgress" class="px-1.5 py-0.5 rounded-md bg-white/5 border border-white/10 font-mono-code text-[10px] text-[#64d2ff]">0/5</span>
-                    <span class="text-[10px] text-[#8e8e93] hidden sm:inline">100% manual · cero riesgo de bloqueo</span>
-                  </div>
-                  <div class="flex items-center gap-1.5">
-                    <button id="btnFbAssistOpenWin" type="button" class="cu-btn-primary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1.5" title="Abrir Facebook Marketplace en ventana propia con sesión guardada">
-                      <i data-lucide="store" class="w-3 h-3"></i><span>Abrir Marketplace</span>
-                    </button>
-                    <button id="btnFbAssistCloseWin" type="button" class="hidden cu-btn-secondary px-2 py-1 text-[11px] text-[#ff9f0a]" title="Cerrar ventana de Facebook y liberar RAM">Cerrar FB</button>
-                    <button id="btnToggleFbAssistant" type="button" class="cu-btn-secondary px-2 py-1 text-[11px] text-[#aeaeb2]">Ocultar pasos</button>
-                  </div>
-                </div>
-                <div id="fbAssistantBody" class="space-y-2.5">
-                  <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                    <button type="button" data-fb-step="1" class="cu-btn-secondary px-2.5 py-1.5 text-[11px] font-medium flex items-center justify-center gap-1"><span data-fb-step-icon class="font-mono-code text-[#64d2ff]">1.</span><span>Copiar título</span></button>
-                    <button type="button" data-fb-step="2" class="cu-btn-secondary px-2.5 py-1.5 text-[11px] font-medium flex items-center justify-center gap-1"><span data-fb-step-icon class="font-mono-code text-[#64d2ff]">2.</span><span>Copiar precio</span></button>
-                    <button type="button" data-fb-step="3" class="cu-btn-secondary px-2.5 py-1.5 text-[11px] font-medium flex items-center justify-center gap-1"><span data-fb-step-icon class="font-mono-code text-[#64d2ff]">3.</span><span>Copiar texto</span></button>
-                    <button type="button" data-fb-step="4" class="cu-btn-secondary px-2.5 py-1.5 text-[11px] font-medium flex items-center justify-center gap-1"><span data-fb-step-icon class="font-mono-code text-[#64d2ff]">4.</span><span>Copiar tags</span></button>
-                    <button type="button" data-fb-step="5" class="cu-btn-secondary px-2.5 py-1.5 text-[11px] font-medium flex items-center justify-center gap-1 col-span-2 sm:col-span-1"><span data-fb-step-icon class="font-mono-code text-[#64d2ff]">5.</span><span>Abrir fotos</span></button>
-                  </div>
-                  <div id="fbAssistTagsPreview" class="flex flex-wrap gap-1"></div>
-                  <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1 border-t border-white/10">
-                    <input id="fbAssistLinkInput" type="url" placeholder="Pegá acá el link publicado de Facebook..." class="cu-input flex-1 px-2.5 py-1.5 text-xs font-mono-code" />
-                    <button id="btnFbAssistFinish" type="button" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[#30d158]/20 hover:bg-[#30d158]/30 text-[#30d158] border border-[#30d158]/40 whitespace-nowrap transition">
-                      Marcar Publicado + Recordatorio 7 días
-                    </button>
-                  </div>
-                </div>
-              </div>
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label class="block text-[11px] text-[#98989d] mb-1">Estado de Publicación</label>
@@ -584,14 +533,34 @@
                 </div>
                 <textarea id="mpPostText" rows="9" class="cu-input w-full px-3 py-2 text-xs leading-relaxed"></textarea>
               </div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label class="block text-[11px] text-[#98989d] mb-1">Link de publicación</label>
-                  <input id="mpFbLink" type="url" placeholder="https://... (link de tu publicación)" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+              <!-- ASISTENTE FACEBOOK MARKETPLACE (v1.6.1-nightly.3: zona inferior + HUD flotante de 5 pasos) -->
+              <div id="hadronFbAssistantCard" class="cu-elevated p-3.5 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Asistente Facebook Marketplace</span>
+                    <span class="text-[10px] text-[#8e8e93] hidden sm:inline">Los 5 pasos se abren en barra flotante sobre Facebook</span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <button id="btnFbAssistOpenWin" type="button" class="cu-btn-primary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1.5" title="Abrir Facebook Marketplace con barra flotante de 5 pasos y arrastre de fotos">
+                      <i data-lucide="store" class="w-3 h-3"></i><span>Abrir Marketplace</span>
+                    </button>
+                    <button id="btnFbAssistCloseWin" type="button" class="hidden cu-btn-secondary px-2 py-1 text-[11px] text-[#ff9f0a]" title="Cerrar Facebook Marketplace y liberar RAM">Cerrar FB</button>
+                  </div>
                 </div>
-                <div>
-                  <label class="block text-[11px] text-[#98989d] mb-1">Notas internas</label>
-                  <input id="mpNotes" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-[11px] text-[#98989d] mb-1">Link de publicación</label>
+                    <input id="mpFbLink" type="url" placeholder="https://... (pegá el link publicado de Facebook)" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-[#98989d] mb-1">Notas internas</label>
+                    <input id="mpNotes" type="text" placeholder="Observaciones de la publicación..." class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                  </div>
+                </div>
+                <div class="flex justify-end pt-1 border-t border-white/10">
+                  <button id="btnFbAssistFinish" type="button" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[#30d158]/20 hover:bg-[#30d158]/30 text-[#30d158] border border-[#30d158]/40 whitespace-nowrap transition">
+                    Marcar Publicado + Recordatorio 7 días
+                  </button>
                 </div>
               </div>
             </div>
@@ -691,24 +660,6 @@
                 <div>
                   <label class="block text-[11px] text-[#98989d] mb-1">👤 Agente / Contacto</label>
                   <input id="fAgent" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs" />
-                </div>
-              </div>
-              <div class="cu-elevated p-3.5 space-y-2">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Vínculo CRM Externo (Adinco, Tokko, Xintel)</span>
-                  <button id="btnOpenPropExternalCrm" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-medium text-[#64d2ff] inline-flex items-center gap-1.5">
-                    <i data-lucide="external-link" class="w-3 h-3"></i><span>Abrir ficha en CRM</span>
-                  </button>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <div class="sm:col-span-2">
-                    <label class="block text-[10.5px] text-[#98989d] mb-1">Link de la ficha en tu CRM externo</label>
-                    <input id="fExternalCrmUrl" type="url" placeholder="https://... (URL directa a esta propiedad en tu CRM)" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
-                  </div>
-                  <div>
-                    <label class="block text-[10.5px] text-[#98989d] mb-1">Código en CRM externo</label>
-                    <input id="fExternalCrmCode" type="text" placeholder="Ej.: AD-4512" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
-                  </div>
                 </div>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2096,7 +2047,6 @@
             <select id="cfgModel" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code">
               <option value="gemini-2.5-flash">gemini-2.5-flash (Recomendado)</option>
               <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
-              <option value="gemini-2.0-flash-lite">gemini-2.0-flash-lite</option>
               <option value="gemini-2.5-pro">gemini-2.5-pro</option>
             </select>
           </div>
@@ -2450,7 +2400,7 @@
   <script src="./js/hadron_notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.1-nightly.2</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.1-nightly.3</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>
