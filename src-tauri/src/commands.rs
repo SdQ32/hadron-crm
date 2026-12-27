@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use tauri::Emitter;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
@@ -89,14 +90,27 @@ fn ensure_property_defaults(obj: &mut serde_json::Map<String, Value>, code: &str
 
 #[tauri::command]
 pub fn cmd_load_state(app: tauri::AppHandle) -> Result<Value, String> {
-    let (root, cfg, needs_setup) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    let (ws_root, cfg, needs_setup) = WorkspaceStorage::resolve_workspace_for_app(&app);
     let default_ws = WorkspaceStorage::default_workspace_for_app(&app);
     let base_url = WorkspaceStorage::effective_base_url(&cfg);
 
-    let mut db = if needs_setup {
-        WorkspaceStorage::empty_state_payload(&root)
+    let (profile_root, active_entry, profile_locked, profiles_list_val, auto_lock_minutes) = if needs_setup {
+        (ws_root.clone(), None, false, json!([]), 0u32)
     } else {
-        let st = WorkspaceStorage::new(root.clone())?;
+        let reg = crate::profiles::load_or_init_registry(&ws_root, &cfg)?;
+        let (p_root, entry, locked) = crate::profiles::resolve_active_profile_root(&ws_root, &cfg)?;
+        let list: Vec<Value> = reg
+            .profiles
+            .iter()
+            .map(|p| crate::profiles::serialize_profile_public(p, &ws_root, p.id == entry.id))
+            .collect();
+        (p_root, Some(entry), locked, Value::Array(list), reg.auto_lock_minutes)
+    };
+
+    let mut db = if needs_setup || profile_locked {
+        WorkspaceStorage::empty_state_payload(&profile_root)
+    } else {
+        let st = WorkspaceStorage::new(profile_root.clone())?;
         let mut loaded = st.load_database()?;
         if let Some(arr) = loaded.get_mut("properties").and_then(|v| v.as_array_mut()) {
             for p in arr.iter_mut() {
@@ -113,23 +127,51 @@ pub fn cmd_load_state(app: tauri::AppHandle) -> Result<Value, String> {
         loaded
     };
 
+    let effective_agency = active_entry
+        .as_ref()
+        .and_then(|e| e.agency_override.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| cfg.broker_agency.clone().unwrap_or_default());
+    let effective_credential = active_entry
+        .as_ref()
+        .and_then(|e| e.credential_override.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| cfg.broker_credential.clone().unwrap_or_default());
+    let active_profile_val = active_entry
+        .as_ref()
+        .map(|e| crate::profiles::serialize_profile_public(e, &ws_root, true))
+        .unwrap_or(Value::Null);
+
     if let Some(obj) = db.as_object_mut() {
         obj.insert("version".into(), json!(APP_VERSION));
-        obj.insert("workspace_dir".into(), json!(root.to_string_lossy()));
+        obj.insert("workspace_dir".into(), json!(profile_root.to_string_lossy()));
+        obj.insert("profile_locked".into(), json!(profile_locked));
+        obj.insert("active_profile".into(), active_profile_val.clone());
+        obj.insert("profiles".into(), profiles_list_val.clone());
         obj.insert(
             "config".into(),
             json!({
-                "workspace_dir": root.to_string_lossy(),
+                "workspace_dir": ws_root.to_string_lossy(),
+                "active_profile_dir": profile_root.to_string_lossy(),
                 "default_workspace_dir": default_ws.to_string_lossy(),
                 "autosave_seconds": cfg.autosave_seconds.unwrap_or(30),
                 "needs_workspace_setup": needs_setup,
                 "is_mobile": WorkspaceStorage::is_mobile(),
                 "base_url": base_url,
                 "gemini_api_key": cfg.gemini_api_key.clone().unwrap_or_default(),
-                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-2.5-flash".into()),
-                "broker_agency": cfg.broker_agency.clone().unwrap_or_default(),
-                "broker_credential": cfg.broker_credential.clone().unwrap_or_default(),
+                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-3.8-flash".into()),
+                "broker_agency": effective_agency,
+                "broker_credential": effective_credential,
                 "agency_code_prefix": cfg.agency_code_prefix.clone().unwrap_or_default(),
+                "external_crms": cfg.external_crms.clone().unwrap_or_default(),
+                "profile_locked": profile_locked,
+                "active_profile": active_profile_val,
+                "profiles": profiles_list_val,
+                "profile_auto_lock_minutes": auto_lock_minutes,
                 "needs_profile_setup": !WorkspaceStorage::has_configured_profile(&cfg)
             }),
         );
@@ -1302,6 +1344,26 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
     if let Some(ap) = payload.get("agency_code_prefix").and_then(|v| v.as_str()) {
         cfg.agency_code_prefix = Some(ap.trim().to_uppercase());
     }
+    if let Some(raw_crms) = payload.get("external_crms").and_then(|v| v.as_array()) {
+        let mut cleaned: Vec<crate::storage::ExternalCrmProfile> = Vec::new();
+        for (idx, item) in raw_crms.iter().take(20).enumerate() {
+            let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            let base_url = item.get("base_url").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            if name.is_empty() || base_url.is_empty() {
+                continue;
+            }
+            let id = item
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| format!("crm_{}", idx + 1));
+            let notes = item.get("notes").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            cleaned.push(crate::storage::ExternalCrmProfile { id, name, base_url, notes });
+        }
+        cfg.external_crms = Some(cleaned);
+    }
     if payload
         .get("first_run_configured")
         .and_then(|v| v.as_bool())
@@ -1328,10 +1390,11 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
                 "is_mobile": WorkspaceStorage::is_mobile(),
                 "base_url": WorkspaceStorage::effective_base_url(&cfg),
                 "gemini_api_key": cfg.gemini_api_key.clone().unwrap_or_default(),
-                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-2.5-flash".into()),
+                "gemini_model": cfg.gemini_model.clone().unwrap_or_else(|| "gemini-3.8-flash".into()),
                 "broker_agency": cfg.broker_agency.clone().unwrap_or_default(),
                 "broker_credential": cfg.broker_credential.clone().unwrap_or_default(),
                 "agency_code_prefix": cfg.agency_code_prefix.clone().unwrap_or_default(),
+                "external_crms": cfg.external_crms.clone().unwrap_or_default(),
                 "needs_profile_setup": !WorkspaceStorage::has_configured_profile(&cfg)
             }
         }));
@@ -1358,10 +1421,11 @@ pub fn cmd_save_config(app: tauri::AppHandle, payload: Value) -> Result<Value, S
             "is_mobile": WorkspaceStorage::is_mobile(),
             "base_url": WorkspaceStorage::effective_base_url(&cfg),
             "gemini_api_key": cfg.gemini_api_key.unwrap_or_default(),
-            "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-2.5-flash".into()),
+            "gemini_model": cfg.gemini_model.unwrap_or_else(|| "gemini-3.8-flash".into()),
             "broker_agency": cfg.broker_agency.unwrap_or_default(),
             "broker_credential": cfg.broker_credential.unwrap_or_default(),
             "agency_code_prefix": cfg.agency_code_prefix.unwrap_or_default(),
+            "external_crms": cfg.external_crms.unwrap_or_default(),
             "needs_profile_setup": needs_prof
         }
     }))
@@ -1466,12 +1530,20 @@ pub async fn cmd_backup_export(
     password: Option<String>,
 ) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
-    let cfg = WorkspaceStorage::load_config(&app);
-    let clean_pass = password
+    let (ws_root, cfg, _) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    let active_entry = crate::profiles::get_active_profile_entry(&ws_root, &cfg).ok().map(|(_, e)| e);
+    let profile_id = active_entry.as_ref().map(|e| e.id.clone()).unwrap_or_else(|| "principal".to_string());
+    let profile_name = active_entry.as_ref().map(|e| e.name.clone()).unwrap_or_else(|| "Principal".to_string());
+    let mut clean_pass = password
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string());
+    if clean_pass.is_none() {
+        if active_entry.as_ref().map(|e| e.encrypted).unwrap_or(false) {
+            clean_pass = crate::profiles::get_unlocked_password_in_ram(&profile_id);
+        }
+    }
 
     if WorkspaceStorage::is_mobile() {
         let (zip_path, count, bytes, encrypted) =
@@ -1481,6 +1553,18 @@ pub async fn cmd_backup_export(
             .and_then(|n| n.to_str())
             .unwrap_or("HADRON_Backup.zip");
         let _ = WorkspaceStorage::mirror_file_to_public("backups_manuales", zip_fname, &bytes);
+        crate::profiles::append_backup_history(
+            &ws_root,
+            crate::profiles::BackupHistoryEntry {
+                profile_id: profile_id.clone(),
+                profile_name: profile_name.clone(),
+                filename: zip_fname.to_string(),
+                path: zip_path.to_string_lossy().to_string(),
+                encrypted,
+                count,
+                created_at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+            },
+        );
         append_structured_log(
             &st.log_file(),
             "OK",
@@ -1499,6 +1583,8 @@ pub async fn cmd_backup_export(
             "folder": zip_path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
             "count": count,
             "encrypted": encrypted,
+            "profile_id": profile_id,
+            "profile_name": profile_name,
             "is_mobile": true,
             "inside_workspace_warning": false
         });
@@ -1509,8 +1595,10 @@ pub async fn cmd_backup_export(
     }
 
     let suffix = if clean_pass.is_some() { "_CIFRADO" } else { "" };
+    let safe_prof_name = crate::profiles::sanitize_profile_id(&profile_name);
     let default_name = format!(
-        "HADRON_Backup_{}{suffix}.zip",
+        "HADRON_Backup_{}_{}{suffix}.zip",
+        safe_prof_name,
         chrono::Local::now().format("%Y%m%d_%H%M%S")
     );
     let default_dir = dirs::desktop_dir()
@@ -1572,6 +1660,19 @@ pub async fn cmd_backup_export(
         ),
     );
 
+    crate::profiles::append_backup_history(
+        &ws_root,
+        crate::profiles::BackupHistoryEntry {
+            profile_id: profile_id.clone(),
+            profile_name: profile_name.clone(),
+            filename: fname.clone(),
+            path: chosen_path.to_string_lossy().to_string(),
+            encrypted,
+            count,
+            created_at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        },
+    );
+
     Ok(json!({
         "status": "ok",
         "filename": fname,
@@ -1579,6 +1680,8 @@ pub async fn cmd_backup_export(
         "folder": chosen_path.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
         "count": count,
         "encrypted": encrypted,
+        "profile_id": profile_id,
+        "profile_name": profile_name,
         "is_mobile": false,
         "inside_workspace_warning": inside_workspace
     }))
@@ -2590,6 +2693,7 @@ pub async fn cmd_pick_folder(app: tauri::AppHandle) -> Result<Value, String> {
                 let mut cfg = WorkspaceStorage::load_config(&app);
                 cfg.workspace_dir = Some(p_str.clone());
                 cfg.first_run_configured = Some(true);
+                let _ = WorkspaceStorage::import_workspace_config_if_present(&p, &mut cfg);
                 WorkspaceStorage::save_config(&app, &cfg)?;
                 let st = WorkspaceStorage::new(p)?;
                 append_structured_log(
@@ -2940,4 +3044,390 @@ pub async fn cmd_scraper_close(app: tauri::AppHandle) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || crate::web_scraper::close_scraper(&app_clone))
         .await
         .map_err(|e| format!("Error cerrando ventana de captura: {e}"))
+}
+
+#[tauri::command]
+pub async fn cmd_open_external_crm(
+    app: tauri::AppHandle,
+    url: String,
+    title: Option<String>,
+) -> Result<Value, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::external_crm::open_external_crm(&app_clone, url, title)
+    })
+    .await
+    .map_err(|e| format!("Error abriendo ventana de CRM externo: {e}"))?
+}
+
+#[tauri::command]
+pub async fn cmd_close_external_crm(app: tauri::AppHandle) -> Result<Value, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::external_crm::close_external_crm(&app_clone)
+    })
+    .await
+    .map_err(|e| format!("Error cerrando ventana de CRM externo: {e}"))
+}
+
+#[tauri::command]
+pub async fn cmd_open_fb_marketplace(
+    app: tauri::AppHandle,
+    url: Option<String>,
+    payload: Option<Value>,
+) -> Result<Value, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::fb_assistant::open_fb_marketplace(&app_clone, url, payload)
+    })
+    .await
+    .map_err(|e| format!("Error abriendo Facebook Marketplace: {e}"))?
+}
+
+#[tauri::command]
+pub async fn cmd_close_fb_marketplace(app: tauri::AppHandle) -> Result<Value, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::fb_assistant::close_fb_marketplace(&app_clone)
+    })
+    .await
+    .map_err(|e| format!("Error cerrando Facebook Marketplace: {e}"))
+}
+
+#[tauri::command]
+pub fn cmd_fb_hud_get_payload() -> Result<Value, String> {
+    Ok(crate::fb_assistant::get_fb_hud_payload())
+}
+
+#[tauri::command]
+pub fn cmd_fb_hud_confirm_login(app: tauri::AppHandle) -> Result<Value, String> {
+    crate::fb_assistant::confirm_fb_login_and_go_marketplace(&app)
+}
+
+// ============================================================================
+// SELECTOR DE PERFILES, SEPARACIÓN CONFIG/DATOS Y CIFRADO EN REPOSO (v1.7.0)
+// ============================================================================
+
+#[tauri::command]
+pub fn cmd_profiles_list(app: tauri::AppHandle) -> Result<Value, String> {
+    let (ws_root, cfg, needs_setup) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    if needs_setup {
+        return Ok(json!({ "status": "ok", "profiles": [], "active_profile": null, "profile_locked": false, "auto_lock_minutes": 0 }));
+    }
+    let reg = crate::profiles::load_or_init_registry(&ws_root, &cfg)?;
+    let (_p_root, active, locked) = crate::profiles::resolve_active_profile_root(&ws_root, &cfg)?;
+    let list: Vec<Value> = reg
+        .profiles
+        .iter()
+        .map(|p| crate::profiles::serialize_profile_public(p, &ws_root, p.id == active.id))
+        .collect();
+    Ok(json!({
+        "status": "ok",
+        "profiles": list,
+        "active_profile": crate::profiles::serialize_profile_public(&active, &ws_root, true),
+        "profile_locked": locked,
+        "remember_last_profile": reg.remember_last_profile,
+        "auto_lock_minutes": reg.auto_lock_minutes
+    }))
+}
+
+#[tauri::command]
+pub fn cmd_profiles_create(
+    app: tauri::AppHandle,
+    name: String,
+    color: Option<String>,
+    icon: Option<String>,
+    password: Option<String>,
+    agency_override: Option<String>,
+    credential_override: Option<String>,
+) -> Result<Value, String> {
+    let clean_name = name.trim();
+    if clean_name.is_empty() {
+        return Err("Ingresá un nombre para el nuevo perfil.".to_string());
+    }
+    let (ws_root, cfg, needs_setup) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    if needs_setup {
+        return Err("Primero configurá tu carpeta de datos principal.".to_string());
+    }
+    let mut reg = crate::profiles::load_or_init_registry(&ws_root, &cfg)?;
+    let base_id = crate::profiles::sanitize_profile_id(clean_name);
+    let mut id = base_id.clone();
+    let mut suffix = 2u32;
+    while reg.profiles.iter().any(|p| p.id == id) {
+        id = format!("{base_id}_{suffix}");
+        suffix += 1;
+    }
+    let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let (logo_seed, rand_color, rand_bg) = crate::profiles::generate_random_logo_seed();
+    let chosen_color = color.filter(|s| !s.trim().is_empty()).unwrap_or(rand_color);
+    let mut entry = crate::profiles::ProfileEntry {
+        id: id.clone(),
+        name: clean_name.to_string(),
+        color: chosen_color,
+        bg_color: rand_bg,
+        logo_seed,
+        icon: icon.unwrap_or_else(|| "building-2".to_string()),
+        encrypted: false,
+        salt_hex: None,
+        check_hash_hex: None,
+        recovery_salt_hex: None,
+        recovery_check_hash_hex: None,
+        recovery_wrapped_hex: None,
+        agency_override: agency_override.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        credential_override: credential_override.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        created_at: now.clone(),
+        last_used_at: now,
+        is_legacy_root: false,
+    };
+
+    let clean_pass = password.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(|s| s.to_string());
+    let mut recovery_code: Option<String> = None;
+    if let Some(ref p) = clean_pass {
+        recovery_code = Some(crate::profiles::attach_password_to_entry(&mut entry, p)?);
+    }
+
+    let p_root = crate::profiles::profile_data_root(&ws_root, &entry);
+    let _ = WorkspaceStorage::new(p_root.clone())?;
+    if let Some(ref p) = clean_pass {
+        let _ = crate::profiles::seal_profile_vault(&p_root, p)?;
+    }
+
+    reg.profiles.push(entry.clone());
+    crate::profiles::save_registry(&ws_root, &reg)?;
+    Ok(json!({
+        "status": "ok",
+        "profile": crate::profiles::serialize_profile_public(&entry, &ws_root, false),
+        "recovery_code": recovery_code
+    }))
+}
+
+#[tauri::command]
+pub fn cmd_profiles_select(
+    app: tauri::AppHandle,
+    profile_id: String,
+    password: Option<String>,
+) -> Result<Value, String> {
+    let (ws_root, mut cfg, needs_setup) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    if needs_setup {
+        return Err("Workspace pendiente de configuración inicial.".to_string());
+    }
+    let mut reg = crate::profiles::load_or_init_registry(&ws_root, &cfg)?;
+
+    if let Ok((_, prev_entry)) = crate::profiles::get_active_profile_entry(&ws_root, &cfg) {
+        if prev_entry.id != profile_id && prev_entry.encrypted {
+            if let Some(prev_pass) = crate::profiles::get_unlocked_password_in_ram(&prev_entry.id) {
+                let prev_root = crate::profiles::profile_data_root(&ws_root, &prev_entry);
+                let _ = crate::profiles::seal_profile_vault(&prev_root, &prev_pass);
+            }
+        }
+    }
+
+    let idx = reg
+        .profiles
+        .iter()
+        .position(|p| p.id == profile_id)
+        .ok_or_else(|| "El perfil seleccionado no existe.".to_string())?;
+    let target = reg.profiles[idx].clone();
+    let target_root = crate::profiles::profile_data_root(&ws_root, &target);
+
+    let mut verified_pass: Option<String> = None;
+    if target.encrypted {
+        let secret = password.as_deref().unwrap_or("");
+        let real_pass = crate::profiles::verify_profile_secret(&target, secret)?;
+        let _ = crate::profiles::unseal_profile_vault(&target_root, &real_pass)?;
+        verified_pass = Some(real_pass);
+    }
+
+    let _ = WorkspaceStorage::new(target_root)?;
+    let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    reg.profiles[idx].last_used_at = now;
+    reg.active_profile_id = target.id.clone();
+    crate::profiles::save_registry(&ws_root, &reg)?;
+
+    cfg.active_profile_id = Some(target.id.clone());
+    let _ = WorkspaceStorage::save_config(&app, &cfg);
+    crate::profiles::mark_session_unlocked(&target.id, verified_pass);
+
+    let _ = crate::external_crm::close_external_crm(&app);
+    let _ = crate::fb_assistant::close_fb_marketplace(&app);
+
+    Ok(json!({
+        "status": "ok",
+        "active_profile": crate::profiles::serialize_profile_public(&reg.profiles[idx], &ws_root, true)
+    }))
+}
+
+#[tauri::command]
+pub fn cmd_profiles_lock(app: tauri::AppHandle) -> Result<Value, String> {
+    let (ws_root, cfg, needs_setup) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    if needs_setup {
+        return Ok(json!({ "status": "ok", "sealed": 0 }));
+    }
+    let _ = app.emit(
+        "hadron://profile-lock-progress",
+        json!({ "done": 0, "total": 1, "pct": 5, "stage": "Cerrando ventanas y sesiones externas..." }),
+    );
+    let _ = crate::external_crm::close_external_crm(&app);
+    let _ = crate::fb_assistant::close_fb_marketplace(&app);
+    let app_ev = app.clone();
+    let sealed = crate::profiles::lock_active_session_with_progress(&ws_root, &cfg, move |done, total, stage| {
+        let pct = if total == 0 { 100 } else { ((done * 100) / total).min(100) };
+        let _ = app_ev.emit(
+            "hadron://profile-lock-progress",
+            json!({ "done": done, "total": total, "pct": pct, "stage": stage }),
+        );
+    })?;
+    Ok(json!({ "status": "ok", "sealed": sealed, "profile_locked": true }))
+}
+
+#[tauri::command]
+pub fn cmd_profiles_update_meta(
+    app: tauri::AppHandle,
+    profile_id: String,
+    name: Option<String>,
+    color: Option<String>,
+    icon: Option<String>,
+    agency_override: Option<String>,
+    credential_override: Option<String>,
+    auto_lock_minutes: Option<u32>,
+) -> Result<Value, String> {
+    let (ws_root, mut cfg, _) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    let mut reg = crate::profiles::load_or_init_registry(&ws_root, &cfg)?;
+    let idx = reg
+        .profiles
+        .iter()
+        .position(|p| p.id == profile_id)
+        .ok_or_else(|| "Perfil no encontrado.".to_string())?;
+    if let Some(n) = name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        reg.profiles[idx].name = n.to_string();
+    }
+    if let Some(c) = color.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        reg.profiles[idx].color = c.to_string();
+    }
+    if let Some(ic) = icon.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        reg.profiles[idx].icon = ic.to_string();
+    }
+    if let Some(ag) = agency_override {
+        let t = ag.trim().to_string();
+        reg.profiles[idx].agency_override = if t.is_empty() { None } else { Some(t) };
+    }
+    if let Some(cr) = credential_override {
+        let t = cr.trim().to_string();
+        reg.profiles[idx].credential_override = if t.is_empty() { None } else { Some(t) };
+    }
+    if let Some(mins) = auto_lock_minutes {
+        reg.auto_lock_minutes = mins;
+        cfg.profile_auto_lock_minutes = Some(mins);
+        let _ = WorkspaceStorage::save_config(&app, &cfg);
+    }
+    crate::profiles::save_registry(&ws_root, &reg)?;
+    let is_active = reg.active_profile_id == reg.profiles[idx].id;
+    Ok(json!({
+        "status": "ok",
+        "profile": crate::profiles::serialize_profile_public(&reg.profiles[idx], &ws_root, is_active),
+        "auto_lock_minutes": reg.auto_lock_minutes
+    }))
+}
+
+#[tauri::command]
+pub fn cmd_profiles_set_password(
+    app: tauri::AppHandle,
+    profile_id: String,
+    current_password: Option<String>,
+    new_password: Option<String>,
+) -> Result<Value, String> {
+    let (ws_root, cfg, _) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    let mut reg = crate::profiles::load_or_init_registry(&ws_root, &cfg)?;
+    let idx = reg
+        .profiles
+        .iter()
+        .position(|p| p.id == profile_id)
+        .ok_or_else(|| "Perfil no encontrado.".to_string())?;
+    let p_root = crate::profiles::profile_data_root(&ws_root, &reg.profiles[idx]);
+
+    if reg.profiles[idx].encrypted {
+        let cur = current_password.as_deref().unwrap_or("");
+        let real_cur = crate::profiles::verify_profile_secret(&reg.profiles[idx], cur)?;
+        let _ = crate::profiles::unseal_profile_vault(&p_root, &real_cur)?;
+    }
+
+    let clean_new = new_password.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(|s| s.to_string());
+    let mut recovery_code: Option<String> = None;
+    if let Some(ref np) = clean_new {
+        recovery_code = Some(crate::profiles::attach_password_to_entry(&mut reg.profiles[idx], np)?);
+        if reg.active_profile_id == profile_id {
+            crate::profiles::mark_session_unlocked(&profile_id, Some(np.clone()));
+        } else {
+            let _ = crate::profiles::seal_profile_vault(&p_root, np)?;
+        }
+    } else {
+        crate::profiles::clear_password_from_entry(&mut reg.profiles[idx]);
+        if reg.active_profile_id == profile_id {
+            crate::profiles::mark_session_unlocked(&profile_id, None);
+        }
+    }
+    crate::profiles::save_registry(&ws_root, &reg)?;
+    Ok(json!({
+        "status": "ok",
+        "encrypted": reg.profiles[idx].encrypted,
+        "recovery_code": recovery_code
+    }))
+}
+
+#[tauri::command]
+pub fn cmd_profiles_delete(
+    app: tauri::AppHandle,
+    profile_id: String,
+    confirm_name: String,
+) -> Result<Value, String> {
+    let (ws_root, mut cfg, _) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    let mut reg = crate::profiles::load_or_init_registry(&ws_root, &cfg)?;
+    if reg.profiles.len() <= 1 {
+        return Err("No podés eliminar el único perfil existente.".to_string());
+    }
+    let idx = reg
+        .profiles
+        .iter()
+        .position(|p| p.id == profile_id)
+        .ok_or_else(|| "Perfil no encontrado.".to_string())?;
+    if reg.profiles[idx].is_legacy_root {
+        return Err("El perfil Principal original no puede eliminarse; podés renombrarlo o crear otros perfiles.".to_string());
+    }
+    if reg.profiles[idx].name.trim().to_lowercase() != confirm_name.trim().to_lowercase() {
+        return Err("El nombre de confirmación no coincide.".to_string());
+    }
+    let removed = reg.profiles.remove(idx);
+    if reg.active_profile_id == removed.id {
+        let _ = crate::external_crm::close_external_crm(&app);
+        let _ = crate::fb_assistant::close_fb_marketplace(&app);
+    }
+    crate::profiles::clear_profile_from_ram(&removed.id);
+    let p_root = crate::profiles::profile_data_root(&ws_root, &removed);
+    if p_root != ws_root && p_root.starts_with(ws_root.join("profiles")) && p_root.exists() {
+        if let Err(e) = fs::remove_dir_all(&p_root) {
+            // Reintento breve por si SQLite/WebView liberó el handle un instante después
+            std::thread::sleep(std::time::Duration::from_millis(180));
+            if let Err(e2) = fs::remove_dir_all(&p_root) {
+                return Err(format!("No se pudieron eliminar todos los archivos del perfil: {e} / {e2}"));
+            }
+        }
+    }
+    crate::profiles::remove_profile_from_backup_history(&ws_root, &removed.id);
+    if reg.active_profile_id == removed.id {
+        reg.active_profile_id = reg.profiles[0].id.clone();
+        cfg.active_profile_id = Some(reg.active_profile_id.clone());
+        let _ = WorkspaceStorage::save_config(&app, &cfg);
+    }
+    crate::profiles::save_registry(&ws_root, &reg)?;
+    Ok(json!({ "status": "ok", "deleted_id": removed.id, "active_profile_id": reg.active_profile_id }))
+}
+
+#[tauri::command]
+pub fn cmd_profiles_backup_history(app: tauri::AppHandle) -> Result<Value, String> {
+    let (ws_root, _, needs_setup) = WorkspaceStorage::resolve_workspace_for_app(&app);
+    if needs_setup {
+        return Ok(json!({ "status": "ok", "history": [] }));
+    }
+    let list = crate::profiles::load_backup_history(&ws_root);
+    Ok(json!({ "status": "ok", "history": list }))
 }

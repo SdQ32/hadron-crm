@@ -174,12 +174,22 @@
           <button type="button" data-nav-crm-tab="speech" class="hadron-crm-nav-btn hadron-nav-tab inline-flex items-center gap-1.5 whitespace-nowrap">
             <i data-lucide="mail" class="w-3.5 h-3.5 shrink-0"></i><span>Speech</span>
           </button>
+          <div id="navExternalCrmWrap" class="hadron-nav-dd-wrap relative">
+            <button type="button" id="btnNavExternalCrm" class="hadron-nav-tab inline-flex items-center gap-1.5 whitespace-nowrap" title="Abrir tu CRM externo (Adinco, Tokko, Xintel) en ventana con sesión guardada">
+              <i data-lucide="globe" class="w-3.5 h-3.5 shrink-0"></i><span>CRMs Externos</span>
+              <i data-lucide="chevron-down" class="w-3 h-3 opacity-60"></i>
+            </button>
+            <div id="navExternalCrmDropdown" class="hadron-nav-dropdown hadron-nav-dropdown-wide" role="menu"></div>
+          </div>
           <span id="crmNavUnderline"></span>
         </div>
       </nav>
 
-      <!-- Right HUD Controls: Command Palette (Ctrl+K), Right Rail Toggle & Options -->
+      <!-- Right HUD Controls: Profile Switcher, Command Palette (Ctrl+K), Right Rail Toggle & Options -->
       <div class="flex items-center justify-end gap-2">
+        <button id="btnProfileSwitcher" type="button" class="w-9 h-9 p-0.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center transition-colors" title="Cambiar de perfil o bloquear (Ctrl+L)">
+          <span id="profileChipLogo" class="w-full h-full flex items-center justify-center rounded-lg overflow-hidden"></span>
+        </button>
         <button id="btnOpenCommandPalette" type="button" class="h-9 px-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[#aeaeb2] hover:text-white inline-flex items-center gap-2 text-xs transition-colors" title="Búsqueda rápida y comandos (Ctrl+K)">
           <i data-lucide="search" class="w-3.5 h-3.5"></i>
           <span class="hidden md:inline text-[11px]">Buscar</span>
@@ -526,14 +536,34 @@
                 </div>
                 <textarea id="mpPostText" rows="9" class="cu-input w-full px-3 py-2 text-xs leading-relaxed"></textarea>
               </div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label class="block text-[11px] text-[#98989d] mb-1">Link de publicación</label>
-                  <input id="mpFbLink" type="url" placeholder="https://... (link de tu publicación)" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+              <!-- ASISTENTE FACEBOOK MARKETPLACE (v1.6.1-nightly.3: zona inferior + HUD flotante de 5 pasos) -->
+              <div id="hadronFbAssistantCard" class="cu-elevated p-3.5 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Asistente Facebook Marketplace</span>
+                    <span class="text-[10px] text-[#8e8e93] hidden sm:inline">Los 5 pasos se abren en barra flotante sobre Facebook</span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <button id="btnFbAssistOpenWin" type="button" class="cu-btn-primary px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1.5" title="Abrir Facebook Marketplace con barra flotante de 5 pasos y arrastre de fotos">
+                      <i data-lucide="store" class="w-3 h-3"></i><span>Abrir Marketplace</span>
+                    </button>
+                    <button id="btnFbAssistCloseWin" type="button" class="hidden cu-btn-secondary px-2 py-1 text-[11px] text-[#ff9f0a]" title="Cerrar Facebook Marketplace y liberar RAM">Cerrar FB</button>
+                  </div>
                 </div>
-                <div>
-                  <label class="block text-[11px] text-[#98989d] mb-1">Notas internas</label>
-                  <input id="mpNotes" type="text" class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-[11px] text-[#98989d] mb-1">Link de publicación</label>
+                    <input id="mpFbLink" type="url" placeholder="https://... (pegá el link publicado de Facebook)" class="cu-input w-full px-2.5 py-1.5 text-xs font-mono-code" />
+                  </div>
+                  <div>
+                    <label class="block text-[11px] text-[#98989d] mb-1">Notas internas</label>
+                    <input id="mpNotes" type="text" placeholder="Observaciones de la publicación..." class="cu-input w-full px-2.5 py-1.5 text-xs" />
+                  </div>
+                </div>
+                <div class="flex justify-end pt-1 border-t border-white/10">
+                  <button id="btnFbAssistFinish" type="button" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[#30d158]/20 hover:bg-[#30d158]/30 text-[#30d158] border border-[#30d158]/40 whitespace-nowrap transition">
+                    Marcar Publicado + Recordatorio 7 días
+                  </button>
                 </div>
               </div>
             </div>
@@ -2018,13 +2048,35 @@
           <div>
             <label class="block text-[10px] text-[#98989d] mb-1">Modelo Gemini</label>
             <select id="cfgModel" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code">
-              <option value="gemini-2.5-flash">gemini-2.5-flash (Recomendado)</option>
-              <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
-              <option value="gemini-2.0-flash-lite">gemini-2.0-flash-lite</option>
-              <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash (Recomendado)</option>
+              <option value="gemini-3.6-flash">gemini-3.6-flash</option>
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Liviano)</option>
             </select>
           </div>
         </div>
+        <div class="pt-2.5 border-t border-white/10 flex flex-wrap items-center gap-2">
+          <button id="btnOptLoginExtCrm" type="button" class="cu-btn-secondary px-3 py-1.5 text-[11px] font-medium inline-flex items-center gap-1.5">
+            <i data-lucide="globe" class="w-3.5 h-3.5 text-[#64d2ff]"></i><span>Iniciar sesión en CRM Externo</span>
+          </button>
+          <button id="btnOptLoginFb" type="button" class="cu-btn-secondary px-3 py-1.5 text-[11px] font-medium inline-flex items-center gap-1.5">
+            <i data-lucide="store" class="w-3.5 h-3.5 text-[#0a84ff]"></i><span>Iniciar sesión en Facebook Marketplace</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- CRMs EXTERNOS (Adinco, Tokko, Xintel, etc.) -->
+      <div id="cfgExternalCrmsCard" data-opt-group="identidad" class="cu-elevated p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">CRMs Externos (Ventana con sesión guardada)</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+          <input id="cfgExtCrmName" type="text" list="dlExternalCrmNames" placeholder="Nombre (ej.: Adinco)" class="cu-input sm:col-span-3 px-2.5 py-1.5 text-xs" />
+          <datalist id="dlExternalCrmNames"></datalist>
+          <input id="cfgExtCrmUrl" type="url" placeholder="URL de acceso de tu inmobiliaria" class="cu-input sm:col-span-5 px-2.5 py-1.5 text-xs font-mono-code" />
+          <input id="cfgExtCrmNotes" type="text" placeholder="Nota breve (opcional)" class="cu-input sm:col-span-2 px-2.5 py-1.5 text-xs" />
+          <button id="btnAddExternalCrm" type="button" class="cu-btn-secondary sm:col-span-2 px-2.5 py-1.5 text-xs font-semibold">Agregar</button>
+        </div>
+        <div id="cfgExternalCrmsList" class="space-y-1.5"></div>
       </div>
 
       <div data-opt-group="identidad" class="cu-elevated p-4 space-y-2.5">
@@ -2344,50 +2396,58 @@
   </div>
 
   <div id="printReportSheet"></div>
-  <script src="./js/hadron_constants.js"></script>
-  <script src="./js/hadron_context_search.js"></script>
-  <script src="./js/hadron_geo_search.js"></script>
-  <script src="./js/hadron_api_bridge.js"></script>
-  <script src="./js/hadron_v5_modules.js"></script>
-  <script src="./js/hadron_v6_calendar.js"></script>
-  <script src="./js/hadron_v65_core.js"></script>
-  <script src="./js/hadron_v66_geo_ux.js"></script>
-  <script src="./js/hadron_v7_tasks_events.js"></script>
-  <script src="./js/hadron_v8_search.js"></script>
-  <script src="./js/hadron_v8_shared_pdf.js"></script>
-  <script src="./js/hadron_notes_md.js"></script>
+  <script src="./js/core/constants.js"></script>
+  <script src="./js/features/search/context_search.js"></script>
+  <script src="./js/features/search/geo_search.js"></script>
+  <script src="./js/core/api_bridge.js"></script>
+  <script src="./js/features/properties/exposure_and_crm_base.js"></script>
+  <script src="./js/features/calendar/calendar_view.js"></script>
+  <script src="./js/features/properties/portfolio_table_and_tabs.js"></script>
+  <script src="./js/features/properties/geo_and_dates.js"></script>
+  <script src="./js/features/calendar/tasks_events.js"></script>
+  <script src="./js/features/search/quick_search.js"></script>
+  <script src="./js/features/exports/shared_pdf.js"></script>
+  <script src="./js/features/notes/notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.0</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.1</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>
   </div>
   <div id="toastBox" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
 
-  <script src="./js/hadron_core_app.js"></script>
+  <script src="./js/core/utils.js"></script>
+  <script src="./js/core/state.js"></script>
+  <script src="./js/core/router.js"></script>
+  <script src="./js/features/properties/metrics.js"></script>
+  <script src="./js/features/properties/database_table.js"></script>
+  <script src="./js/core/app.js"></script>
 
   <div id="hadronHelpTooltip" role="tooltip"></div>
-  <script src="./js/hadron_ui_helpers.js"></script>
-  <script src="./js/hadron_themes.js"></script>
-  <script src="./js/hadron_loading_fx.js"></script>
-  <script src="./js/hadron_alerts_audio.js"></script>
-  <script src="./js/hadron_v116_crm_ux.js"></script>
-  <script src="./js/hadron_v140_clients_workspace.js"></script>
-  <script src="./js/hadron_v140_inquiries_workspace.js"></script>
-  <script src="./js/hadron_v140_shortcuts_ux.js"></script>
-  <script src="./js/hadron_options_tabs.js"></script>
-  <script src="./js/hadron_v120_sig_map.js"></script>
-  <script src="./js/hadron_spellcheck.js"></script>
-  <script src="./js/hadron_linkify.js"></script>
-  <script src="./js/hadron_command_palette.js"></script>
-  <script src="./js/hadron_android_ux.js"></script>
-  <script src="./js/hadron_v150_mobile_shell.js"></script>
-  <script src="./js/hadron_v150_master_detail.js"></script>
-  <script src="./js/hadron_v150_android_native.js"></script>
-  <script src="./js/hadron_v150_mobile_workspace.js"></script>
-  <script src="./js/hadron_v160_qr.js"></script>
-  <script src="./js/hadron_v150_sync_hub.js"></script>
-  <script src="./js/hadron_v160_scraper_queue.js"></script>
+  <script src="./js/ui/modals.js"></script>
+  <script src="./js/ui/themes.js"></script>
+  <script src="./js/ui/loading_fx.js"></script>
+  <script src="./js/ui/alerts_audio.js"></script>
+  <script src="./js/features/calendar/agenda_ux.js"></script>
+  <script src="./js/features/clients/clients_workspace.js"></script>
+  <script src="./js/features/inquiries/inquiries_workspace.js"></script>
+  <script src="./js/ui/shortcuts.js"></script>
+  <script src="./js/ui/options_tabs.js"></script>
+  <script src="./js/features/properties/sig_map.js"></script>
+  <script src="./js/ui/spellcheck.js"></script>
+  <script src="./js/ui/linkify.js"></script>
+  <script src="./js/ui/command_palette.js"></script>
+  <script src="./js/ui/android_ux.js"></script>
+  <script src="./js/ui/mobile_shell.js"></script>
+  <script src="./js/ui/master_detail.js"></script>
+  <script src="./js/ui/android_native.js"></script>
+  <script src="./js/ui/mobile_workspace.js"></script>
+  <script src="./js/features/sync/qr.js"></script>
+  <script src="./js/features/sync/sync_hub.js"></script>
+  <script src="./js/features/scraper/scraper_queue.js"></script>
+  <script src="./js/features/publishers/external_crm.js"></script>
+  <script src="./js/features/publishers/facebook_assistant.js"></script>
+  <script src="./js/features/profiles/profile_manager.js"></script>
 </body>
 </html>

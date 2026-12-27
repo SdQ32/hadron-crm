@@ -26,6 +26,18 @@ pub struct P2pPairedPeer {
     pub last_sync_at: Option<String>,
 }
 
+#[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq, Eq)]
+pub struct ExternalCrmProfile {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub base_url: String,
+    #[serde(default)]
+    pub notes: String,
+}
+
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct HadronConfig {
     pub workspace_dir: Option<String>,
@@ -56,6 +68,14 @@ pub struct HadronConfig {
     pub vault_key_salt_hex: Option<String>,
     #[serde(default)]
     pub vault_key_check_hash: Option<String>,
+    #[serde(default)]
+    pub external_crms: Option<Vec<ExternalCrmProfile>>,
+    #[serde(default)]
+    pub active_profile_id: Option<String>,
+    #[serde(default)]
+    pub remember_last_profile: Option<bool>,
+    #[serde(default)]
+    pub profile_auto_lock_minutes: Option<u32>,
 }
 
 impl HadronConfig {
@@ -180,6 +200,15 @@ impl WorkspaceStorage {
                         cfg.p2p_auto_sync = ws_cfg.p2p_auto_sync;
                         imported = true;
                     }
+                    let cur_crms_empty = cfg.external_crms.as_ref().map(|v| v.is_empty()).unwrap_or(true);
+                    if cur_crms_empty {
+                        if let Some(ref crms) = ws_cfg.external_crms {
+                            if !crms.is_empty() {
+                                cfg.external_crms = Some(crms.clone());
+                                imported = true;
+                            }
+                        }
+                    }
                     if ws_cfg.profile_configured == Some(true) {
                         cfg.profile_configured = Some(true);
                         imported = true;
@@ -237,7 +266,10 @@ impl WorkspaceStorage {
         } else {
             HadronConfig::default()
         };
-        if !Self::has_configured_profile(&cfg) {
+        let needs_ws_import = !Self::has_configured_profile(&cfg)
+            || cfg.gemini_api_key.as_deref().map(|s| s.trim().is_empty()).unwrap_or(true)
+            || cfg.external_crms.as_ref().map(|v| v.is_empty()).unwrap_or(true);
+        if needs_ws_import {
             let ws_path = cfg
                 .workspace_dir
                 .as_deref()
@@ -319,11 +351,15 @@ impl WorkspaceStorage {
     }
 
     pub fn for_app(app: &tauri::AppHandle) -> Result<Self, String> {
-        let (root, _, needs_setup) = Self::resolve_workspace_for_app(app);
+        let (ws_root, cfg, needs_setup) = Self::resolve_workspace_for_app(app);
         if needs_setup {
             return Err("Workspace pendiente de configuración inicial.".into());
         }
-        Self::new(root)
+        let (profile_root, _entry, locked) = crate::profiles::resolve_active_profile_root(&ws_root, &cfg)?;
+        if locked {
+            return Err(crate::profiles::PROFILE_LOCKED_ERR.into());
+        }
+        Self::new(profile_root)
     }
 
     pub fn empty_state_payload(workspace_dir: &Path) -> Value {

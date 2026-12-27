@@ -46,42 +46,50 @@ def audit_ring_1():
     ring = "ANILLO-1"
     # 1a. JS syntax check via node --check (if node is available)
     if os.path.isdir(JS_DIR):
-        for fn in sorted(os.listdir(JS_DIR)):
-            if not fn.endswith(".js"):
-                continue
-            full = os.path.join(JS_DIR, fn)
-            try:
-                res = subprocess.run(
-                    ["node", "--check", full],
-                    capture_output=True,
-                    text=True,
-                    timeout=15,
-                )
-                if res.returncode != 0:
-                    fail(ring, f"Error de sintaxis JS en {fn}: {res.stderr.strip()}")
-            except FileNotFoundError:
-                warn(ring, "node no encontrado en PATH; se omite node --check.")
+        node_missing = False
+        for dirpath, _dirnames, filenames in os.walk(JS_DIR):
+            if node_missing:
                 break
+            for fn in sorted(filenames):
+                if not fn.endswith(".js"):
+                    continue
+                full = os.path.join(dirpath, fn)
+                rel_js = os.path.relpath(full, JS_DIR)
+                try:
+                    res = subprocess.run(
+                        ["node", "--check", full],
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
+                    )
+                    if res.returncode != 0:
+                        fail(ring, f"Error de sintaxis JS en {rel_js}: {res.stderr.strip()}")
+                except FileNotFoundError:
+                    warn(ring, "node no encontrado en PATH; se omite node --check.")
+                    node_missing = True
+                    break
 
-    # 1b. Rust static pattern checks
-    for fn in sorted(os.listdir(RS_DIR)):
-        if not fn.endswith(".rs"):
-            continue
-        full = os.path.join(RS_DIR, fn)
-        txt = read_text(full)
-        lines = txt.splitlines()
+    # 1b. Rust static pattern checks (recursivo para soportar subcarpetas como commands/)
+    for dirpath, _dirnames, filenames in os.walk(RS_DIR):
+        for fn in sorted(filenames):
+            if not fn.endswith(".rs"):
+                continue
+            full = os.path.join(dirpath, fn)
+            rel_rs = os.path.relpath(full, RS_DIR)
+            txt = read_text(full)
+            lines = txt.splitlines()
 
-        # Unescaped newline inside single-quoted char literal
-        for i in range(len(lines) - 1):
-            if lines[i].rstrip().endswith("'") and lines[i + 1].lstrip().startswith("'"):
-                fail(ring, f"Salto de línea sin escapar en literal char: {fn}:{i+1}")
+            # Unescaped newline inside single-quoted char literal
+            for i in range(len(lines) - 1):
+                if lines[i].rstrip().endswith("'") and lines[i + 1].lstrip().startswith("'"):
+                    fail(ring, f"Salto de línea sin escapar en literal char: {rel_rs}:{i+1}")
 
-        # E0716: Vec<&str> borrowing from temporary String returned by function call
-        for i, line in enumerate(lines, 1):
-            if re.search(r"Vec<&str>\s*=\s*[a-zA-Z_][a-zA-Z0-9_]*\([^;]*$", line):
-                fail(ring, f"Posible E0716 (temporary value dropped while borrowed): {fn}:{i}: {line.strip()}")
-            if "cached_regex(&format!" in line:
-                fail(ring, f"cached_regex requiere &'static str, no &format!: {fn}:{i}")
+            # E0716: Vec<&str> borrowing from temporary String returned by function call
+            for i, line in enumerate(lines, 1):
+                if re.search(r"Vec<&str>\s*=\s*[a-zA-Z_][a-zA-Z0-9_]*\([^;]*$", line):
+                    fail(ring, f"Posible E0716 (temporary value dropped while borrowed): {rel_rs}:{i}: {line.strip()}")
+                if "cached_regex(&format!" in line:
+                    fail(ring, f"cached_regex requiere &'static str, no &format!: {rel_rs}:{i}")
 
     # 1b-bis. Detección de marcadores de conflicto Git (<<<<<<< / >>>>>>>)
     for dirpath, dirnames, filenames in os.walk(ROOT):
@@ -179,29 +187,38 @@ def audit_ring_3():
         fail(ring, f"IDs duplicados en src-web/index.html: {sorted(set(dups))}")
 
     # Check unguarded document.getElementById('X').addEventListener on removed/non-existent IDs
-    known_dynamic_prefixes = ("hadronSpell", "note", "photo", "bulk", "ctx")
-    for fn in sorted(os.listdir(JS_DIR)):
-        if not fn.endswith(".js"):
-            continue
-        txt = read_text(os.path.join(JS_DIR, fn))
-        for ln_no, line in enumerate(txt.splitlines(), 1):
-            if "if (false)" in line:
-                warn(ring, f"Código muerto `if (false)` detectado en {fn}:{ln_no}")
-            for m in re.finditer(r"document\.getElementById\(['\"]([A-Za-z0-9_-]+)['\"]\)\.addEventListener", line):
-                eid = m.group(1)
-                if eid not in seen and not eid.startswith(known_dynamic_prefixes):
-                    # Allow if dynamically created in same file
-                    if f"id = '{eid}'" not in txt and f'id="{eid}"' not in txt and f"id = `{eid}`" not in txt:
-                        fail(ring, f"Listener sin optional chaining sobre ID inexistente #{eid} en {fn}:{ln_no}")
+    known_dynamic_prefixes = ("hadronSpell", "note", "photo", "bulk", "ctx", "hadronProf")
+    for dirpath, _dirnames, filenames in os.walk(JS_DIR):
+        for fn in sorted(filenames):
+            if not fn.endswith(".js"):
+                continue
+            full_js = os.path.join(dirpath, fn)
+            rel_js = os.path.relpath(full_js, JS_DIR)
+            txt = read_text(full_js)
+            for ln_no, line in enumerate(txt.splitlines(), 1):
+                if "if (false)" in line:
+                    warn(ring, f"Código muerto `if (false)` detectado en {rel_js}:{ln_no}")
+                for m in re.finditer(r"document\.getElementById\(['\"]([A-Za-z0-9_-]+)['\"]\)\.addEventListener", line):
+                    eid = m.group(1)
+                    if eid not in seen and not eid.startswith(known_dynamic_prefixes):
+                        # Allow if dynamically created in same file
+                        if f"id = '{eid}'" not in txt and f'id="{eid}"' not in txt and f"id = `{eid}`" not in txt:
+                            fail(ring, f"Listener sin optional chaining sobre ID inexistente #{eid} en {rel_js}:{ln_no}")
 
-    # Check IPC commands invoked in hadron_api_bridge.js exist in commands.rs
-    cmd_txt = read_text(os.path.join(RS_DIR, "commands.rs"))
-    defined_cmds = set(re.findall(r"pub\s+(?:async\s+)?fn\s+(cmd_[a-zA-Z0-9_]+)\s*\(", cmd_txt))
-    bridge_txt = read_text(os.path.join(JS_DIR, "hadron_api_bridge.js"))
+    # Check IPC commands invoked in hadron_api_bridge.js exist in src-tauri/src/**/*.rs
+    defined_cmds = set()
+    for dirpath, _dirnames, filenames in os.walk(RS_DIR):
+        for fn in filenames:
+            if fn.endswith(".rs"):
+                defined_cmds.update(re.findall(r"pub\s+(?:async\s+)?fn\s+(cmd_[a-zA-Z0-9_]+)\s*\(", read_text(os.path.join(dirpath, fn))))
+    bridge_path = os.path.join(JS_DIR, "core", "api_bridge.js")
+    if not os.path.exists(bridge_path):
+        bridge_path = os.path.join(JS_DIR, "hadron_api_bridge.js")
+    bridge_txt = read_text(bridge_path)
     invoked_cmds = set(re.findall(r"['\"](cmd_[a-zA-Z0-9_]+)['\"]", bridge_txt))
     missing_cmds = sorted(invoked_cmds - defined_cmds)
     if missing_cmds:
-        fail(ring, f"Comandos IPC invocados en bridge pero ausentes en commands.rs: {missing_cmds}")
+        fail(ring, f"Comandos IPC invocados en bridge pero ausentes en Rust: {missing_cmds}")
 
 
 # =============================================================================
@@ -217,7 +234,10 @@ def audit_ring_4():
     if "integrity_check" not in backups_txt and "integrity_verified" not in backups_txt:
         fail(ring, "backups.rs no contiene verificación de integridad SQLite")
 
-    core_js = read_text(os.path.join(JS_DIR, "hadron_core_app.js"))
+    core_path = os.path.join(JS_DIR, "core", "app.js")
+    if not os.path.exists(core_path):
+        core_path = os.path.join(JS_DIR, "hadron_core_app.js")
+    core_js = read_text(core_path)
     if "executeSelectiveRestore" in core_js:
         m_fn = re.search(r"const executeSelectiveRestore = async[\s\S]{0,2200}", core_js)
         snippet = m_fn.group(0) if m_fn else ""
@@ -230,9 +250,12 @@ def audit_ring_4():
         fail(ring, "constants.rs no incluye `spell_custom_dict` en DEFAULT_CRM_KEYS para backup integral")
     if '"properties"' not in backups_txt or '"spell_custom_dict"' not in backups_txt:
         fail(ring, "backups.rs debe soportar restauración selectiva de `properties` y `spell_custom_dict`")
-    spell_js = read_text(os.path.join(JS_DIR, "hadron_spellcheck.js"))
+    spell_path = os.path.join(JS_DIR, "ui", "spellcheck.js")
+    if not os.path.exists(spell_path):
+        spell_path = os.path.join(JS_DIR, "hadron_spellcheck.js")
+    spell_js = read_text(spell_path)
     if "importCustomDict" not in spell_js:
-        fail(ring, "hadron_spellcheck.js no expone `importCustomDict` para restaurar diccionario desde backup")
+        fail(ring, "ui/spellcheck.js no expone `importCustomDict` para restaurar diccionario desde backup")
 
 
 # =============================================================================

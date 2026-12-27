@@ -2387,6 +2387,7 @@ pub fn ingest_named_buffers(
 
 /// Ingesta directa de una propiedad capturada desde el Scraper WebView nativo (Sprint B · T-05/T-06).
 /// Normaliza campos, deduplica por URL/código, filtra/convierte fotos HD y persiste en SQLite en vivo.
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
 pub fn ingest_scraped_property(
     st: &WorkspaceStorage,
     payload: &Value,
@@ -2649,6 +2650,7 @@ pub fn ingest_scraped_property(
 }
 
 /// Adjunta fotos HD descargadas en segundo plano a una propiedad ya capturada por el scraper.
+#[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
 pub fn attach_scraped_photos_to_property(
     st: &WorkspaceStorage,
     code: &str,

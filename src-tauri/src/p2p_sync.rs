@@ -187,13 +187,16 @@ fn hex_to_32_bytes(hex: &str) -> Result<[u8; 32], String> {
     if clean.len() != 64 {
         return Err("Longitud inválida de clave secreta P2P".to_string());
     }
-    let mut out = [0u8; 32];
+    let mut parsed = Vec::with_capacity(32);
     for i in 0..32 {
         let part = &clean[i * 2..i * 2 + 2];
-        out[i] = u8::from_str_radix(part, 16)
+        let byte = u8::from_str_radix(part, 16)
             .map_err(|_| "Caracteres hexadecimales inválidos en clave P2P".to_string())?;
+        parsed.push(byte);
     }
-    Ok(out)
+    parsed
+        .try_into()
+        .map_err(|_| "Longitud inválida de clave secreta P2P".to_string())
 }
 
 fn generate_pairing_code() -> String {

@@ -8,6 +8,7 @@ Thumbs.db
 *.swp
 .vscode/
 .idea/
+Microsoft/
 
 # Local user data & backups (nunca subir datos privados a GitHub)
 *.db

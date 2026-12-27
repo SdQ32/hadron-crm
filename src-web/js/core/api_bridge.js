@@ -225,20 +225,22 @@
   }
 
   async function callGeminiWithFallback(nativeFetch, apiKey, preferredModel, prompt, allowSearch) {
-    const cleanPref = String(preferredModel || '').trim();
+    const rawPref = String(preferredModel || '').trim();
+    const isRetired = !rawPref || /^gemini-2\.0-/i.test(rawPref);
+    const cleanPref = isRetired ? 'gemini-3.8-flash' : rawPref;
     const baseModels = [
-      cleanPref && cleanPref !== 'gemini-3.5-flash-lite' ? cleanPref : '',
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
-      'gemini-2.0-flash-lite',
-      'gemini-2.0-flash'
+      cleanPref,
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite'
     ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
     const attempts = [];
     if (allowSearch) {
       attempts.push({ model: baseModels[0], useSearch: true });
-      if (baseModels[0] !== 'gemini-2.5-flash') {
-        attempts.push({ model: 'gemini-2.5-flash', useSearch: true });
+      if (baseModels[0] !== 'gemini-3.8-flash') {
+        attempts.push({ model: 'gemini-3.8-flash', useSearch: true });
       }
     }
     for (const m of baseModels) {
@@ -252,25 +254,43 @@
       if (att.useSearch) {
         bodyObj.tools = [{ google_search: {} }];
       }
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 22000) : null;
       let r;
-      let d;
+      let d = null;
       try {
         r = await nativeFetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(bodyObj)
+          body: JSON.stringify(bodyObj),
+          signal: ctrl ? ctrl.signal : undefined
         });
-        d = await r.json();
+        const rawText = await r.text();
+        try {
+          d = rawText ? JSON.parse(rawText) : {};
+        } catch (_) {
+          d = { error: { message: rawText ? rawText.slice(0, 180) : `HTTP ${r.status}` } };
+        }
       } catch (netErr) {
-        lastErr = String(netErr.message || netErr);
+        if (timer) clearTimeout(timer);
+        const isAbort = netErr && (netErr.name === 'AbortError' || /abort/i.test(String(netErr.message || '')));
+        lastErr = isAbort
+          ? `Tiempo agotado esperando respuesta de ${att.model}.`
+          : String((netErr && netErr.message) || netErr || 'Error de conexión con Gemini API.');
         continue;
+      } finally {
+        if (timer) clearTimeout(timer);
       }
-      if (r.ok && d?.candidates?.[0]) {
+
+      if (r.ok && d && d.candidates && d.candidates[0]) {
         const cand = d.candidates[0];
-        const text = (cand?.content?.parts || []).map((pt) => pt.text || '').join('\n').trim();
-        const chunks = cand?.groundingMetadata?.groundingChunks || [];
+        const text = (cand && cand.content && cand.content.parts ? cand.content.parts : [])
+          .map((pt) => pt.text || '')
+          .join('\n')
+          .trim();
+        const chunks = (cand && cand.groundingMetadata && cand.groundingMetadata.groundingChunks) || [];
         const webSources = chunks
-          .map((c) => c?.web?.title || c?.web?.uri)
+          .map((c) => (c && c.web && (c.web.title || c.web.uri)) || '')
           .filter(Boolean)
           .filter((v, i, arr) => arr.indexOf(v) === i)
           .slice(0, 3);
@@ -280,9 +300,21 @@
       }
       const msg = (d && d.error && d.error.message) || `HTTP ${r.status}`;
       lastErr = msg;
-      const retryable = r.status === 429 || r.status === 404 || r.status === 400 || r.status === 403 || /quota|rate|not found|unsupported/i.test(msg);
+      const retryable =
+        r.status === 429 ||
+        r.status === 503 ||
+        r.status === 500 ||
+        r.status === 502 ||
+        r.status === 504 ||
+        r.status === 404 ||
+        r.status === 400 ||
+        r.status === 403 ||
+        /quota|rate|not found|unsupported|high demand|overloaded|unavailable|temporarily|try again/i.test(msg);
       if (!retryable) {
         throw new Error(msg);
+      }
+      if (r.status === 503 || r.status === 429 || /high demand|overloaded|rate/i.test(msg)) {
+        await new Promise((resolve) => setTimeout(resolve, 450));
       }
     }
     throw new Error(lastErr);
@@ -292,7 +324,7 @@
     const state = await window.__TAURI__.core.invoke('cmd_load_state', {});
     const cfg = (state && state.config) || {};
     const apiKey = (cfg.gemini_api_key || '').trim();
-    const model = (cfg.gemini_model || 'gemini-2.5-flash').trim();
+    const model = (cfg.gemini_model || 'gemini-3.8-flash').trim();
     if (!apiKey) {
       throw new Error('Configurá tu API Key de Gemini en Opciones para depurar fichas con IA.');
     }
@@ -334,7 +366,7 @@
     const state = await window.__TAURI__.core.invoke('cmd_load_state', {});
     const cfg = (state && state.config) || {};
     const apiKey = (cfg.gemini_api_key || '').trim();
-    const model = (cfg.gemini_model || 'gemini-2.5-flash').trim();
+    const model = (cfg.gemini_model || 'gemini-3.8-flash').trim();
     if (!apiKey) {
       throw new Error('Configurá tu API Key de Gemini en Opciones para analizar estrategias con IA.');
     }
@@ -840,6 +872,100 @@
       return { cmd: 'cmd_scraper_close', args: {} };
     }
 
+    // Ventana secundaria persistente para CRMs externos (v1.6.1-nightly.1)
+    if (url === '/api/external-crm/open' && m === 'POST') {
+      return {
+        cmd: 'cmd_open_external_crm',
+        args: {
+          url: String((bodyObj && bodyObj.url) || '').trim(),
+          title: (bodyObj && bodyObj.title) ? String(bodyObj.title).trim() : null
+        }
+      };
+    }
+    if (url === '/api/external-crm/close' && m === 'POST') {
+      return { cmd: 'cmd_close_external_crm', args: {} };
+    }
+
+    // Asistente Human-in-the-Loop para Facebook Marketplace (v1.6.1-nightly.3)
+    if (url === '/api/fb-marketplace/open' && m === 'POST') {
+      return {
+        cmd: 'cmd_open_fb_marketplace',
+        args: {
+          url: (bodyObj && bodyObj.url) ? String(bodyObj.url).trim() : null,
+          payload: (bodyObj && bodyObj.payload) ? bodyObj.payload : null
+        }
+      };
+    }
+    if (url === '/api/fb-marketplace/close' && m === 'POST') {
+      return { cmd: 'cmd_close_fb_marketplace', args: {} };
+    }
+
+    // Selector de Perfiles, Separación Config/Datos y Cifrado (v1.7.0)
+    if (url === '/api/profiles/list' && m === 'GET') {
+      return { cmd: 'cmd_profiles_list', args: {} };
+    }
+    if (url === '/api/profiles/create' && m === 'POST') {
+      return {
+        cmd: 'cmd_profiles_create',
+        args: {
+          name: String((bodyObj && bodyObj.name) || '').trim(),
+          color: (bodyObj && bodyObj.color) ? String(bodyObj.color) : null,
+          icon: (bodyObj && bodyObj.icon) ? String(bodyObj.icon) : null,
+          password: (bodyObj && bodyObj.password) ? String(bodyObj.password) : null,
+          agencyOverride: (bodyObj && bodyObj.agency_override) ? String(bodyObj.agency_override) : null,
+          credentialOverride: (bodyObj && bodyObj.credential_override) ? String(bodyObj.credential_override) : null
+        }
+      };
+    }
+    if (url === '/api/profiles/select' && m === 'POST') {
+      return {
+        cmd: 'cmd_profiles_select',
+        args: {
+          profileId: String((bodyObj && bodyObj.profile_id) || '').trim(),
+          password: (bodyObj && bodyObj.password) ? String(bodyObj.password) : null
+        }
+      };
+    }
+    if (url === '/api/profiles/lock' && m === 'POST') {
+      return { cmd: 'cmd_profiles_lock', args: {} };
+    }
+    if (url === '/api/profiles/update' && m === 'POST') {
+      return {
+        cmd: 'cmd_profiles_update_meta',
+        args: {
+          profileId: String((bodyObj && bodyObj.profile_id) || '').trim(),
+          name: (bodyObj && bodyObj.name != null) ? String(bodyObj.name) : null,
+          color: (bodyObj && bodyObj.color != null) ? String(bodyObj.color) : null,
+          icon: (bodyObj && bodyObj.icon != null) ? String(bodyObj.icon) : null,
+          agencyOverride: (bodyObj && bodyObj.agency_override != null) ? String(bodyObj.agency_override) : null,
+          credentialOverride: (bodyObj && bodyObj.credential_override != null) ? String(bodyObj.credential_override) : null,
+          autoLockMinutes: (bodyObj && bodyObj.auto_lock_minutes != null) ? Number(bodyObj.auto_lock_minutes) : null
+        }
+      };
+    }
+    if (url === '/api/profiles/password' && m === 'POST') {
+      return {
+        cmd: 'cmd_profiles_set_password',
+        args: {
+          profileId: String((bodyObj && bodyObj.profile_id) || '').trim(),
+          currentPassword: (bodyObj && bodyObj.current_password) ? String(bodyObj.current_password) : null,
+          newPassword: (bodyObj && bodyObj.new_password) ? String(bodyObj.new_password) : null
+        }
+      };
+    }
+    if (url === '/api/profiles/delete' && m === 'POST') {
+      return {
+        cmd: 'cmd_profiles_delete',
+        args: {
+          profileId: String((bodyObj && bodyObj.profile_id) || '').trim(),
+          confirmName: String((bodyObj && bodyObj.confirm_name) || '').trim()
+        }
+      };
+    }
+    if (url === '/api/profiles/backups' && m === 'GET') {
+      return { cmd: 'cmd_profiles_backup_history', args: {} };
+    }
+
     return null;
   }
 
@@ -1006,9 +1132,19 @@
                 } catch (_) {}
               }
               if (res.config.needs_workspace_setup && !res.config.is_mobile) {
-                showFirstRunWorkspaceModal(res.config.default_workspace_dir || res.config.workspace_dir);
+                if (window.HadronProfiles && typeof window.HadronProfiles.openOnboarding === 'function') {
+                  window.HadronProfiles.openOnboarding(res.config, 'welcome');
+                } else {
+                  showFirstRunWorkspaceModal(res.config.default_workspace_dir || res.config.workspace_dir);
+                }
               } else if (res.config.needs_profile_setup) {
-                setTimeout(() => showBrokerProfileSetupModal(res.config), 250);
+                setTimeout(() => {
+                  if (window.HadronProfiles && typeof window.HadronProfiles.openOnboarding === 'function') {
+                    window.HadronProfiles.openOnboarding(res.config, 'identity');
+                  } else {
+                    showBrokerProfileSetupModal(res.config);
+                  }
+                }, 250);
               }
             }
 

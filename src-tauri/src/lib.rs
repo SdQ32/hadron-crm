@@ -13,11 +13,14 @@ pub mod backups;
 pub mod commands;
 pub mod constants;
 pub mod exports;
+pub mod external_crm;
+pub mod fb_assistant;
 pub mod lan_sync;
 pub mod notes;
 pub mod p2p_sync;
 mod parser_media;
 pub mod pdf_export;
+pub mod profiles;
 pub mod security;
 pub mod storage;
 pub mod text_cleaners;
@@ -95,7 +98,21 @@ pub fn run() {
             commands::cmd_p2p_set_metered,
             commands::cmd_scraper_start_queue,
             commands::cmd_scraper_status,
-            commands::cmd_scraper_close
+            commands::cmd_scraper_close,
+            commands::cmd_open_external_crm,
+            commands::cmd_close_external_crm,
+            commands::cmd_open_fb_marketplace,
+            commands::cmd_close_fb_marketplace,
+            commands::cmd_fb_hud_get_payload,
+            commands::cmd_fb_hud_confirm_login,
+            commands::cmd_profiles_list,
+            commands::cmd_profiles_create,
+            commands::cmd_profiles_select,
+            commands::cmd_profiles_lock,
+            commands::cmd_profiles_update_meta,
+            commands::cmd_profiles_set_password,
+            commands::cmd_profiles_delete,
+            commands::cmd_profiles_backup_history
         ])
         .run(tauri::generate_context!())
         .expect("error while running HADRON Tauri application");

@@ -1,7 +1,9 @@
-; HADRON v1.5.1 — Hooks de instalación y desinstalación para Windows (NSIS)
+; HADRON v1.6.1-nightly.5 — Hooks de instalación y desinstalación para Windows (NSIS)
 ; Instalación: registra reglas entrantes de Firewall para sincronización LAN Wi-Fi sin pasos manuales.
-; Desinstalación: limpia reglas Firewall, lee punteros de workspace ANTES de limpiar AppData y pregunta Sí/No por la carpeta de datos.
-; Nota: Windows\Prefetch es administrado automáticamente por Windows (SysMain).
+; Desinstalación: ofrece 3 modos claros:
+;   1) Solo programa (.exe) -> ideal para actualizar o reinstalar sin perder nada
+;   2) Parcial -> elimina bases de datos pero conserva configuración de perfil y clave Gemini
+;   3) Total -> elimina absolutamente todo lo creado por HADRON
 
 !macro NSIS_HOOK_POSTINSTALL
   ; Registrar reglas de Firewall de Windows para sincronización local Wi-Fi (TCP 45892-45899 y UDP 45891)
@@ -16,42 +18,77 @@
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="HADRON CRM LAN (TCP)"'
   nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="HADRON CRM LAN (UDP)"'
 
-  ; Leer posibles rutas personalizadas antes de borrar AppData
+  ; Leer posibles rutas personalizadas antes de modificar AppData
   StrCpy $R0 ""
   StrCpy $R1 ""
   IfFileExists "$APPDATA\org.hadron.crm\workspace_path.txt" 0 +5
     FileOpen $0 "$APPDATA\org.hadron.crm\workspace_path.txt" r
     FileRead $0 $R0
     FileClose $0
-    StrCpy $R0 $R0 -2 ; quitar posible CRLF si aplica (se valida con IfFileExists abajo)
+    StrCpy $R0 $R0 -2
   IfFileExists "$APPDATA\org.hadron.crm\workspace_path_nightly.txt" 0 +4
     FileOpen $0 "$APPDATA\org.hadron.crm\workspace_path_nightly.txt" r
     FileRead $0 $R1
     FileClose $0
 
-  ; Limpieza completa de residuos de aplicación y caché WebView2
-  RMDir /r "$LOCALAPPDATA\org.hadron.crm"
-  RMDir /r "$LOCALAPPDATA\HADRON"
-  RMDir /r "$APPDATA\org.hadron.crm"
-  RMDir /r "$APPDATA\HADRON"
+  ; Pregunta 1: ¿Solo eliminar el programa (.exe) para actualizar/reinstalar?
+  MessageBox MB_YESNO|MB_ICONQUESTION "HADRON fue desinstalado.$\r$\n$\r$\n¿Querés conservar tus datos y configuración (opción recomendada para actualizar o reinstalar)?$\r$\n$\r$\n• SÍ = Solo eliminar el programa (.exe), sin borrar perfiles ni bases.$\r$\n• NO = Elegir eliminación Parcial o Total de datos." IDYES hadron_uninstall_exe_only
 
-  DeleteRegKey HKCU "Software\org.hadron.crm"
-  DeleteRegKey HKCU "Software\HADRON"
+  ; Pregunta 2: Eliminación Total vs Parcial (conservar perfiles/configuración)
+  MessageBox MB_YESNOCANCEL|MB_ICONEXCLAMATION "Elegí qué datos de HADRON querés eliminar:$\r$\n$\r$\n• SÍ = ELIMINACIÓN TOTAL (borra TODO: bases de datos, fotos, backups, perfiles y configuración).$\r$\n• NO = ELIMINACIÓN PARCIAL (borra bases de datos y propiedades, pero conserva configuración de perfil y Gemini).$\r$\n• CANCELAR = Conservar todos los datos (solo se eliminó el programa)." IDYES hadron_uninstall_full IDNO hadron_uninstall_partial
+  Goto hadron_uninstall_exe_only
 
-  ; Preguntar al usuario si también desea eliminar la carpeta de datos en Documentos
-  MessageBox MB_YESNO|MB_ICONQUESTION "HADRON fue desinstalado.$\r$\n$\r$\n¿Deseás eliminar también tu carpeta de datos en Documentos (propiedades, clientes, fotos y backups locales)?" IDNO skip_hadron_data_delete
-    ; Eliminar carpetas por defecto (Stable y Nightly) en Documentos
+  hadron_uninstall_partial:
+    ; Borrar solo caché WebView2, manteniendo AppData/configuración del usuario
+    RMDir /r "$LOCALAPPDATA\org.hadron.crm"
+    RMDir /r "$LOCALAPPDATA\HADRON"
+
+    ; Borrar bases de datos y carpetas de propiedades/notas en Documentos, conservando datos_sistema/ y global/
+    Delete "$DOCUMENTS\GestionInmobiliaria_Datos\cartera.db*"
+    RMDir /r "$DOCUMENTS\GestionInmobiliaria_Datos\propiedades"
+    RMDir /r "$DOCUMENTS\GestionInmobiliaria_Datos\notas"
+    RMDir /r "$DOCUMENTS\GestionInmobiliaria_Datos\profiles"
+    Delete "$DOCUMENTS\GestionInmobiliaria_Datos_nightly\cartera.db*"
+    RMDir /r "$DOCUMENTS\GestionInmobiliaria_Datos_nightly\propiedades"
+    RMDir /r "$DOCUMENTS\GestionInmobiliaria_Datos_nightly\notas"
+    RMDir /r "$DOCUMENTS\GestionInmobiliaria_Datos_nightly\profiles"
+
+    StrCmp $R0 "" +5 0
+      Delete "$R0\cartera.db*"
+      RMDir /r "$R0\propiedades"
+      RMDir /r "$R0\notas"
+      RMDir /r "$R0\profiles"
+    StrCmp $R1 "" +5 0
+      Delete "$R1\cartera.db*"
+      RMDir /r "$R1\propiedades"
+      RMDir /r "$R1\notas"
+      RMDir /r "$R1\profiles"
+    Goto hadron_uninstall_done
+
+  hadron_uninstall_full:
+    ; Limpieza total de residuos de aplicación, caché WebView2 y configuración
+    RMDir /r "$LOCALAPPDATA\org.hadron.crm"
+    RMDir /r "$LOCALAPPDATA\HADRON"
+    RMDir /r "$APPDATA\org.hadron.crm"
+    RMDir /r "$APPDATA\HADRON"
+    DeleteRegKey HKCU "Software\org.hadron.crm"
+    DeleteRegKey HKCU "Software\HADRON"
+
     IfFileExists "$DOCUMENTS\GestionInmobiliaria_Datos\*.*" 0 +2
       RMDir /r "$DOCUMENTS\GestionInmobiliaria_Datos"
     IfFileExists "$DOCUMENTS\GestionInmobiliaria_Datos_nightly\*.*" 0 +2
       RMDir /r "$DOCUMENTS\GestionInmobiliaria_Datos_nightly"
 
-    ; Eliminar rutas personalizadas si existían en los punteros
     StrCmp $R0 "" +3 0
       IfFileExists "$R0\*.*" 0 +2
         RMDir /r "$R0"
     StrCmp $R1 "" +3 0
       IfFileExists "$R1\*.*" 0 +2
         RMDir /r "$R1"
-  skip_hadron_data_delete:
+    Goto hadron_uninstall_done
+
+  hadron_uninstall_exe_only:
+    ; Solo se eliminó el ejecutable; se conservan AppData, perfiles y bases de datos intactas.
+
+  hadron_uninstall_done:
 !macroend

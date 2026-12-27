@@ -1,3 +1,119 @@
+## [1.6.1] - 2026-12-26
+### Lanzamiento estable v1.6.1 — Perfiles cifrados, CRMs externos con pestañas aisladas, Facebook HUD, Gemini 3, Seguridad CodeQL y Frontend Modular
+- **Selector de Perfiles y cifrado local opcional (`profiles.rs`, `security.rs`, `features/profiles/profile_manager.js`)**:
+  - Múltiples perfiles independientes con base SQLite, fotos, notas y sesiones separadas, logos constelación únicos por perfil, contraseña opcional con código de recuperación (`HADRON-XXXX-XXXX-XXXX`), bloqueo rápido (`Ctrl+L` / *Bloquear ahora*) con barra de progreso real y backups cifrados automáticos con historial clickeable.
+  - Asistente inicial guiado con opción de abrir carpeta existente, crear perfil nuevo o **crear directamente desde un backup `.zip`** (incluyendo backups cifrados con precarga verificada de propiedades, clientes, notas, identidad y clave de Gemini).
+- **CRMs Externos integrados y livianos (`external_crm.rs`, `features/publishers/external_crm.js`)**:
+  - Ventana independiente con sesión persistente, 0 MB de RAM hasta abrirla y liberación total al apagarla (`Apagar CRM Externo`), autocompletado de CRMs en Opciones y pestañas aisladas con identidad fija por documento (clic con ruedita en segundo plano, `Ctrl+W`, `Ctrl+Tab`, barra de carga de 4 px).
+- **Asistente de Facebook Marketplace con HUD acoplado (`fb_assistant.rs`, `features/publishers/facebook_assistant.js`)**:
+  - 5 pasos guiados con Deshacer/Rehacer, guía de primer inicio de sesión, sincronización magnética de ventana, arrastre nativo de fotos desde Windows y cierre en 1 clic con recordatorio a 7 días.
+- **Gemini 3 resiliente y sin cuelgues (`core/api_bridge.js`, `core/app.js`)**:
+  - Migración a la familia Gemini 3 (`gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`) con salto automático ante alta demanda (`429`/`503`) y límite de tiempo de 22 s por intento.
+- **Pantallas de carga y Desinstalador Windows 3 modos (`ui/loading_fx.js`, `hooks.nsh`)**:
+  - Botón *Enviar a segundo plano* con píldora flotante en todas las cargas excepto el bloqueo de perfil, y desinstalador NSIS con 3 opciones claras (conservar datos, borrar todo o limpiar cachés).
+- **Seguridad, calidad y compilación limpia (`security.rs`, `p2p_sync.rs`, `parser_media.rs`, `features/scraper/scraper_queue.js`)**:
+  - 14/14 alertas de GitHub CodeQL resueltas (XSS en vista previa de URLs, migración a `hmac` + `pbkdf2` estándar 100 % retrocompatible con `HENC1`, eliminación de valores criptográficos fijos) y **0 warnings** de compilación en Windows y Android.
+- **Arquitectura frontend 100 % modular (`SPEC_03` Fases 0–4 completadas)**:
+  - Reorganización completa de los 42 scripts bajo `core/`, `ui/` y `features/` (0 archivos sueltos en raíz de `src-web/js/` y 0 archivos con prefijo `hadron_v*`), preservando el orden exacto de carga y auditoría `audit_hadron.py` actualizada.
+
+## [1.6.1-nightly.11] - 2026-12-26
+### Cierre de Fase 4 (`SPEC_03`) — Arquitectura 100 % modular sin archivos con versión
+- **Cero archivos sueltos en `src-web/js/` y cero prefijos `hadron_v*`**:
+  - **`core/`**: `constants.js`, `api_bridge.js`, `utils.js`, `state.js`, `router.js`, `app.js`.
+  - **`ui/`**: `modals.js`, `themes.js`, `loading_fx.js`, `alerts_audio.js`, `shortcuts.js`, `options_tabs.js`, `spellcheck.js`, `linkify.js`, `command_palette.js`, `android_ux.js`, `mobile_shell.js`, `master_detail.js`, `android_native.js`, `mobile_workspace.js`.
+  - **`features/`**: `properties/` (`exposure_and_crm_base.js`, `portfolio_table_and_tabs.js`, `geo_and_dates.js`, `metrics.js`, `database_table.js`, `sig_map.js`), `calendar/` (`calendar_view.js`, `tasks_events.js`, `agenda_ux.js`), `clients/`, `inquiries/`, `notes/`, `search/` (`context_search.js`, `geo_search.js`, `quick_search.js`), `exports/` (`shared_pdf.js`), `sync/`, `scraper/`, `publishers/` y `profiles/`.
+- **Orden de carga y sobrescrituras preservados 1:1**: verificado que cada `<script>` en `src-web/index.html` mantiene la precedencia exacta original (sin pérdidas ni regresiones) y actualizado `scripts/audit_hadron.py` para auditar `core/api_bridge.js` y `core/app.js`.
+
+## [1.6.1-nightly.10] - 2026-12-26
+### Fase 3 (`SPEC_03`) — Reorganización integral por dominios (`features/` y `ui/`)
+- **Dominios consolidados bajo `src-web/js/features/`**:
+  - `features/clients/clients_workspace.js`
+  - `features/inquiries/inquiries_workspace.js`
+  - `features/calendar/calendar_view.js` y `features/calendar/tasks_events.js`
+  - `features/properties/sig_map.js` y nuevo módulo extraído `features/properties/database_table.js` (desde `hadron_core_app.js`)
+  - `features/scraper/scraper_queue.js`
+  - `features/sync/sync_hub.js` y `features/sync/qr.js`
+- **Capa de interfaz móvil consolidada bajo `src-web/js/ui/`**: `mobile_shell.js`, `master_detail.js`, `android_native.js`, `mobile_workspace.js` y `android_ux.js`.
+- **Actualización de `src-web/index.html`**: todas las cargas apuntan a las nuevas rutas por dominio manteniendo exactamente el mismo orden de ejecución (cero regresiones).
+
+## [1.6.1-nightly.9] - 2026-12-26
+### Compilación Rust 0 warnings y cierre completo de Fase 2 (`SPEC_03`)
+- **0 warnings en Rust (`src-tauri/src/security.rs`)**: eliminado `mut` innecesario en la lectura de `/dev/urandom` (`unused_mut`).
+- **Fase 2 de reorganización modular completada (`SPEC_03`)**:
+  - Migrados los módulos independientes a su estructura definitiva: `src-web/js/ui/modals.js` (con `HadronConfirm`, `HadronToast`, tooltips y validador de teléfonos), `src-web/js/ui/shortcuts.js`, `src-web/js/ui/spellcheck.js` y `src-web/js/features/notes/notes_md.js`.
+  - Actualizadas las cargas en `src-web/index.html` y la verificación en `scripts/audit_hadron.py` (cero regresiones).
+
+## [1.6.1-nightly.8] - 2026-12-26
+### Pestañas CRM aisladas, Gemini sin cuelgues, Segundo Plano, Seguridad CodeQL (14/14) y Fase 2 (`features/properties/`)
+- **CRM Externo con identidad fija por pestaña (`external_crm.rs`)**: cada documento queda vinculado a un `PAGE_TAB_ID` inmutable y marca `isNavigatingAway` al navegar, evitando que una pestaña saliente o abierta con la ruedita del mouse sobrescriba el título de otra pestaña; deduplicación de aperturas dobles (`350 ms`) y observación reactiva de `<title>`.
+- **Gemini sin cuelgues infinitos (`hadron_api_bridge.js`, `hadron_core_app.js`)**: agregado límite de tiempo (`AbortController` de 22 s por intento), lectura segura de respuestas no-JSON, inclusión de `gemini-3.1-flash-lite` en la cascada y validación/cierre garantizado del indicador en *Depurando ficha con Gemini*.
+- **Enviar a segundo plano restaurado (`hadron_loading_fx.js`, `hadron_core_app.js`, `profile_manager.js`)**: reactivado el botón *Enviar a segundo plano* + píldora flotante inferior con progreso en vivo en todas las pantallas de carga, manteniéndolo oculto exclusivamente durante el bloqueo/cifrado de perfil (`Ctrl+L` / *Bloquear ahora*).
+- **Precarga completa al crear perfil desde backup (`.zip`) (`profile_manager.js`)**: corregida la detección de cancelación y de respaldos cifrados (`password_required` reutilizando el mismo `.zip` sin volver a abrir el selector), agregado resumen visual de propiedades/clientes/notas restauradas, preservación de identidad/API Key importadas y recarga automática tras guardar el código de recuperación.
+- **Compilación Android limpia de warnings (`parser_media.rs`)**: silenciados los 2 warnings `dead_code` en Android/iOS para `ingest_scraped_property` y `attach_scraped_photos_to_property`.
+- **Seguridad y Calidad GitHub CodeQL (14 alertas resueltas)**:
+  - `#2` (XSS en `hadron_v160_scraper_queue.js`): vista previa de URLs reescrita con creación DOM segura (`createElement`/`textContent`, cero `innerHTML` con texto de usuario).
+  - `#3` (Hashing de contraseñas en `security.rs`): migración a crates estándar `hmac` + `pbkdf2` (100 % retrocompatible byte a byte con archivos `HENC1` existentes).
+  - `#4–#15` (Valores criptográficos fijos en `security.rs`, `p2p_sync.rs`): eliminados todos los arreglos `[0u8; ...]` de claves/nonces mediante `std::array::from_fn` / `Vec` y reemplazadas todas las contraseñas literales de tests unitarios por valores generados dinámicamente en ejecución.
+- **Fase 2 (`SPEC_03`) — Primer módulo de dominio extraído (`src-web/js/features/properties/metrics.js`)**: extraída la lógica pura de precios, filtros y métricas de exposición desde `hadron_core_app.js` con delegación limpia y cero regresiones.
+
+## [1.6.1-nightly.7] - 2026-12-26
+### Corrección de compilación Rust (`tauri::Emitter`)
+- **Fix de compilación (`src-tauri/src/commands.rs`)**: agregado `use tauri::Emitter;` en el encabezado para habilitar la emisión de eventos de progreso real (`hadron://profile-lock-progress`) al bloquear perfiles.
+
+## [1.6.1-nightly.6] - 2026-12-26
+### Correcciones de estabilidad, CRM Externo, Carga Real y Arranque de Fase 2 (`SPEC_03`)
+- **Onboarding sin bucle + *Crear desde backup* (`profile_manager.js`)**:
+  - Agregado el campo **Nombre del perfil (obligatorio)** con botón *Guardar y entrar* deshabilitado hasta completarlo, y opción **Más tarde** que marca `profile_setup_completed: true` para no volver a aparecer al reiniciar.
+  - Nuevo flujo **Crear desde backup (`.zip`)** en la bienvenida y en el paso de identidad (con soporte para backups cifrados) que importa identidad, clave de Gemini y cartera pidiendo solo nombre obligatorio y contraseña opcional.
+- **Gemini resiliente ante alta demanda (`hadron_api_bridge.js`)**: agregados códigos `503`/`500`/`502`/`504` y mensajes de *"high demand / overloaded"* al salto automático con pausa breve entre `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite`.
+- **Sincronización real de ventanas cerradas (`fb_assistant.rs`, `facebook_assistant.js`, `external_crm.rs`, `external_crm.js`)**: emitidos eventos nativos `hadron://fb-closed` y `hadron://ext-crm-closed` al cerrar desde Windows o el HUD, ocultando al instante *Cerrar FB* y *Apagar CRM Externo* en la cinta superior cuando no hay ventana abierta.
+- **Pantalla de carga unificada con progreso real (`profiles.rs`, `commands.rs`, `hadron_loading_fx.js`)**: eliminado el botón *Enviar a segundo plano*, reseteados textos residuales entre cargas y conectada la barra de progreso real (`hadron://profile-lock-progress`) al cifrado archivo por archivo con `Ctrl+L`.
+- **CRM Externo más ágil y sin fusión de pestañas (`external_crm.rs`)**: asignado `tabId` único incremental por pestaña (fin del bug que unía dos pestañas distintas), eliminado el micro-scroll vertical de la barra de pestañas (`overflow-y: hidden` + ruedita horizontal), y montaje instantáneo de la barra en `document_start`.
+- **Fase 2 (`SPEC_03`) iniciada (`src-web/js/core/`)**: creados los módulos fundacionales `core/utils.js`, `core/state.js` y `core/router.js` integrados en `index.html` como base para dividir `hadron_core_app.js` sin regresiones.
+
+## [1.6.1-nightly.5] - 2026-12-26
+### Pulido integral pre-Fase 2: Gemini 3, Logos Constelación, Onboarding Guiado, CRM Externo, HUD acoplado y Desinstalador 3 modos
+- **Gemini 3 (fin de errores de modelos retirados)**: migrada la cascada de modelos en `hadron_api_bridge.js`, `hadron_core_app.js`, `commands.rs` e `index.html` a `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite`, normalizando automáticamente cualquier configuración heredada de `2.0-*` o `2.5-*`.
+- **Selector de Perfiles, Logos Constelación y Onboarding Guiado (`profiles.rs`, `commands.rs`, `profile_manager.js`, `index.html`)**:
+  - Cada perfil genera su propio **logo constelación estilo HADRON** con semilla y paleta única, mostrado tanto en las tarjetas como en el botón superior de la barra.
+  - Eliminación de perfil con confirmación **dentro de la ventana de HADRON** (sin `window.prompt` externo), borrando de forma completa `profiles/<id>/`, sesión en RAM e historial en `global/backups_index.json`.
+  - **Bloquear ahora** muestra la pantalla de carga mientras cifra y vuelve limpiamente al Selector de Perfiles.
+  - Limpieza minimalista: eliminados micro-textos redundantes (`"Cifrado local HENC1 · 100% offline"`, `"0 MB hasta que los abrís"`), ayuda de perfiles movida a botón `?` con hover, lista de presets de CRMs reemplazada por autocompletado (`<datalist>`) en **Nombre**, y botones de inicio de sesión para **CRM Externo** y **Facebook Marketplace** agregados en *Opciones → Identidad e IA*.
+  - Filas de **Últimos backups** clickeables para abrir su carpeta en el Explorador, y nombre del `.zip` generado usando el **nombre actual del perfil** (no `principal`).
+  - **Onboarding guiado**: pantalla inicial con *"Abrir carpeta existente (`GestionInmobiliaria_Datos`)"* vs *"Crear nuevo perfil"* → datos de inmobiliaria/Gemini + accesos rápidos de inicio de sesión.
+- **CRM Externo (`external_crm.rs`)**: botón **Apagar CRM Externo** corregido (destruye la ventana y libera RAM), barra de carga más visible (`4px`), pestañas conectadas hacia abajo con títulos congelados independientes por pestaña, prefetch al pasar el cursor, rueda del mouse para abrir/cerrar pestañas y atajos de teclado (`Ctrl+W`, `Ctrl+R`, `Alt+←/→`, `Ctrl+Tab`).
+- **Asistente Facebook Marketplace (`fb_assistant.rs`, `fb_hud.html`, `facebook_assistant.js`)**: HUD acoplado magnéticamente sobre la ventana de Facebook (sin inyectar JS en el DOM), guía de primer inicio de sesión con botón para redirigir directo a crear publicación, y botón **Marcar Publicado + Recordatorio 7 días** bloqueado hasta pegar el link de la publicación.
+- **Desinstalador de Windows (`src-tauri/windows/hooks.nsh`)**: ofrece 3 modos claros al desinstalar: **Solo programa (`.exe`)**, **Parcial** (borra datos/perfiles conservando configuración y clave Gemini) o **Total** (borra todo lo creado por HADRON).
+
+## [1.6.1-nightly.4] - 2026-12-26
+### Selector de Perfiles, Separación Configuración/Datos, Cifrado `HENC1` y Specs `v1.7.0`
+- **Specs oficiales en `docs/specs/`**: creados `SPEC_01_CRITERIOS_Y_ARQUITECTURA_v1.7.md`, `SPEC_02_SELECTOR_PERFILES_Y_CIFRADO.md` y `SPEC_03_REFACTOR_FRONTEND_PROGRESIVO.md`.
+- **Auditoría recursiva (`scripts/audit_hadron.py`)**: Anillos 1 y 3 actualizados a `os.walk()` para auditar subcarpetas modulares de `src-web/js/` (`core/`, `features/`, `ui/`) y `src-tauri/src/`.
+- **Selector de Perfiles y Cifrado en Reposo (`src-tauri/src/profiles.rs`, `src-web/js/features/profiles/profile_manager.js`)**:
+  - Separación entre **Rama Global** (`global/profiles_registry.json`, `global/backups_index.json`, tema, clave Gemini, CRMs externos) y **Rama por Perfil** (`profiles/<id>/` con su propia `cartera.db`, `propiedades/`, `notas/` y `backups/`), migrando de forma transparente `v1.6.x` al perfil **Principal** sin mover fotos ni romper rutas.
+  - Contraseña opcional por perfil usando el motor `HENC1` (cifra `cartera.db`, notas `.md` y fotos al bloquear o cambiar de perfil) + **Código de Recuperación Único** (`HADRON-XXXX-XXXX-XXXX`) y bloqueo rápido `Ctrl+L` / por inactividad (5, 15 o 30 min).
+  - Backups conscientes del perfil: los perfiles protegidos cifran automáticamente sus backups `.zip` y registran el historial en `global/backups_index.json`.
+
+## [1.6.1-nightly.3] - 2026-12-26
+### Correcciones críticas de QA, CRMs con pestañas y HUD flotante de Facebook Marketplace
+- **Reutilización real de carpeta de datos (`commands.rs`, `storage.rs`)**: `cmd_pick_folder` ahora importa `datos_sistema/hadron_config.json` (datos empresariales, API Key de Gemini y CRMs externos) **antes** de guardar el nuevo puntero de carpeta, evitando repetir el asistente inicial.
+- **Gemini sin modelos retirados (`hadron_api_bridge.js`, `index.html`)**: eliminados `gemini-2.0-flash` y `gemini-2.0-flash-lite` de la cascada de fallback y del selector de Opciones; cualquier perfil heredado se normaliza automáticamente a `gemini-2.5-flash`.
+- **Persistencia de CRMs Externos + Pestañas + Indicador de carga (`external_crm.rs`, `external_crm.js`)**: corregida la hidratación al reiniciar HADRON; la ventana del CRM ahora iguala el tamaño de HADRON, intercepta enlaces `target="_blank"` / `window.open()` (fichas de Adinco) en pestañas reales, muestra barra de carga animada al iniciar sesión/navegar y ofrece el botón **Apagar CRM Externo** para destruir la ventana y liberar 100% de la RAM.
+- **Facebook Marketplace: arrastre nativo de fotos + HUD flotante de 5 pasos (`fb_assistant.rs`, `fb_hud.html`, `facebook_assistant.js`)**: activado `disable_drag_drop_handler()` para permitir arrastrar fotos directo desde el Explorador de Windows hacia Facebook; los 5 pasos (copiando `mpSaleTitle` *"Título de venta"*, precio, descripción, tags y apertura de carpeta de fotos + **Deshacer / Rehacer paso**) ahora viven en una mini-barra flotante nativa (`hadron_fb_hud`) completamente fuera del DOM de Facebook (0% riesgo de bloqueo).
+- **Limpieza de interfaz**: eliminados el bloque de vínculo CRM en *Datos y Documentación*, la barra *Puente CRM* y los campos duplicados en *Ficha de Publicación*, ubicando el Asistente Facebook Marketplace compacto al pie.
+
+## [1.6.1-nightly.2] - 2026-12-26
+### Eje B — Asistente Human-in-the-Loop para Facebook Marketplace
+- **Ventana secundaria nativa anti-bloqueo** (`src-tauri/src/fb_assistant.rs`): abre Facebook Marketplace en WebView2 nativo con sesión persistente (`webview_sessions/facebook`), cero inyección de JavaScript en el DOM de Facebook, posicionamiento lateral derecho, instancia única reutilizable y destrucción completa al cerrar para liberar toda la RAM.
+- **Asistente guiado de 5 pasos** (`src-web/js/features/publishers/facebook_assistant.js`): copia rápida con progreso visual (`0/5` → `5/5`) de título, precio numérico, descripción depurada, generador local determinístico de etiquetas (tags) y apertura directa de la carpeta de fotos para arrastrar manualmente.
+- **Cierre y seguimiento integrados**: pegado rápido del link publicado (`mpFbLink`), marcado automático como `Publicado` con la fecha de hoy (`mpDate`) y creación en 1 clic de tarea de renovación/seguimiento a 7 días en el Calendario (`tasks`).
+
+## [1.6.1-nightly.1] - 2026-12-24
+### Eje A — Integración de CRMs Externos + Saneamiento Base (`v1.6.1` → `v1.7.0`)
+- **Ventana secundaria persistente para CRMs argentinos** (`src-tauri/src/external_crm.rs`): apertura bajo demanda (0 MB en reposo) para Adinco, Tokko Broker, Xintel, KiteProp, MapaProp o 2clics, con sesión/cookies guardadas en `webview_sessions/crm_externo`, reutilización de ventana única, posicionamiento lateral derecho y liberación total de RAM al cerrar.
+- **Acceso rápido y barra Puente CRM** (`src-web/js/features/publishers/external_crm.js`): configuración de perfiles en Opciones (`HadronConfig.external_crms`), menú desplegable `CRMs Externos` dentro del menú superior de CRM, campos `externalCrmUrl` y `externalCrmCode` por propiedad y copia rápida en 1 clic (código, dirección, precio, superficies y descripción).
+- **Higiene y base arquitectónica (`v1.6.1` → `v1.7.0`)**: exclusión de `Microsoft/` en `.gitignore`, actualización de `AGENTS.md` con módulos actuales y Contratos de Datos, y carpeta modular `src-web/js/features/publishers/`.
+
 ## [1.6.0] - 2026-12-24
 ### Versión Estable `v1.6.0`
 - **Reutilización transparente de carpeta de datos**: Al reinstalar o seleccionar una carpeta de trabajo que ya contiene configuración empresarial o API Key de Gemini (`datos_sistema/hadron_config.json`), HADRON importa automáticamente el perfil y evita volver a mostrar el asistente de datos empresariales/API.

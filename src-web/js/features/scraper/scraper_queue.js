@@ -173,28 +173,54 @@
     function renderPreview() {
       const urls = extractUrlsFromText(ta.value);
       const existing = getExistingUrlMap();
+      preview.textContent = '';
       if (!urls.length) {
-        preview.innerHTML = '<div class="text-[11px] text-[#8e8e93]">Todavía no hay URLs válidas detectadas.</div>';
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'text-[11px] text-[#8e8e93]';
+        emptyEl.textContent = 'Todavía no hay URLs válidas detectadas.';
+        preview.appendChild(emptyEl);
         btnStart.disabled = true;
         return;
       }
       btnStart.disabled = false;
-      preview.innerHTML = urls.map((u, idx) => {
+      const frag = document.createDocumentFragment();
+      urls.forEach((u, idx) => {
         const portal = detectPortal(u);
         const dupKey = u.replace(/\/+$/, '').toLowerCase();
         const dupCode = existing.get(dupKey);
-        const dupBadge = dupCode
-          ? `<span class="px-1.5 py-0.5 rounded bg-[#ff9f0a]/20 text-[#ff9f0a] text-[10px] font-semibold shrink-0">Ya en cartera (${dupCode})</span>`
-          : '';
-        return `
-          <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-[11px]">
-            <span class="font-mono-code text-[#8e8e93] shrink-0">${idx + 1}.</span>
-            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0" style="background:${portal.color}22;color:${portal.color};border:1px solid ${portal.color}55">${portal.name}</span>
-            <span class="truncate text-[#d1d1d6] flex-1" title="${u.replace(/"/g, '&quot;')}">${u}</span>
-            ${dupBadge}
-          </div>
-        `;
-      }).join('');
+
+        const row = document.createElement('div');
+        row.className = 'flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-[11px]';
+
+        const num = document.createElement('span');
+        num.className = 'font-mono-code text-[#8e8e93] shrink-0';
+        num.textContent = `${idx + 1}.`;
+        row.appendChild(num);
+
+        const badge = document.createElement('span');
+        badge.className = 'px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0';
+        badge.style.background = `${portal.color}22`;
+        badge.style.color = portal.color;
+        badge.style.border = `1px solid ${portal.color}55`;
+        badge.textContent = portal.name;
+        row.appendChild(badge);
+
+        const urlSpan = document.createElement('span');
+        urlSpan.className = 'truncate text-[#d1d1d6] flex-1';
+        urlSpan.title = u;
+        urlSpan.textContent = u;
+        row.appendChild(urlSpan);
+
+        if (dupCode) {
+          const dup = document.createElement('span');
+          dup.className = 'px-1.5 py-0.5 rounded bg-[#ff9f0a]/20 text-[#ff9f0a] text-[10px] font-semibold shrink-0';
+          dup.textContent = `Ya en cartera (${dupCode})`;
+          row.appendChild(dup);
+        }
+
+        frag.appendChild(row);
+      });
+      preview.appendChild(frag);
     }
 
     ta.addEventListener('input', renderPreview);

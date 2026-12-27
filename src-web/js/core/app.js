@@ -57,46 +57,19 @@
       }
 
       function setLoading(show, title, sub, progressPct, stepText) {
-        if (!show && window.HadronLoadingFX && typeof window.HadronLoadingFX.finish === 'function') window.HadronLoadingFX.finish();
+        if (window.HadronLoadingFx) {
+          if (show) {
+            const pct = typeof progressPct === 'number' && Number.isFinite(progressPct) ? progressPct : null;
+            window.HadronLoadingFx.show(title || 'Procesando...', sub || '', pct, stepText || '', { allowBackground: true });
+          } else {
+            window.HadronLoadingFx.hide();
+          }
+          return;
+        }
         const el = document.getElementById('loadingOverlay');
         if (!el) return;
         el.classList.toggle('hidden', !show);
         el.classList.toggle('flex', show);
-        if (title) {
-          const tEl = document.getElementById('loadingTitle');
-          if (tEl) tEl.textContent = title;
-        }
-        if (sub !== undefined && sub !== null) {
-          const sEl = document.getElementById('loadingSub');
-          if (sEl) sEl.textContent = sub;
-        }
-        const bar = document.getElementById('loadingProgressBar');
-        const pctEl = document.getElementById('loadingProgressPct');
-        const stepEl = document.getElementById('loadingProgressStep');
-        if (bar) {
-          if (typeof progressPct === 'number' && Number.isFinite(progressPct)) {
-            const clamped = Math.max(0, Math.min(100, Math.round(progressPct)));
-            bar.classList.remove('animate-indeterminate');
-            bar.style.width = `${clamped}%`;
-            if (pctEl) {
-              pctEl.textContent = `${clamped}%`;
-              pctEl.classList.remove('hidden');
-            }
-          } else {
-            bar.classList.add('animate-indeterminate');
-            bar.style.width = '';
-            if (pctEl) pctEl.classList.add('hidden');
-          }
-        }
-        if (stepEl) {
-          if (stepText) {
-            stepEl.textContent = stepText;
-            stepEl.classList.remove('hidden');
-          } else {
-            stepEl.textContent = '';
-            stepEl.classList.add('hidden');
-          }
-        }
       }
       window.HadronSetLoading = setLoading;
 
@@ -110,112 +83,19 @@
       }
 
       function daysBetween(d1, d2) {
-        if (!d1 || !d2) return 0;
-        const diff = Math.round((new Date(d2 + 'T00:00:00') - new Date(d1 + 'T00:00:00')) / 86400000);
-        return isNaN(diff) ? 0 : Math.max(0, diff);
+        return window.HadronPropertiesMetrics ? window.HadronPropertiesMetrics.daysBetween(d1, d2) : 0;
       }
-
       function getSplitPrices(p) {
-        let usd = Number(p.priceUsd) || 0;
-        let ars = Number(p.priceArs) || 0;
-        if (!usd && !ars) {
-          const raw = String(p.price || '');
-          const digits = Number(String(p.mpNumericPrice || raw).replace(/[^\d]/g, '')) || 0;
-          const isUsd = /U\$D|USD|US\$/i.test(raw) || String(p.mpCurrency || '').toUpperCase() === 'USD';
-          const isArs = /ARS|AR\$/i.test(raw) || (!isUsd && raw.includes('$')) || String(p.mpCurrency || '').toUpperCase() === 'ARS';
-          if (isArs && !/U\$D|USD|US\$/i.test(raw)) ars = digits;
-          else if (digits) usd = digits;
-        }
-        return { usd, ars };
+        return window.HadronPropertiesMetrics ? window.HadronPropertiesMetrics.getSplitPrices(p) : { usd: 0, ars: 0 };
       }
-
       function formatPriceSummary(p) {
-        const eff = window.HadronV5 ? window.HadronV5.resolveEffectivePrice(p) : { ...getSplitPrices(p), separateExpenses: 0, expCur: 'ARS' };
-        const parts = [];
-        if (eff.usd > 0) parts.push('U$D ' + eff.usd.toLocaleString('es-AR'));
-        if (eff.ars > 0) parts.push('$ ' + eff.ars.toLocaleString('es-AR') + ' ARS');
-        if (eff.separateExpenses > 0) parts.push(`+ Exp. ${eff.expCur === 'USD' ? 'U$D ' : '$ '}${eff.separateExpenses.toLocaleString('es-AR')}`);
-        return parts.length ? parts.join(' · ') : (p.price || 'Consultar');
+        return window.HadronPropertiesMetrics ? window.HadronPropertiesMetrics.formatPriceSummary(p) : (p.price || 'Consultar');
       }
-
       function matchesPriceFilter(p, cur, minStr, maxStr) {
-        const { usd, ars } = getSplitPrices(p);
-        const minV = minStr !== '' ? Number(minStr) : null;
-        const maxV = maxStr !== '' ? Number(maxStr) : null;
-        if (cur === 'USD') {
-          if (usd <= 0) return false;
-          if (minV !== null && !Number.isNaN(minV) && usd < minV) return false;
-          if (maxV !== null && !Number.isNaN(maxV) && usd > maxV) return false;
-          return true;
-        }
-        if (cur === 'ARS') {
-          if (ars <= 0) return false;
-          if (minV !== null && !Number.isNaN(minV) && ars < minV) return false;
-          if (maxV !== null && !Number.isNaN(maxV) && ars > maxV) return false;
-          return true;
-        }
-        if ((minV !== null && !Number.isNaN(minV)) || (maxV !== null && !Number.isNaN(maxV))) {
-          const activeVal = usd > 0 ? usd : ars;
-          if (activeVal <= 0) return false;
-          if (minV !== null && !Number.isNaN(minV) && activeVal < minV) return false;
-          if (maxV !== null && !Number.isNaN(maxV) && activeVal > maxV) return false;
-        }
-        return true;
+        return window.HadronPropertiesMetrics ? window.HadronPropertiesMetrics.matchesPriceFilter(p, cur, minStr, maxStr) : true;
       }
-
       function computeMetrics(prop) {
-        const t = prop.tracking || {};
-        if (Array.isArray(t.visitPeriods)) {
-          t.visitPeriods.sort((a, b) => String(a.from || '9999-99-99').localeCompare(String(b.from || '9999-99-99')) || String(a.to || '9999-99-99').localeCompare(String(b.to || '9999-99-99')));
-        }
-        const vps = (t.visitPeriods || []).map((vp, i, arr) => {
-          const days = daysBetween(vp.from, vp.to);
-          const count = Number(vp.count) || 0;
-          const prev = i > 0 ? (Number(arr[i - 1].count) || 0) : null;
-          const source = String(vp.source || 'General').trim() || 'General';
-          return { from: vp.from, to: vp.to, source, days, count, delta: prev !== null ? count - prev : null };
-        });
-        const vpBySource = {};
-        const vpMonthMap = {};
-        vps.forEach((vp) => {
-          vpBySource[vp.source] = (vpBySource[vp.source] || 0) + vp.count;
-          const ym = String(vp.from || vp.to || '').slice(0, 7);
-          if (/^\d{4}-\d{2}$/.test(ym)) {
-            if (!vpMonthMap[ym]) vpMonthMap[ym] = { ym, total: 0, bySource: {} };
-            vpMonthMap[ym].total += vp.count;
-            vpMonthMap[ym].bySource[vp.source] = (vpMonthMap[ym].bySource[vp.source] || 0) + vp.count;
-          }
-        });
-        const vpMonthlyCompare = Object.values(vpMonthMap)
-          .sort((a, b) => a.ym.localeCompare(b.ym))
-          .map((row, idx, arr) => {
-            const prevTotal = idx > 0 ? arr[idx - 1].total : null;
-            const delta = prevTotal !== null ? row.total - prevTotal : null;
-            const pct = (prevTotal !== null && prevTotal > 0) ? ((delta / prevTotal) * 100) : null;
-            return { ...row, prevTotal, delta, pct };
-          });
-        let totalDays = vps.reduce((a, b) => a + b.days, 0);
-        if (!totalDays && t.startDate) totalDays = Math.max(1, daysBetween(t.startDate, new Date().toISOString().slice(0, 10)));
-        const lastVisits = vps.length ? vps[vps.length - 1].count : 0;
-        const prevVisits = vps.length > 1 ? vps.slice(0, -1).reduce((a, b) => a + b.count, 0) : 0;
-        const totalVisits = lastVisits + prevVisits;
-
-        const chMap = t.channels || {};
-        let totLm = 0, totPa = 0;
-        const chRows = CHANNELS.map(c => {
-          const lm = Number(chMap[c.key]?.lastMonth) || 0;
-          const pa = Number(chMap[c.key]?.prevAccum) || 0;
-          totLm += lm; totPa += pa;
-          return { key: c.key, label: c.label, lm, pa, total: lm + pa };
-        });
-        const totalInq = totLm + totPa;
-        chRows.forEach(r => r.pct = totalInq > 0 ? (r.total / totalInq) * 100 : 0);
-        const monthly = t.monthly || [];
-        const totalShowings = monthly.reduce((a, b) => a + (Number(b.showings) || 0), 0);
-        const appP = Number(t.appraisedPrice) || 0;
-        const pubP = Number(t.publishedPrice) || 0;
-        const excedido = (appP > 0 && pubP > 0) ? ((pubP - appP) / appP) * 100 : 0;
-        return { vps, vpBySource, vpMonthlyCompare, totalDays, lastVisits, prevVisits, totalVisits, clicksDay: totalDays > 0 ? totalVisits / totalDays : 0, chRows, totLm, totPa, totalInq, monthly, totalShowings, excedido };
+        return window.HadronPropertiesMetrics ? window.HadronPropertiesMetrics.computeMetrics(prop, CHANNELS) : { vps: [], vpBySource: {}, vpMonthlyCompare: [], totalDays: 0, lastVisits: 0, prevVisits: 0, totalVisits: 0, clicksDay: 0, chRows: [], totLm: 0, totPa: 0, totalInq: 0, monthly: [], totalShowings: 0, excedido: 0 };
       }
 
       let hudFadeTimer = null;
@@ -317,7 +197,9 @@
             setVal('cfgBaseUrl', c.base_url || '');
             setVal('cfgAgencyPrefix', c.agency_code_prefix || '');
             setVal('cfgApiKey', c.gemini_api_key || '');
-            setVal('cfgModel', (c.gemini_model && c.gemini_model !== 'gemini-3.5-flash-lite') ? c.gemini_model : 'gemini-2.5-flash');
+            const rawModel = String(c.gemini_model || '').trim();
+            const safeModel = (rawModel && !/^gemini-2\.(0|5)-/i.test(rawModel)) ? rawModel : 'gemini-3.8-flash';
+            setVal('cfgModel', safeModel);
             setVal('cfgAutosave', c.autosave_seconds || 30);
             if (c.broker_agency !== undefined && c.broker_agency !== null && String(c.broker_agency).trim()) {
               setVal('cfgBrokerAgency', c.broker_agency);
@@ -331,6 +213,10 @@
               const cb = document.getElementById('cfgPdfIncludeBroker');
               if (cb) cb.checked = c.pdf_include_broker;
               localStorage.setItem('hadron_pdf_include_broker', c.pdf_include_broker ? 'true' : 'false');
+            }
+            window.__hadronInitialExternalCrms = Array.isArray(c.external_crms) ? c.external_crms : [];
+            if (window.HadronExternalCrm && typeof window.HadronExternalCrm.syncFromConfig === 'function') {
+              window.HadronExternalCrm.syncFromConfig(window.__hadronInitialExternalCrms);
             }
           };
           window.HadronApplyConfigToUi = applyConfigToUi;
@@ -351,7 +237,8 @@
       };
 
           document.getElementById('cfgApiKey').value = state.config.gemini_api_key || '';
-          document.getElementById('cfgModel').value = (state.config.gemini_model && state.config.gemini_model !== 'gemini-3.5-flash-lite') ? state.config.gemini_model : 'gemini-2.5-flash';
+          const normModel = String(state.config.gemini_model || '').trim();
+          document.getElementById('cfgModel').value = (normModel && !/^gemini-2\.(0|5)-/i.test(normModel)) ? normModel : 'gemini-3.8-flash';
           document.getElementById('cfgAutosave').value = state.config.autosave_seconds || 30;
           if (!state.selectedId && state.properties.length) state.selectedId = state.properties[0].id;
           clearInterval(autosaveInterval);
@@ -792,6 +679,9 @@
         document.getElementById('fServices').value = prop.services || '';
         document.getElementById('fUrl').value = prop.url || '';
         document.getElementById('fAgent').value = prop.agent || '';
+        if (window.HadronFbAssistant && typeof window.HadronFbAssistant.syncProperty === 'function') {
+          window.HadronFbAssistant.syncProperty(prop);
+        }
         document.getElementById('fDescription').value = prop.description || '';
         document.getElementById('fValuationNotes').value = prop.valuationNotes || '';
         const segNotesEl = document.getElementById('segValuationNotes');
@@ -1021,51 +911,18 @@
       }
 
       function renderDatabaseTable() {
-        if (window.HadronV65) { window.HadronV65.renderEnrichedDatabaseTable(); return; }
-        const q = (document.getElementById('tableSearch').value || '').trim().toLowerCase();
-        const curF = document.getElementById('tableFilterCurrency').value;
-        const minF = (document.getElementById('tableFilterMin').value || '').trim();
-        const maxF = (document.getElementById('tableFilterMax').value || '').trim();
-        const body = document.getElementById('dbTableBody');
-        body.innerHTML = '';
-        state.properties.filter(p => {
-          if (!matchesPriceFilter(p, curF, minF, maxF)) return false;
-          if (!q) return true;
-          return `${p.code} ${p.address} ${p.location} ${(p.tracking && p.tracking.owner) || ''}`.toLowerCase().includes(q);
-        }).forEach(p => {
-          const m = computeMetrics(p), sp = getSplitPrices(p);
-          const tr = document.createElement('tr');
-          tr.className = 'hover:bg-white/5';
-          const originLbl = window.HadronResolvePropertyOrigin ? window.HadronResolvePropertyOrigin(p) : (p.propertyOrigin || 'Vendedor directo');
-          const originCls = originLbl === 'Inmobiliaria propia' ? 'bg-[#30d158]/20 text-[#30d158]' : (originLbl === 'Red de corredores' ? 'bg-[#0a84ff]/20 text-[#64d2ff]' : 'bg-[#ff9f0a]/20 text-[#ff9f0a]');
-          const originShort = originLbl === 'Inmobiliaria propia' ? 'Propia' : (originLbl === 'Red de corredores' ? 'Red' : 'Directo');
-          window._hadronSelectedPropIds = window._hadronSelectedPropIds || new Set();
-          const isChecked = window._hadronSelectedPropIds.has(p.id);
-          tr.innerHTML = `
-            <td class="py-2.5 px-2 text-center"><input type="checkbox" data-prop-sel="${esc(p.id)}" class="accent-[#0a84ff]" ${isChecked ? 'checked' : ''} /></td>
-            <td class="py-2.5 px-3 font-mono-code font-bold text-[#64d2ff] whitespace-nowrap"><div>${esc(p.code)}</div><span class="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9.5px] font-sans font-semibold ${originCls}">${originShort}</span></td>
-            <td class="py-2.5 px-3 text-[#d1d1d6]">${esc((p.tracking && p.tracking.owner) || '—')}</td>
-            <td class="py-2.5 px-3"><div class="font-semibold text-white">${esc(p.address)}</div><div class="text-[11px] text-[#98989d]">${esc(p.location)}</div></td>
-            <td class="py-2.5 px-3 text-right font-mono-code whitespace-nowrap text-[#30d158] font-semibold">${sp.usd > 0 ? 'U$D ' + sp.usd.toLocaleString('es-AR') : '—'}</td>
-            <td class="py-2.5 px-3 text-right font-mono-code whitespace-nowrap text-[#64d2ff] font-semibold">${sp.ars > 0 ? '$ ' + sp.ars.toLocaleString('es-AR') : '—'}</td>
-            <td class="py-2.5 px-3"><select data-tbl-mp="${esc(p.id)}" class="cu-input px-2 py-1 text-xs"><option value="Pendiente" ${p.mpStatus==='Pendiente'?'selected':''}>Pendiente</option><option value="Publicado" ${p.mpStatus==='Publicado'?'selected':''}>Publicado</option><option value="Pausado" ${p.mpStatus==='Pausado'?'selected':''}>Pausado</option><option value="Vendido" ${p.mpStatus==='Vendido'?'selected':''}>Vendido</option></select></td>
-            <td class="py-2.5 px-3 text-[#d1d1d6]">${esc((p.tracking && p.tracking.marketStatus) || 'Activa')}</td>
-            <td class="py-2.5 px-3 text-right font-mono-code">${m.totalDays}</td>
-            <td class="py-2.5 px-3 text-right font-mono-code">${m.totalVisits}</td>
-            <td class="py-2.5 px-3 text-right font-mono-code font-semibold text-[#30d158]">${m.totalInq}</td>
-            <td class="py-2.5 px-3 text-right font-mono-code">${m.totalShowings}</td>
-            <td class="py-2.5 px-3 text-center font-mono-code">${(p.photos || []).filter(x => x.included).length}</td>
-            <td class="py-2.5 px-3 whitespace-nowrap space-x-2">
-              <button type="button" data-open-id="${esc(p.id)}" class="text-[#0a84ff] font-semibold hover:underline">Abrir</button>
-              <a href="${esc(p.url || '#')}" target="_blank" rel="noopener noreferrer" class="text-[#98989d] hover:text-white">Web</a>
-            </td>`;
-          body.appendChild(tr);
-        });
-        body.querySelectorAll('[data-open-id]').forEach(b => b.addEventListener('click', () => { if (window.HadronPropTabs) window.HadronPropTabs.open(b.dataset.openId, { switchToSplit: true }); else { state.selectedId = b.dataset.openId; state.viewMode = 'split'; renderAll(); } }));
-        body.querySelectorAll('[data-tbl-mp]').forEach(sel => sel.addEventListener('change', e => {
-          const p = state.properties.find(x => x.id === e.target.dataset.tblMp);
-          if (p) { p.mpStatus = e.target.value; markDirty(); renderAll(); }
-        }));
+        if (window.HadronPropertiesTable) {
+          window.HadronPropertiesTable.renderDatabaseTable({
+            state,
+            matchesPriceFilter,
+            computeMetrics,
+            getSplitPrices,
+            markDirty,
+            renderAll
+          });
+          return;
+        }
+        if (window.HadronV65) window.HadronV65.renderEnrichedDatabaseTable();
       }
 
       // ---------- RENDER CRM MODULES ----------
@@ -2368,7 +2225,8 @@
           autosave_seconds: Number(document.getElementById('cfgAutosave').value) || 30,
           broker_agency: brokerAgencyVal,
           broker_credential: brokerCredVal,
-          pdf_include_broker: pdfIncludeBrokerVal
+          pdf_include_broker: pdfIncludeBrokerVal,
+          external_crms: (window.HadronExternalCrm && typeof window.HadronExternalCrm.getProfiles === 'function') ? window.HadronExternalCrm.getProfiles() : ((state.config && state.config.external_crms) || [])
         };
         const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         if (r.ok) {
@@ -2438,7 +2296,8 @@
 
       [['mpStatus','mpStatus'],['mpNumericPrice','mpNumericPrice'],['mpDate','mpDate'],['mpTitle','mpTitle'],['mpPostText','postText'],['mpFbLink','mpFbLink'],['mpNotes','mpNotes'],
        ['fCode','code'],['fPrice','price'],['fAddress','address'],['fBetween','betweenStreets'],['fLocation','location'],['fSurfaces','surfaces'],['fFeatures','features'],['fServices','services'],['fUrl','url'],['fAgent','agent'],['fDescription','description'],['fValuationNotes','valuationNotes']].forEach(([id, key]) => {
-        document.getElementById(id).addEventListener('input', e => {
+        const fieldEl = document.getElementById(id); if (!fieldEl) return;
+        fieldEl.addEventListener('input', e => {
           const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
           p[key] = e.target.value; markDirty();
           if (key === 'valuationNotes') {
@@ -2552,14 +2411,21 @@
 
       document.getElementById('btnGeminiOne').addEventListener('click', async () => {
         const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
+        if (!p.code) { toast('Guardá la propiedad primero para depurarla con Gemini.', 'warn'); return; }
         setLoading(true, 'Depurando ficha con Gemini...', 'Generando redacción técnica e informativa');
         try {
           const r = await fetch(`/api/gemini/refine/${encodeURIComponent(p.code)}`, { method: 'POST' });
-          const d = await r.json();
-          if (!r.ok) throw new Error(d.detail || 'Error Gemini');
-          p.postText = d.postText; renderAll(); toast('Texto depurado con tono informativo.', 'success');
-        } catch (err) { toast(err.message, 'error'); }
-        finally { setLoading(false); }
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.postText) throw new Error(d.detail || d.error || d.message || 'Gemini no devolvió texto.');
+          p.postText = d.postText;
+          markDirty();
+          renderAll();
+          toast('Texto depurado con tono informativo.', 'success');
+        } catch (err) {
+          toast((err && err.message) || 'No se pudo depurar con Gemini.', 'error');
+        } finally {
+          setLoading(false);
+        }
       });
 
       // 2-Page Cupertino A4 PDF Presentation (Page 1: Written Info & Numbers | Page 2: Crisp Charts + Market Analysis)

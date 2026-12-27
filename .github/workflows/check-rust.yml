@@ -8,6 +8,7 @@ on:
       - "src-web/js/**"
       - "src-web/index.html"
       - "scripts/**"
+      - ".github/workflows/check-rust.yml"
   workflow_dispatch:
 
 permissions:
@@ -47,7 +48,13 @@ jobs:
 
       - name: Validar sintaxis JavaScript del frontend (node --check)
         run: |
-          for f in src-web/js/*.js; do
+          count=0
+          while IFS= read -r -d '' f; do
             node --check "$f"
-          done
-          echo "Todos los scripts JS pasaron la validación de sintaxis."
+            count=$((count + 1))
+          done < <(find src-web/js -type f -name '*.js' -print0 | sort -z)
+          if [ "$count" -eq 0 ]; then
+            echo "ERROR: No se encontraron archivos JS en src-web/js." >&2
+            exit 1
+          fi
+          echo "Todos los scripts JS ($count archivos) pasaron la validación de sintaxis."
