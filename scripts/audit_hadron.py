@@ -211,7 +211,10 @@ def audit_ring_3():
         for fn in filenames:
             if fn.endswith(".rs"):
                 defined_cmds.update(re.findall(r"pub\s+(?:async\s+)?fn\s+(cmd_[a-zA-Z0-9_]+)\s*\(", read_text(os.path.join(dirpath, fn))))
-    bridge_txt = read_text(os.path.join(JS_DIR, "hadron_api_bridge.js"))
+    bridge_path = os.path.join(JS_DIR, "core", "api_bridge.js")
+    if not os.path.exists(bridge_path):
+        bridge_path = os.path.join(JS_DIR, "hadron_api_bridge.js")
+    bridge_txt = read_text(bridge_path)
     invoked_cmds = set(re.findall(r"['\"](cmd_[a-zA-Z0-9_]+)['\"]", bridge_txt))
     missing_cmds = sorted(invoked_cmds - defined_cmds)
     if missing_cmds:
@@ -231,7 +234,10 @@ def audit_ring_4():
     if "integrity_check" not in backups_txt and "integrity_verified" not in backups_txt:
         fail(ring, "backups.rs no contiene verificación de integridad SQLite")
 
-    core_js = read_text(os.path.join(JS_DIR, "hadron_core_app.js"))
+    core_path = os.path.join(JS_DIR, "core", "app.js")
+    if not os.path.exists(core_path):
+        core_path = os.path.join(JS_DIR, "hadron_core_app.js")
+    core_js = read_text(core_path)
     if "executeSelectiveRestore" in core_js:
         m_fn = re.search(r"const executeSelectiveRestore = async[\s\S]{0,2200}", core_js)
         snippet = m_fn.group(0) if m_fn else ""

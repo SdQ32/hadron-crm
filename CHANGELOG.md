@@ -1,3 +1,11 @@
+## [1.6.1-nightly.11] - 2026-12-26
+### Cierre de Fase 4 (`SPEC_03`) — Arquitectura 100 % modular sin archivos con versión
+- **Cero archivos sueltos en `src-web/js/` y cero prefijos `hadron_v*`**:
+  - **`core/`**: `constants.js`, `api_bridge.js`, `utils.js`, `state.js`, `router.js`, `app.js`.
+  - **`ui/`**: `modals.js`, `themes.js`, `loading_fx.js`, `alerts_audio.js`, `shortcuts.js`, `options_tabs.js`, `spellcheck.js`, `linkify.js`, `command_palette.js`, `android_ux.js`, `mobile_shell.js`, `master_detail.js`, `android_native.js`, `mobile_workspace.js`.
+  - **`features/`**: `properties/` (`exposure_and_crm_base.js`, `portfolio_table_and_tabs.js`, `geo_and_dates.js`, `metrics.js`, `database_table.js`, `sig_map.js`), `calendar/` (`calendar_view.js`, `tasks_events.js`, `agenda_ux.js`), `clients/`, `inquiries/`, `notes/`, `search/` (`context_search.js`, `geo_search.js`, `quick_search.js`), `exports/` (`shared_pdf.js`), `sync/`, `scraper/`, `publishers/` y `profiles/`.
+- **Orden de carga y sobrescrituras preservados 1:1**: verificado que cada `<script>` en `src-web/index.html` mantiene la precedencia exacta original (sin pérdidas ni regresiones) y actualizado `scripts/audit_hadron.py` para auditar `core/api_bridge.js` y `core/app.js`.
+
 ## [1.6.1-nightly.10] - 2026-12-26
 ### Fase 3 (`SPEC_03`) — Reorganización integral por dominios (`features/` y `ui/`)
 - **Dominios consolidados bajo `src-web/js/features/`**:
