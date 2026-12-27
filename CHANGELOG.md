@@ -1,3 +1,16 @@
+## [1.6.2-nightly.1] - 2026-12-26
+### `SPEC_01` Fase A — Modularización del backend Rust (`src-tauri/src/commands/`)
+- **División de `commands.rs` (~3.433 líneas) en 6 módulos por dominio**:
+  - `commands/mod.rs`: punto de entrada limpio y re-exportación de tipos compartidos.
+  - `commands/config.rs` (10 comandos): configuración global, carpetas, logs, utilidades del sistema y optimización de almacenamiento.
+  - `commands/properties.rs` (19 comandos): estado principal, propiedades, fotos, archivo frío, ingesta multi-portal y exportaciones Excel/PDF.
+  - `commands/crm.rs` (8 comandos): notificaciones nativas y notas Markdown interconectadas.
+  - `commands/sync_backup.rs` (22 comandos): backups integrales/selectivos, sincronización ZIP, LAN y P2P.
+  - `commands/publishers.rs` (9 comandos): capturador web, CRMs externos y HUD de Facebook Marketplace.
+  - `commands/profiles.rs` (8 comandos): selector de perfiles, cifrado en reposo e historial de backups.
+- **Cero cambios de contrato IPC**: los 76 comandos en `lib.rs` mantienen exactamente los mismos nombres y firmas para el frontend (`api_bridge.js`).
+- **Auditoría recursiva completa (`scripts/audit_hadron.py`)**: el Anillo 2 ahora recorre subcarpetas de `src-tauri/src/` (incluyendo `commands/`) para validar `HadronConfig`.
+
 ## [1.6.1] - 2026-12-26
 ### Lanzamiento estable v1.6.1 — Perfiles cifrados, CRMs externos con pestañas aisladas, Facebook HUD, Gemini 3, Seguridad CodeQL y Frontend Modular
 - **Selector de Perfiles y cifrado local opcional (`profiles.rs`, `security.rs`, `features/profiles/profile_manager.js`)**:

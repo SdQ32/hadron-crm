@@ -128,23 +128,26 @@ def audit_ring_2():
             fail(ring, "HadronConfig no tiene campos públicos detectables.")
         else:
             # Verify every HadronConfig { ... } initializer without ..Default::default()
-            for fn in sorted(os.listdir(RS_DIR)):
-                if not fn.endswith(".rs"):
-                    continue
-                txt = read_text(os.path.join(RS_DIR, fn))
-                for m_init in re.finditer(r"(?<!->\s)(?<!struct\s)(?<!impl\s)\bHadronConfig\s*\{([^}]+)\}", txt, re.S):
-                    body = m_init.group(1)
-                    line_start = txt.rfind("\n", 0, m_init.start()) + 1
-                    prefix = txt[line_start:m_init.start()]
-                    if "..Default::default()" in body or "pub " in body or "->" in prefix or "struct " in prefix or "impl " in prefix:
+            for dirpath, _dirnames, filenames in os.walk(RS_DIR):
+                for fn in sorted(filenames):
+                    if not fn.endswith(".rs"):
                         continue
-                    missing = [fld for fld in cfg_fields if not re.search(rf"\b{fld}\s*:", body)]
-                    if missing:
-                        line_no = txt[: m_init.start()].count("\n") + 1
-                        fail(
-                            ring,
-                            f"Inicializador HadronConfig incompleto en {fn}:{line_no} — faltan campos: {missing}",
-                        )
+                    full_rs = os.path.join(dirpath, fn)
+                    rel_rs = os.path.relpath(full_rs, RS_DIR)
+                    txt = read_text(full_rs)
+                    for m_init in re.finditer(r"(?<!->\s)(?<!struct\s)(?<!impl\s)\bHadronConfig\s*\{([^}]+)\}", txt, re.S):
+                        body = m_init.group(1)
+                        line_start = txt.rfind("\n", 0, m_init.start()) + 1
+                        prefix = txt[line_start:m_init.start()]
+                        if "..Default::default()" in body or "pub " in body or "->" in prefix or "struct " in prefix or "impl " in prefix:
+                            continue
+                        missing = [fld for fld in cfg_fields if not re.search(rf"\b{fld}\s*:", body)]
+                        if missing:
+                            line_no = txt[: m_init.start()].count("\n") + 1
+                            fail(
+                                ring,
+                                f"Inicializador HadronConfig incompleto en {rel_rs}:{line_no} — faltan campos: {missing}",
+                            )
 
     # 2b. Strict SemVer in Cargo.toml and tauri.conf.json
     semver_re = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$")
