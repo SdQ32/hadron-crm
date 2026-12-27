@@ -1,3 +1,15 @@
+## [1.6.1-nightly.10] - 2026-12-26
+### Fase 3 (`SPEC_03`) — Reorganización integral por dominios (`features/` y `ui/`)
+- **Dominios consolidados bajo `src-web/js/features/`**:
+  - `features/clients/clients_workspace.js`
+  - `features/inquiries/inquiries_workspace.js`
+  - `features/calendar/calendar_view.js` y `features/calendar/tasks_events.js`
+  - `features/properties/sig_map.js` y nuevo módulo extraído `features/properties/database_table.js` (desde `hadron_core_app.js`)
+  - `features/scraper/scraper_queue.js`
+  - `features/sync/sync_hub.js` y `features/sync/qr.js`
+- **Capa de interfaz móvil consolidada bajo `src-web/js/ui/`**: `mobile_shell.js`, `master_detail.js`, `android_native.js`, `mobile_workspace.js` y `android_ux.js`.
+- **Actualización de `src-web/index.html`**: todas las cargas apuntan a las nuevas rutas por dominio manteniendo exactamente el mismo orden de ejecución (cero regresiones).
+
 ## [1.6.1-nightly.9] - 2026-12-26
 ### Compilación Rust 0 warnings y cierre completo de Fase 2 (`SPEC_03`)
 - **0 warnings en Rust (`src-tauri/src/security.rs`)**: eliminado `mut` innecesario en la lectura de `/dev/urandom` (`unused_mut`).
