@@ -434,9 +434,95 @@ impl WorkspaceStorage {
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+            CREATE VIRTUAL TABLE IF NOT EXISTS hadron_fts USING fts5(
+                entity_type UNINDEXED,
+                entity_id UNINDEXED,
+                title,
+                subtitle,
+                body,
+                tokenize = 'unicode61 remove_diacritics 2'
+            );
+            CREATE TRIGGER IF NOT EXISTS trg_properties_fts_ai
+            AFTER INSERT ON properties
+            BEGIN
+                DELETE FROM hadron_fts WHERE entity_type = 'property' AND entity_id = NEW.code;
+                INSERT INTO hadron_fts (entity_type, entity_id, title, subtitle, body)
+                VALUES (
+                    'property',
+                    NEW.code,
+                    TRIM(
+                        COALESCE(json_extract(NEW.payload_json, '$.code'), NEW.code) || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.title'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.sale_title'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.address'), '')
+                    ),
+                    TRIM(
+                        COALESCE(json_extract(NEW.payload_json, '$.property_type'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.operation'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.neighborhood'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.city'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.status'), '')
+                    ),
+                    TRIM(
+                        COALESCE(json_extract(NEW.payload_json, '$.description'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.post_text'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.owner_name'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.internal_notes'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.services'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.features'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.price'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.currency'), '')
+                    )
+                );
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_properties_fts_au
+            AFTER UPDATE ON properties
+            BEGIN
+                DELETE FROM hadron_fts WHERE entity_type = 'property' AND entity_id IN (OLD.code, NEW.code);
+                INSERT INTO hadron_fts (entity_type, entity_id, title, subtitle, body)
+                VALUES (
+                    'property',
+                    NEW.code,
+                    TRIM(
+                        COALESCE(json_extract(NEW.payload_json, '$.code'), NEW.code) || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.title'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.sale_title'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.address'), '')
+                    ),
+                    TRIM(
+                        COALESCE(json_extract(NEW.payload_json, '$.property_type'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.operation'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.neighborhood'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.city'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.status'), '')
+                    ),
+                    TRIM(
+                        COALESCE(json_extract(NEW.payload_json, '$.description'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.post_text'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.owner_name'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.internal_notes'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.services'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.features'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.price'), '') || ' ' ||
+                        COALESCE(json_extract(NEW.payload_json, '$.currency'), '')
+                    )
+                );
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_properties_fts_ad
+            AFTER DELETE ON properties
+            BEGIN
+                DELETE FROM hadron_fts WHERE entity_type = 'property' AND entity_id = OLD.code;
+            END;
+            CREATE TRIGGER IF NOT EXISTS trg_crm_collections_clients_ad
+            AFTER DELETE ON crm_collections
+            WHEN OLD.key = 'clients'
+            BEGIN
+                DELETE FROM hadron_fts WHERE entity_type = 'client';
+            END;
             PRAGMA user_version = {SCHEMA_VERSION};"
         ))
         .map_err(|e| format!("Error inicializando esquema SQLite: {e}"))?;
+        self.ensure_fts_populated(&conn)?;
         Ok(())
     }
 
@@ -712,6 +798,9 @@ impl WorkspaceStorage {
                     }
                 }
 
+                if ck == "clients" {
+                    Self::sync_clients_fts_in_conn(&tx, &items)?;
+                }
                 let to_save = Value::Array(items);
                 let raw = serde_json::to_string(&to_save).map_err(|e| e.to_string())?;
                 tx.execute(
@@ -858,6 +947,291 @@ impl WorkspaceStorage {
         );
         Ok(created_snap)
     }
+
+    fn ensure_fts_populated(&self, conn: &Connection) -> Result<(), String> {
+        let already: Option<String> = conn
+            .query_row(
+                "SELECT value FROM app_meta WHERE key = 'fts5_initialized'",
+                [],
+                |row| row.get(0),
+            )
+            .ok();
+        if already.as_deref() == Some("1") {
+            return Ok(());
+        }
+        let _ = self.rebuild_fts_on_conn(conn)?;
+        let _ = conn.execute(
+            "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('fts5_initialized', '1')",
+            [],
+        );
+        Ok(())
+    }
+
+    fn sync_clients_fts_in_conn(conn: &Connection, items: &[Value]) -> Result<usize, String> {
+        conn.execute("DELETE FROM hadron_fts WHERE entity_type = 'client'", [])
+            .map_err(|e| format!("Error limpiando FTS de clientes: {e}"))?;
+        let mut stmt = conn
+            .prepare(
+                "INSERT INTO hadron_fts (entity_type, entity_id, title, subtitle, body) VALUES ('client', ?1, ?2, ?3, ?4)",
+            )
+            .map_err(|e| format!("Error preparando FTS de clientes: {e}"))?;
+        let mut count = 0usize;
+        for (idx, c) in items.iter().enumerate() {
+            let id = c
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .unwrap_or_else(|| format!("client_{idx}"));
+            let title = ["name", "nombre", "fullName"]
+                .iter()
+                .filter_map(|k| c.get(*k).and_then(|v| v.as_str()))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let subtitle = ["role", "type", "tipo", "status", "estado", "phone", "telefono", "whatsapp", "email"]
+                .iter()
+                .filter_map(|k| c.get(*k).and_then(|v| v.as_str()))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let body = ["notes", "notas", "preferences", "searchCriteria", "address", "direccion", "tags", "source", "origen"]
+                .iter()
+                .filter_map(|k| c.get(*k).and_then(|v| v.as_str()))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if title.is_empty() && subtitle.is_empty() && body.is_empty() {
+                continue;
+            }
+            stmt.execute(params![id, title, subtitle, body])
+                .map_err(|e| format!("Error indexando cliente en FTS5: {e}"))?;
+            count += 1;
+        }
+        Ok(count)
+    }
+
+    fn rebuild_fts_on_conn(&self, conn: &Connection) -> Result<usize, String> {
+        conn.execute("DELETE FROM hadron_fts", [])
+            .map_err(|e| format!("Error reiniciando índice FTS5: {e}"))?;
+        let mut total = 0usize;
+
+        // 1. Propiedades
+        let prop_inserted = conn
+            .execute(
+                "INSERT INTO hadron_fts (entity_type, entity_id, title, subtitle, body)
+                 SELECT
+                     'property',
+                     code,
+                     TRIM(
+                         COALESCE(json_extract(payload_json, '$.code'), code) || ' ' ||
+                         COALESCE(json_extract(payload_json, '$.title'), '') || ' ' ||
+                         COALESCE(json_extract(payload_json, '$.sale_title'), '') || ' ' ||
+                         COALESCE(json_extract(payload_json, '$.address'), '')
+                     ),
+                     TRIM(
+                         COALESCE(json_extract(payload_json, '$.property_type'), '') || ' ' ||
+                         COALESCE(json_extract(payload_json, '$.operation'), '') || ' ' ||
+                         COALESCE(json_extract(payload_json, '$.neighborhood'), '') || ' ' ||
+                         COALESCE(json_extract(payload_json, '$.city'), '') || ' ' ||
+                         COALESCE(json_extract(payload_json, '$.status'), '')
+                     ),
+                     TRIM(
+                         COALESCE(json_extract(payload_json, '$.description'), '') || ' ' ||
+                         COALESCE(json_extract(payload_json, '$.post_text'), '') || ' ' ||
+                         COALESCE(json_extract(payload_json, '$.owner_name'), '') || ' ' ||
+                         COALESCE(json_extract(payload_json, '$.internal_notes'), '') || ' ' ||
+                         COALESCE(json_extract(payload_json, '$.services'), '') || ' ' ||
+                         COALESCE(json_extract(payload_json, '$.features'), '') || ' ' ||
+                         COALESCE(json_extract(payload_json, '$.price'), '') || ' ' ||
+                         COALESCE(json_extract(payload_json, '$.currency'), '')
+                     )
+                 FROM properties",
+                [],
+            )
+            .map_err(|e| format!("Error reindexando propiedades en FTS5: {e}"))?;
+        total += prop_inserted;
+
+        // 2. Clientes
+        if let Ok(raw_clients) = conn.query_row(
+            "SELECT payload_json FROM crm_collections WHERE key = 'clients'",
+            [],
+            |row| row.get::<_, String>(0),
+        ) {
+            if let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(&raw_clients) {
+                total += Self::sync_clients_fts_in_conn(conn, &arr)?;
+            }
+        }
+
+        // 3. Notas Markdown (.md)
+        let ndir = self.notes_dir();
+        if ndir.is_dir() {
+            if let Ok(rd) = fs::read_dir(&ndir) {
+                let mut stmt = conn
+                    .prepare(
+                        "INSERT INTO hadron_fts (entity_type, entity_id, title, subtitle, body) VALUES ('note', ?1, ?2, ?3, ?4)",
+                    )
+                    .map_err(|e| format!("Error preparando FTS de notas: {e}"))?;
+                for entry in rd.flatten() {
+                    let p = entry.path();
+                    if !p.is_file() {
+                        continue;
+                    }
+                    let fname = p
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("")
+                        .to_string();
+                    if !fname.to_lowercase().ends_with(".md") {
+                        continue;
+                    }
+                    let Ok(raw) = fs::read_to_string(&p) else {
+                        continue;
+                    };
+                    let (meta, body) = crate::notes::parse_frontmatter(&raw);
+                    let stem = fname.strip_suffix(".md").unwrap_or(&fname).to_string();
+                    let title = meta
+                        .get("title")
+                        .filter(|s| !s.trim().is_empty())
+                        .cloned()
+                        .unwrap_or(stem);
+                    let category = meta.get("category").cloned().unwrap_or_default();
+                    let tags = meta.get("tags").cloned().unwrap_or_default();
+                    let subtitle = format!("{category} {tags}").trim().to_string();
+                    if stmt.execute(params![fname, title, subtitle, body]).is_ok() {
+                        total += 1;
+                    }
+                }
+            }
+        }
+
+        Ok(total)
+    }
+
+    pub fn upsert_note_fts(&self, filename: &str, title: &str, category: &str, tags: &str, body: &str) {
+        if let Ok(conn) = self.connect() {
+            let subtitle = format!("{category} {tags}").trim().to_string();
+            let _ = conn.execute(
+                "DELETE FROM hadron_fts WHERE entity_type = 'note' AND entity_id = ?1",
+                params![filename],
+            );
+            let _ = conn.execute(
+                "INSERT INTO hadron_fts (entity_type, entity_id, title, subtitle, body) VALUES ('note', ?1, ?2, ?3, ?4)",
+                params![filename, title, subtitle, body],
+            );
+        }
+    }
+
+    pub fn delete_note_fts(&self, filename: &str) {
+        if let Ok(conn) = self.connect() {
+            let _ = conn.execute(
+                "DELETE FROM hadron_fts WHERE entity_type = 'note' AND entity_id = ?1",
+                params![filename],
+            );
+        }
+    }
+
+    pub fn search_fts(&self, raw_query: &str, scope: Option<&str>, limit: usize) -> Result<Vec<Value>, String> {
+        let Some(match_expr) = build_fts5_match_query(raw_query) else {
+            return Ok(vec![]);
+        };
+        let conn = self.connect()?;
+        let max_rows = limit.clamp(1, 100) as i64;
+        let scope_clean = scope
+            .map(str::trim)
+            .filter(|s| matches!(*s, "property" | "client" | "note"));
+
+        let mut out: Vec<Value> = Vec::new();
+        if let Some(sc) = scope_clean {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT entity_type, entity_id, title, subtitle,
+                            snippet(hadron_fts, 4, '', '', '…', 14) AS snip,
+                            bm25(hadron_fts, 0.0, 0.0, 8.0, 4.0, 1.0) AS rank
+                     FROM hadron_fts
+                     WHERE hadron_fts MATCH ?1 AND entity_type = ?2
+                     ORDER BY rank ASC
+                     LIMIT ?3",
+                )
+                .map_err(|e| format!("Error en búsqueda FTS5: {e}"))?;
+            let rows = stmt
+                .query_map(params![match_expr, sc, max_rows], |r| {
+                    Ok(json!({
+                        "entity_type": r.get::<_, String>(0)?,
+                        "entity_id": r.get::<_, String>(1)?,
+                        "title": r.get::<_, String>(2)?,
+                        "subtitle": r.get::<_, String>(3)?,
+                        "snippet": r.get::<_, String>(4)?,
+                        "rank": r.get::<_, f64>(5)?
+                    }))
+                })
+                .map_err(|e| format!("Error leyendo resultados FTS5: {e}"))?;
+            for row in rows.flatten() {
+                out.push(row);
+            }
+        } else {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT entity_type, entity_id, title, subtitle,
+                            snippet(hadron_fts, 4, '', '', '…', 14) AS snip,
+                            bm25(hadron_fts, 0.0, 0.0, 8.0, 4.0, 1.0) AS rank
+                     FROM hadron_fts
+                     WHERE hadron_fts MATCH ?1
+                     ORDER BY rank ASC
+                     LIMIT ?2",
+                )
+                .map_err(|e| format!("Error en búsqueda FTS5: {e}"))?;
+            let rows = stmt
+                .query_map(params![match_expr, max_rows], |r| {
+                    Ok(json!({
+                        "entity_type": r.get::<_, String>(0)?,
+                        "entity_id": r.get::<_, String>(1)?,
+                        "title": r.get::<_, String>(2)?,
+                        "subtitle": r.get::<_, String>(3)?,
+                        "snippet": r.get::<_, String>(4)?,
+                        "rank": r.get::<_, f64>(5)?
+                    }))
+                })
+                .map_err(|e| format!("Error leyendo resultados FTS5: {e}"))?;
+            for row in rows.flatten() {
+                out.push(row);
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn build_fts5_match_query(raw: &str) -> Option<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for ch in raw.chars() {
+        if ch.is_alphanumeric() {
+            for lc in ch.to_lowercase() {
+                current.push(lc);
+            }
+        } else if !current.is_empty() {
+            tokens.push(std::mem::take(&mut current));
+            if tokens.len() >= 12 {
+                break;
+            }
+        }
+    }
+    if !current.is_empty() && tokens.len() < 12 {
+        tokens.push(current);
+    }
+    if tokens.is_empty() {
+        return None;
+    }
+    let expr = tokens
+        .into_iter()
+        .map(|t| format!("\"{t}\"*"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(expr)
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -1063,6 +1437,66 @@ mod tests {
         let reloaded = ws.load_database().expect("reload_database");
         assert_eq!(reloaded["properties"].as_array().map(|a| a.len()), Some(1));
         assert_eq!(reloaded["properties"][0]["code"], "RAIZ-0001");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_fts5_search_and_triggers() {
+        let tmp = std::env::temp_dir().join(format!(
+            "hadron_fts5_audit_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let ws = WorkspaceStorage::new(tmp.clone()).expect("init workspace");
+
+        let state = json!({
+            "properties": [
+                {
+                    "code": "RAIZ-0101",
+                    "id": "p_101",
+                    "title": "Departamento luminoso en Córdoba al 1400",
+                    "neighborhood": "Centro",
+                    "property_type": "Departamento",
+                    "operation": "Venta",
+                    "description": "Amplio balcón con parrilla y cochera cubierta"
+                }
+            ],
+            "clients": [
+                {
+                    "id": "c_201",
+                    "name": "María Gómez",
+                    "role": "Comprador",
+                    "notes": "Busca casa en Pichincha con patio"
+                }
+            ]
+        });
+        ws.save_database(&state).expect("save_database");
+
+        // Búsqueda sin tildes sobre propiedades (trigger automático)
+        let r_prop = ws.search_fts("cordoba parrilla", Some("property"), 10).expect("fts prop");
+        assert_eq!(r_prop.len(), 1);
+        assert_eq!(r_prop[0]["entity_id"], "RAIZ-0101");
+
+        // Búsqueda por prefijo sobre clientes
+        let r_cli = ws.search_fts("maria pich", Some("client"), 10).expect("fts client");
+        assert_eq!(r_cli.len(), 1);
+        assert_eq!(r_cli[0]["entity_id"], "c_201");
+
+        // Notas: upsert y delete
+        ws.upsert_note_fts("Tasacion.md", "Tasación Fisherton", "Tasaciones", "urgente", "Relevamiento de lotes en Fisherton");
+        let r_note = ws.search_fts("tasacion fish", Some("note"), 10).expect("fts note");
+        assert_eq!(r_note.len(), 1);
+        assert_eq!(r_note[0]["entity_id"], "Tasacion.md");
+        ws.delete_note_fts("Tasacion.md");
+        let r_note_after = ws.search_fts("tasacion fish", Some("note"), 10).expect("fts note del");
+        assert!(r_note_after.is_empty());
+
+        // Caracteres especiales nunca rompen la consulta FTS5
+        let r_special = ws.search_fts("(cordoba) - [2*3]: 'balcon'", None, 10).expect("fts special");
+        assert_eq!(r_special.len(), 1);
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

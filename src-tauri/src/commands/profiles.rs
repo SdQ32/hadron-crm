@@ -102,8 +102,7 @@ pub fn cmd_profiles_create(
     let prof_root = crate::profiles::profile_data_root(&ws_root, &entry);
     fs::create_dir_all(&prof_root)
         .map_err(|e| format!("No se pudo crear la carpeta del perfil: {e}"))?;
-    let st = WorkspaceStorage::new(prof_root.clone());
-    st.init()?;
+    let _ = WorkspaceStorage::new(prof_root.clone())?;
 
     let mut recovery_code: Option<String> = None;
     if let Some(raw_pass) = password.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()) {
@@ -182,8 +181,7 @@ pub fn cmd_profiles_select(
         crate::profiles::mark_session_unlocked(&entry.id, None);
     }
 
-    let st = WorkspaceStorage::new(prof_root);
-    st.init()?;
+    let _ = WorkspaceStorage::new(prof_root)?;
 
     reg.active_profile_id = entry.id.clone();
     reg.profiles[idx].last_used_at = Local::now().to_rfc3339();

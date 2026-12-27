@@ -966,6 +966,18 @@
       return { cmd: 'cmd_profiles_backup_history', args: {} };
     }
 
+    // Búsqueda instantánea SQLite FTS5 por perfil (SPEC_01 v1.6.2)
+    if (url === '/api/search/fts' && m === 'POST') {
+      return {
+        cmd: 'cmd_search_fts',
+        args: {
+          query: String((bodyObj && bodyObj.query) || '').trim(),
+          scope: (bodyObj && bodyObj.scope) ? String(bodyObj.scope).trim() : null,
+          limit: (bodyObj && bodyObj.limit != null) ? Number(bodyObj.limit) : 24
+        }
+      };
+    }
+
     return null;
   }
 

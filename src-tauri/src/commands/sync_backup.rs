@@ -1,13 +1,12 @@
 use crate::backups::{
-    create_manual_backup_zip_with_password, decode_base64, encode_base64,
+    create_manual_backup_zip_with_password, decode_base64,
     preview_sync_diff_bytes, restore_manual_backup_bytes_with_password,
     restore_selective_backup_bytes, restore_selective_backup_bytes_with_password,
 };
 use crate::storage::{append_structured_log, WorkspaceStorage};
-use chrono::Local;
 use serde_json::{json, Value};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri_plugin_dialog::DialogExt;
 #[tauri::command]

@@ -72,6 +72,7 @@ pub fn run() {
             commands::crm::cmd_notes_save_categories,
             commands::crm::cmd_notes_delete_category,
             commands::crm::cmd_export_notes,
+            commands::crm::cmd_search_fts,
             commands::config::cmd_optimize_storage,
             commands::config::cmd_revert_optimization,
             commands::properties::cmd_cleanup_portfolio_texts,

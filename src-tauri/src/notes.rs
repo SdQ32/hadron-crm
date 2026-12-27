@@ -311,7 +311,9 @@ pub fn save_note(st: &WorkspaceStorage, payload: &Value) -> Result<Value, String
         if old_path.exists() {
             let _ = fs::remove_file(&old_path);
         }
+        st.delete_note_fts(prev_filename);
     }
+    st.upsert_note_fts(&filename, &title, &category, &tags, &body);
 
     Ok(json!({
         "status": "ok",
@@ -343,6 +345,7 @@ pub fn delete_note(st: &WorkspaceStorage, filename: &str) -> Result<Value, Strin
     if path.exists() {
         fs::remove_file(&path).map_err(|e| format!("No se pudo eliminar la nota: {e}"))?;
     }
+    st.delete_note_fts(clean);
     Ok(json!({ "status": "ok", "deleted": clean }))
 }
 

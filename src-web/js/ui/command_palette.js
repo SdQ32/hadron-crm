@@ -539,10 +539,25 @@
       });
     }
 
+    let ftsReqSeq = 0;
     inp.addEventListener('input', () => {
       selectedIdx = 0;
-      results = buildResults(inp.value);
+      const qVal = inp.value;
+      results = buildResults(qVal);
       render();
+      const trimmed = String(qVal || '').trim();
+      if (trimmed.length >= 2) {
+        const seq = ++ftsReqSeq;
+        searchFtsBackend(trimmed, null, 12).then((ftsRows) => {
+          if (!isOpen || seq !== ftsReqSeq || !Array.isArray(ftsRows) || !ftsRows.length) return;
+          const merged = mergeFtsIntoResults(results, ftsRows);
+          if (merged.length !== results.length) {
+            results = merged;
+            if (selectedIdx >= results.length) selectedIdx = 0;
+            render();
+          }
+        }).catch(() => {});
+      }
     });
 
     // Captura global de teclado mientras la paleta esté abierta: nunca deja de responder aunque se pierda el foco del input
@@ -588,11 +603,97 @@
     }, true);
   }
 
+  async function searchFtsBackend(query, scope, limit) {
+    try {
+      const res = await fetch('/api/search/fts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: String(query || '').trim(),
+          scope: scope || null,
+          limit: limit || 24
+        })
+      });
+      if (!res || !res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data && data.results) ? data.results : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function mergeFtsIntoResults(current, ftsRows) {
+    const out = current.slice();
+    const seen = new Set(out.map((r) => `${r.group}|${r.title}`.toLowerCase()));
+    const state = getAppState();
+    for (const row of ftsRows) {
+      if (out.length >= 22) break;
+      const et = String(row.entity_type || '');
+      const eid = String(row.entity_id || '');
+      if (et === 'property') {
+        const p = state && Array.isArray(state.properties)
+          ? state.properties.find((x) => x.code === eid || x.id === eid)
+          : null;
+        const title = p ? `${p.code || ''} · ${p.title || p.address || 'Propiedad'}` : (row.title || eid);
+        const key = `Propiedades|${title}`.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          group: 'Propiedades',
+          icon: '🏠',
+          title,
+          sub: row.snippet || row.subtitle || 'Coincidencia en ficha',
+          run: () => {
+            window.HadronApp?.switchMainTab('propiedades');
+            if (p && window.HadronApp?.selectProperty) window.HadronApp.selectProperty(p.id);
+          }
+        });
+      } else if (et === 'client') {
+        const title = row.title || 'Cliente';
+        const key = `Clientes|${title}`.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          group: 'Clientes',
+          icon: '👤',
+          title,
+          sub: row.snippet || row.subtitle || 'Cliente CRM',
+          run: () => {
+            document.querySelector('[data-main-tab="crm"]')?.click();
+            document.querySelector('[data-crm-tab="clientes"]')?.click();
+          }
+        });
+      } else if (et === 'note') {
+        const title = row.title || eid || 'Nota';
+        const key = `Notas|${title}`.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          group: 'Notas',
+          icon: '📝',
+          title,
+          sub: row.snippet || row.subtitle || 'Nota Markdown',
+          run: () => {
+            const notesList = window.HadronNotes && Array.isArray(window.HadronNotes.notes) ? window.HadronNotes.notes : [];
+            const found = notesList.find((n) => n.filename === eid || n.title === title);
+            if (found && window.HadronNotes && window.HadronNotes.jumpToNote) {
+              window.HadronNotes.jumpToNote(found.id);
+            } else {
+              window.HadronApp?.switchMainTab('notas');
+            }
+          }
+        });
+      }
+    }
+    return out;
+  }
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
   } else {
     init();
   }
 
-  window.HadronCommandPalette = { open: openPalette, close: closePalette };
+  window.HadronSearchFTS = searchFtsBackend;
+  window.HadronCommandPalette = { open: openPalette, close: closePalette, searchFTS: searchFtsBackend };
 })();

@@ -81,3 +81,19 @@ pub fn cmd_export_notes(app: tauri::AppHandle) -> Result<Value, String> {
     let st = WorkspaceStorage::for_app(&app)?;
     crate::notes::export_notes_zip(&st)
 }
+
+#[tauri::command]
+pub fn cmd_search_fts(
+    app: tauri::AppHandle,
+    query: String,
+    scope: Option<String>,
+    limit: Option<usize>,
+) -> Result<Value, String> {
+    let st = WorkspaceStorage::for_app(&app)?;
+    let results = st.search_fts(&query, scope.as_deref(), limit.unwrap_or(24))?;
+    Ok(json!({
+        "status": "ok",
+        "count": results.len(),
+        "results": results
+    }))
+}

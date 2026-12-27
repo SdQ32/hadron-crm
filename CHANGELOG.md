@@ -1,3 +1,15 @@
+## [1.6.2-nightly.2] - 2026-12-26
+### Correcciones de compilación + `SPEC_01` Fase B — Búsqueda instantánea con SQLite FTS5
+- **Corrección de compilación y cero warnings (`commands/profiles.rs`, `commands/sync_backup.rs`)**:
+  - Corregido el uso de `WorkspaceStorage::new(...)` al crear o seleccionar perfiles y eliminados 3 imports sin uso en `sync_backup.rs`.
+- **Índice de texto completo SQLite FTS5 por perfil (`storage.rs`, `notes.rs`)**:
+  - Nueva tabla virtual `hadron_fts` con tokenizador `unicode61 remove_diacritics 2` (búsqueda sin importar tildes ni mayúsculas, con prefijos instantáneos y ranking `bm25`).
+  - **Triggers automáticos** sobre `properties` (`AFTER INSERT`, `AFTER UPDATE`, `AFTER DELETE`) y limpieza automática de clientes para mantener el índice sincronizado en tiempo real.
+  - Sincronización transaccional de `clients` al guardar la base y de notas `.md` al guardar, renombrar o borrar en `notes.rs`, con indexado inicial automático para bases existentes al abrir por primera vez.
+  - Test unitario `test_fts5_search_and_triggers` integrado en `cargo test --lib`.
+- **Puente IPC y Paleta de Comandos (`commands/crm.rs`, `lib.rs`, `core/api_bridge.js`, `ui/command_palette.js`)**:
+  - Nuevo comando `cmd_search_fts` (`/api/search/fts`) y helper global `window.HadronSearchFTS(query, scope, limit)` integrado de forma no bloqueante en `Ctrl+K`.
+
 ## [1.6.2-nightly.1] - 2026-12-26
 ### `SPEC_01` Fase A — Modularización del backend Rust (`src-tauri/src/commands/`)
 - **División de `commands.rs` (~3.433 líneas) en 6 módulos por dominio**:
