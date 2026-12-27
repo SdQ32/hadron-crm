@@ -1495,7 +1495,7 @@ mod tests {
         assert!(r_note_after.is_empty());
 
         // Caracteres especiales nunca rompen la consulta FTS5
-        let r_special = ws.search_fts("(cordoba) - [2*3]: 'balcon'", None, 10).expect("fts special");
+        let r_special = ws.search_fts("(cordoba) - [1400*]: 'balcon'", None, 10).expect("fts special");
         assert_eq!(r_special.len(), 1);
 
         let _ = std::fs::remove_dir_all(&tmp);

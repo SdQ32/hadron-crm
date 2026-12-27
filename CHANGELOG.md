@@ -1,3 +1,7 @@
+## [1.6.2-nightly.3] - 2026-12-26
+### Ajuste en test unitario de SQLite FTS5 (`storage.rs`)
+- Corregida la cadena de prueba de caracteres especiales en `test_fts5_search_and_triggers` (`[1400*]` en lugar de `[2*3]`) para que coincida con la dirección de la propiedad de prueba mientras sigue validando que los operadores de FTS5 nunca rompen la consulta.
+
 ## [1.6.2-nightly.2] - 2026-12-26
 ### Correcciones de compilación + `SPEC_01` Fase B — Búsqueda instantánea con SQLite FTS5
 - **Corrección de compilación y cero warnings (`commands/profiles.rs`, `commands/sync_backup.rs`)**:
