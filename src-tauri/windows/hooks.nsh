@@ -1,51 +1,51 @@
-; HADRON v1.6.2-nightly.6 — Hooks de instalación y desinstalación para Windows (NSIS)
+; HADRON v1.6.2-nightly.7 — Hooks de instalación y desinstalación para Windows (NSIS)
 ; Instalación: registra reglas entrantes de Firewall para sincronización LAN Wi-Fi sin pasos manuales.
 ; Desinstalación: ofrece 3 modos claros:
 ;   1) Solo programa (.exe) -> ideal para actualizar o reinstalar sin perder nada
 ;   2) Parcial -> elimina bases de datos pero conserva configuración de perfil y clave de API I.A.
 ;   3) Total -> elimina absolutamente todo lo creado por HADRON (incluidas carpetas personalizadas)
 
-!macro HADRON_TRIM_EOL VAR
-  hadron_trim_loop_${__LINE__}:
+!macro HADRON_TRIM_EOL VAR UID
+  hadron_trim_loop_${UID}:
     StrLen $9 ${VAR}
-    IntCmp $9 0 hadron_trim_done_${__LINE__} hadron_trim_done_${__LINE__} 0
+    IntCmp $9 0 hadron_trim_done_${UID} hadron_trim_done_${UID} 0
     StrCpy $8 ${VAR} 1 -1
-    StrCmp $8 "$\r" hadron_trim_cut_${__LINE__}
-    StrCmp $8 "$\n" hadron_trim_cut_${__LINE__}
-    StrCmp $8 " " hadron_trim_cut_${__LINE__}
-    StrCmp $8 "\" hadron_trim_cut_${__LINE__}
-    Goto hadron_trim_done_${__LINE__}
-  hadron_trim_cut_${__LINE__}:
+    StrCmp $8 "$\r" hadron_trim_cut_${UID}
+    StrCmp $8 "$\n" hadron_trim_cut_${UID}
+    StrCmp $8 " " hadron_trim_cut_${UID}
+    StrCmp $8 "\" hadron_trim_cut_${UID}
+    Goto hadron_trim_done_${UID}
+  hadron_trim_cut_${UID}:
     StrCpy ${VAR} ${VAR} -1
-    Goto hadron_trim_loop_${__LINE__}
-  hadron_trim_done_${__LINE__}:
+    Goto hadron_trim_loop_${UID}
+  hadron_trim_done_${UID}:
 !macroend
 
-!macro HADRON_PURGE_LIST_FILE FILE_PATH MODE
-  IfFileExists "${FILE_PATH}" 0 hadron_purge_eof_${__LINE__}
+!macro HADRON_PURGE_LIST_FILE FILE_PATH MODE UID
+  IfFileExists "${FILE_PATH}" 0 hadron_purge_eof_${UID}
     FileOpen $0 "${FILE_PATH}" r
-    IfErrors hadron_purge_eof_${__LINE__}
-  hadron_purge_next_${__LINE__}:
+    IfErrors hadron_purge_eof_${UID}
+  hadron_purge_next_${UID}:
     ClearErrors
     FileRead $0 $R2
-    IfErrors hadron_purge_close_${__LINE__}
-    !insertmacro HADRON_TRIM_EOL $R2
+    IfErrors hadron_purge_close_${UID}
+    !insertmacro HADRON_TRIM_EOL $R2 "${UID}"
     StrLen $9 $R2
-    IntCmp $9 4 0 hadron_purge_next_${__LINE__} 0
-    StrCmp "${MODE}" "FULL" hadron_purge_full_${__LINE__}
+    IntCmp $9 4 0 hadron_purge_next_${UID} 0
+    StrCmp "${MODE}" "FULL" hadron_purge_full_${UID}
     ; Modo PARCIAL: borrar datos de negocio, conservar datos_sistema/ y global/
     Delete "$R2\cartera.db*"
     RMDir /r "$R2\propiedades"
     RMDir /r "$R2\notas"
     RMDir /r "$R2\profiles"
-    Goto hadron_purge_next_${__LINE__}
-  hadron_purge_full_${__LINE__}:
-    IfFileExists "$R2\*.*" 0 hadron_purge_next_${__LINE__}
+    Goto hadron_purge_next_${UID}
+  hadron_purge_full_${UID}:
+    IfFileExists "$R2\*.*" 0 hadron_purge_next_${UID}
       RMDir /r "$R2"
-    Goto hadron_purge_next_${__LINE__}
-  hadron_purge_close_${__LINE__}:
+    Goto hadron_purge_next_${UID}
+  hadron_purge_close_${UID}:
     FileClose $0
-  hadron_purge_eof_${__LINE__}:
+  hadron_purge_eof_${UID}:
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -84,18 +84,18 @@
     RMDir /r "$DOCUMENTS\GestionInmobiliaria_Datos_nightly\profiles"
 
     ; Borrar datos en todas las carpetas personalizadas registradas (sin borrar AppData)
-    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\workspace_path.txt" "PARTIAL"
-    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\workspace_path_nightly.txt" "PARTIAL"
-    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\known_workspaces.txt" "PARTIAL"
-    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\known_workspaces_nightly.txt" "PARTIAL"
+    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\workspace_path.txt" "PARTIAL" "p_ws_s"
+    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\workspace_path_nightly.txt" "PARTIAL" "p_ws_n"
+    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\known_workspaces.txt" "PARTIAL" "p_kn_s"
+    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\known_workspaces_nightly.txt" "PARTIAL" "p_kn_n"
     Goto hadron_uninstall_done
 
   hadron_uninstall_full:
     ; Primero eliminar TODAS las carpetas personalizadas registradas antes de borrar AppData
-    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\workspace_path.txt" "FULL"
-    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\workspace_path_nightly.txt" "FULL"
-    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\known_workspaces.txt" "FULL"
-    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\known_workspaces_nightly.txt" "FULL"
+    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\workspace_path.txt" "FULL" "f_ws_s"
+    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\workspace_path_nightly.txt" "FULL" "f_ws_n"
+    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\known_workspaces.txt" "FULL" "f_kn_s"
+    !insertmacro HADRON_PURGE_LIST_FILE "$APPDATA\org.hadron.crm\known_workspaces_nightly.txt" "FULL" "f_kn_n"
 
     ; Luego eliminar carpetas por defecto en Documentos
     IfFileExists "$DOCUMENTS\GestionInmobiliaria_Datos\*.*" 0 +2

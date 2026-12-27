@@ -1,3 +1,8 @@
+## [1.6.2-nightly.7] - 2026-12-27
+### Corrección del instalador/desinstalador Windows (NSIS `hooks.nsh`)
+- **Macros NSIS (`src-tauri/windows/hooks.nsh`)**:
+  - Reemplazado `${__LINE__}` (que cambia en cada línea dentro de una macro y rompía el salto a etiquetas al compilar con `makensis`) por un identificador único explícito (`UID`) por invocación en `HADRON_TRIM_EOL` y `HADRON_PURGE_LIST_FILE`.
+
 ## [1.6.2-nightly.6] - 2026-12-27
 ### Reforma integral del Capturador Web, CRM Externo, Desinstalador de carpetas personalizadas y Cola de Descarga visible
 - **Desinstalador Windows (`windows/hooks.nsh`, `storage.rs`, `constants.rs`)**:
