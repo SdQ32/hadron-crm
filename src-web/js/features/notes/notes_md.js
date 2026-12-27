@@ -1507,7 +1507,13 @@
       if (kind === 'prop') {
         if (window.HadronV5) window.HadronV5.jumpToPropertyByCode(id);
       } else if (kind === 'client') {
-        if (window.HadronV65 && window.HadronV65.openClientEditor) window.HadronV65.openClientEditor(id);
+        document.querySelector('[data-main-tab="crm"]')?.click();
+        document.querySelector('[data-crm-tab="clientes"]')?.click();
+        if (window.HadronClientsWorkspace && typeof window.HadronClientsWorkspace.openClientTab === 'function') {
+          window.HadronClientsWorkspace.openClientTab(id, true);
+        } else if (window.HadronV65 && window.HadronV65.openClientEditor) {
+          window.HadronV65.openClientEditor(id);
+        }
       } else if (kind === 'inquiry') {
         if (window.HadronV5 && window.HadronV5.openInquiryModal) window.HadronV5.openInquiryModal(id);
       } else if (kind === 'task') {

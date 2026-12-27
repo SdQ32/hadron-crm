@@ -716,21 +716,25 @@
     if (!sel || sel.dataset.multiRolesEnhanced) return;
     sel.dataset.multiRolesEnhanced = '1';
     sel.classList.add('hidden');
+    // Ocultar el wrapper vacío de clType si agenda_ux.js ya envolvió el select
+    const selWrap = sel.closest('.hadron-crm-field-wrap');
+    if (selWrap) selWrap.classList.add('hidden');
 
     const wrap = document.createElement('div');
     wrap.id = 'clAddRolesWrap';
-    wrap.className = 'col-span-full w-full pt-1';
+    wrap.className = 'span-2 col-span-full w-full pt-1';
     wrap.innerHTML =
       `<label class="block text-[10px] font-semibold uppercase tracking-wider text-[#98989d] mb-1.5">Roles del cliente (podés seleccionar varios)</label>` +
-      `<div class="flex flex-wrap gap-1.5">` +
+      `<div class="flex flex-wrap gap-2 items-center">` +
       ALL_ROLES.map((role, idx) => `
-        <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs cursor-pointer transition ${idx === 0 ? 'bg-[#0a84ff]/25 border-[#0a84ff]/60 text-white font-semibold' : 'bg-white/5 border-white/10 text-[#aeaeb2] hover:bg-white/10'}">
-          <input type="checkbox" class="cu-check-circle cl-add-role-chk" value="${esc(role)}" ${idx === 0 ? 'checked' : ''} />
-          <span>${esc(role)}</span>
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs cursor-pointer transition whitespace-nowrap shrink-0 ${idx === 0 ? 'bg-[#0a84ff]/25 border-[#0a84ff]/60 text-white font-semibold' : 'bg-white/5 border-white/10 text-[#aeaeb2] hover:bg-white/10'}">
+          <input type="checkbox" class="cu-check-circle cl-add-role-chk shrink-0" value="${esc(role)}" ${idx === 0 ? 'checked' : ''} />
+          <span class="whitespace-nowrap">${esc(role)}</span>
         </label>`).join('') +
       `</div>`;
-    // Insertar al final de la primera fila completa (después de clEmail) para no desfasar la grilla de 6 columnas
-    const anchor = document.getElementById('clEmail') || sel;
+    // Insertar SIEMPRE como hijo directo de #formAddClient (fuera del wrapper de 1 columna de clEmail)
+    const emailEl = document.getElementById('clEmail');
+    const anchor = (emailEl && emailEl.closest('.hadron-crm-field-wrap')) || emailEl || selWrap || sel;
     anchor.insertAdjacentElement('afterend', wrap);
 
     const syncHiddenSelect = () => {
@@ -739,7 +743,7 @@
       wrap.querySelectorAll('.cl-add-role-chk').forEach(chk => {
         const lbl = chk.closest('label');
         if (lbl) {
-          lbl.className = `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs cursor-pointer transition ${chk.checked ? 'bg-[#0a84ff]/25 border-[#0a84ff]/60 text-white font-semibold' : 'bg-white/5 border-white/10 text-[#aeaeb2] hover:bg-white/10'}`;
+          lbl.className = `inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs cursor-pointer transition whitespace-nowrap shrink-0 ${chk.checked ? 'bg-[#0a84ff]/25 border-[#0a84ff]/60 text-white font-semibold' : 'bg-white/5 border-white/10 text-[#aeaeb2] hover:bg-white/10'}`;
         }
       });
     };

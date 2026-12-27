@@ -10,19 +10,36 @@
 
 ## Características principales
 
-- **Cartera Local, Mapa SIG y Ficha Completa:** propiedades, factores técnicos (*Apto Crédito*, *Apto Permuta*, cochera, estado, antigüedad, orientación, barrio/zona), Mapa SIG interactivo integrado, galería organizada físicamente en carpetas (`fotos/<categoría>/` y `fotos/descartadas/`), Ficha Compartida PDF A4 y exportaciones Excel ejecutivas.
-- **Base de Datos y Modo Selección seguro:** tabla filtrable con selección por tramo (`Shift + Clic`), bloqueo de apertura de ficha durante selección por lote para evitar *missclicks*, y exportación instantánea a `.xlsx`.
-- **Búsqueda Contextual y Geo-Espacial (`Ctrl+K`):** paleta global de comandos, búsqueda interpretativa BM25 con sinónimos y cálculo de distancia Haversine en kilómetros.
-- **CRM y Agenda Semanal con Gráficos:** cartera de clientes A/B/C, consultas con cruces automáticos, Agenda Semanal interactiva con modal flotante, multiplicador de acciones y gráficos SVG de evolución semanal, historial de ventas y plantillas de *Speech*.
-- **Notas Markdown Interconectadas:** editor con Live Preview línea por línea, pestañas múltiples, categorías con íconos, vínculos bidireccionales `[[...]]` con el CRM y corrector ortográfico offline ES/EN con diccionario personal.
-- **Dual Viewport Desktop + Android (`v1.5.0` en desarrollo):** barra inferior fija (*Bottom Tab Bar*) y *Bottom Sheets* táctiles con gesto *swipe-down* en móvil (`< 1024px`) sin alterar la experiencia de escritorio (`>= 1024px`).
-- **100% Privado y Local-First:** vos elegís dónde viven tus datos (`GestionInmobiliaria_Datos`), con backups completos `.ZIP` + `SHA-256`, recuperación selectiva y snapshots automáticos previos a restaurar o actualizar.
+- **Perfiles Múltiples Cifrados (`HENC1`):** selector de perfiles independientes con base SQLite, fotos, notas y sesiones separadas, bloqueo rápido (`Ctrl+L`) y restauración directa desde backups `.zip` preservando el nombre del perfil original.
+- **Cartera Local, Mapa SIG, Galería + Documentos PDF:** propiedades, factores técnicos, Mapa SIG interactivo, galería organizada en carpetas con carga y **visor interno de documentos PDF** (escrituras, mensuras, autorizaciones), Ficha Comercial PDF A4 y exportaciones Excel ejecutivas.
+- **Búsqueda Instantánea con SQLite FTS5 (`Ctrl+K`):** motor de texto completo por perfil con ranking `bm25`, búsqueda sin tildes, triggers automáticos y accesos rápidos a modales flotantes.
+- **CRM, Agenda, Notas y Asistente `API I.A.`:** clientes A/B/C con roles múltiples, consultas, Agenda Semanal, Notas Markdown `[[...]]` con salto directo a fichas, análisis estratégico conciso en 2–3 oraciones y progreso en vivo con aviso de fallback.
+- **Capturador Web Multi-Portal:** cola multi-URL con botón de limpieza, extracción genérica escalable (`__NEXT_DATA__`, JSON-LD, breadcrumbs y galerías hasta 40 fotos HD) y ventana de captura aislada.
+- **CRMs Externos y Facebook Marketplace HUD:** ventana aislada con sesión persistente, pestañas respaldadas en memoria Rust (inmunes a cambios de dominio/recargas, cierre instantáneo con clic central), `Apagar CRM Externo` y HUD de 5 pasos para Marketplace.
+- **100% Privado y Local-First:** vos elegís dónde viven tus datos (`GestionInmobiliaria_Datos`), con backups `.ZIP` + `SHA-256` y sincronización LAN Wi-Fi / P2P.
 
 ## Arquitectura técnica
 
-- **Núcleo nativo:** Rust + Tauri 2.0 + SQLite WAL (`src-tauri/src/`, 40 comandos IPC).
-- **Interfaz ligera:** HTML5 + CSS3 + JavaScript Vanilla modular (`src-web/`, cero bundler obligatorio).
+```mermaid
+flowchart TB
+    UI["Frontend Modular Vanilla (src-web)<br/>HTML5 · CSS Cupertino · JS (core / ui / features)"]
+    Bridge["Puente IPC + API I.A. (api_bridge.js)<br/>Validado contra docs/ROUTE_AND_FIELD_REGISTRY.md"]
+    Rust["Núcleo Nativo Rust (Tauri 2.0)<br/>6 módulos commands/ · web_scraper · external_crm · profiles"]
+    DB[("SQLite WAL + FTS5<br/>Cartera, CRM y Búsqueda")]
+    Media[("Carpeta Local por Propiedad<br/>Fotos HD + Documentos PDF")]
+    Backup[("Backups .ZIP Portables<br/>SHA-256 · Cifrado HENC1")]
+
+    UI --> Bridge
+    Bridge -->|77 comandos IPC| Rust
+    Rust --> DB
+    Rust --> Media
+    Rust --> Backup
+```
+
+- **Núcleo nativo:** Rust + Tauri 2.0 + SQLite WAL + FTS5 (`src-tauri/src/`, 77 comandos IPC organizados en 6 módulos).
+- **Interfaz modular:** HTML5 + CSS3 + JavaScript Vanilla (`src-web/js/core/`, `ui/`, `features/`).
 - **Documentación técnica:**
+  - [Registro de rutas, comandos IPC y campos](docs/ROUTE_AND_FIELD_REGISTRY.md)
   - [Arquitectura del sistema](docs/ARCHITECTURE.md)
   - [Esquema de datos y migraciones](docs/DATA_SCHEMA.md)
   - [Política de backups e integridad](docs/BACKUP_POLICY.md)
@@ -35,7 +52,7 @@
 ## Desarrollo local y auditoría
 
 ```bash
-# 1. Validar los 5 anillos de auditoría (sintaxis, SemVer, IPC/DOM, backups e higiene)
+# 1. Validar los 6 anillos de auditoría (sintaxis, SemVer, IPC/DOM, backups, higiene y paridad de rutas/campos)
 python3 scripts/audit_hadron.py
 
 # 2. Verificar compilación y tests unitarios de Rust

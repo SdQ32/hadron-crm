@@ -286,13 +286,57 @@ def audit_ring_5():
                     fail(ring, f"Posible dato sensible ({label}) encontrado en {rel}")
 
 
+# =============================================================================
+# ANILLO 6: PARIDAD DE RUTAS /api/*, CLAVES DE /api/config Y TÍTULO ESTÁTICO
+# =============================================================================
+def audit_ring_6():
+    ring = "ANILLO-6"
+    bridge_txt = read_text(os.path.join(JS_DIR, "core", "api_bridge.js"))
+    storage_txt = read_text(os.path.join(RS_DIR, "storage.rs"))
+    tauri_conf = read_text(os.path.join(ROOT, "src-tauri", "tauri.conf.json"))
+
+    # 1. Título estático protegido
+    if '"title": "HADRON — CRM Inmobiliario Local"' not in tauri_conf:
+        fail(ring, 'tauri.conf.json no conserva el título estático "HADRON — CRM Inmobiliario Local"')
+
+    # 2. Extraer campos válidos de HadronConfig en storage.rs
+    cfg_block_m = re.search(r"pub struct HadronConfig\s*\{([^}]+)\}", storage_txt, re.S)
+    valid_cfg_keys = set()
+    if cfg_block_m:
+        valid_cfg_keys = set(re.findall(r"pub\s+([a-zA-Z0-9_]+)\s*:", cfg_block_m.group(1)))
+
+    # 3. Verificar llamadas literales a /api/* y claves enviadas a /api/config en todo src-web/js/
+    api_call_re = re.compile(r"""(?:fetch|apiJson)\s*\(\s*['"](/api/[a-zA-Z0-9_/-]+)['"]""")
+    cfg_post_re = re.compile(r"""apiJson\(\s*['"]/api/config['"]\s*,\s*['"]POST['"]\s*,\s*\{([^}]+)\}""", re.S)
+    for dirpath, _, filenames in os.walk(JS_DIR):
+        for fn in filenames:
+            if not fn.endswith(".js") or fn == "api_bridge.js":
+                continue
+            full = os.path.join(dirpath, fn)
+            rel = os.path.relpath(full, ROOT)
+            txt = read_text(full)
+            for m in api_call_re.finditer(txt):
+                route = m.group(1)
+                # Comprobar que la ruta literal o su prefijo exista en api_bridge.js
+                if route not in bridge_txt and route.rstrip("/") not in bridge_txt:
+                    fail(ring, f"Ruta {route} llamada en {rel} no está declarada en api_bridge.js")
+            if valid_cfg_keys:
+                for cm in cfg_post_re.finditer(txt):
+                    body_str = cm.group(1)
+                    for km in re.finditer(r"([a-zA-Z_][a-zA-Z0-9_]*)\s*:", body_str):
+                        k = km.group(1)
+                        if k not in valid_cfg_keys:
+                            fail(ring, f"Clave desconocida '{k}' enviada a POST /api/config en {rel} (no existe en HadronConfig)")
+
+
 def main():
-    print("=== HADRON 5-RING CODE AUDIT ===")
+    print("=== HADRON 6-RING CODE AUDIT ===")
     audit_ring_1()
     audit_ring_2()
     audit_ring_3()
     audit_ring_4()
     audit_ring_5()
+    audit_ring_6()
 
     for w in warnings:
         print(f"WARN  {w}")
@@ -302,7 +346,7 @@ def main():
         print(f"\nRESULTADO: FALLÓ con {len(errors)} error(es) y {len(warnings)} advertencia(s).")
         sys.exit(1)
 
-    print(f"RESULTADO: APROBADO (5/5 anillos limpios, {len(warnings)} advertencia(s)).")
+    print(f"RESULTADO: APROBADO (6/6 anillos limpios, {len(warnings)} advertencia(s)).")
     sys.exit(0)
 
 

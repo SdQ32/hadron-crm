@@ -125,10 +125,13 @@
         </div>
 
         <div id="scraperInputBlock" class="space-y-2.5">
-          <label for="scraperUrlsTextarea" class="block text-xs text-[#d1d1d6]">
-            Pegá las publicaciones que querés importar (una URL por línea). Se abrirá una ventana aislada con la barra flotante <strong>Capturar y Siguiente</strong>.
-          </label>
-          <textarea id="scraperUrlsTextarea" rows="5" class="cu-input w-full px-3 py-2 text-xs font-mono-code" placeholder="Pegá una o varias URLs de ZonaProp, ArgenProp, MercadoLibre o Propia (una por línea)..."></textarea>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="scraperUrlsTextarea" class="block text-xs text-[#d1d1d6]">
+              Pegá las publicaciones que querés importar (una URL por línea). Se abrirá una ventana aislada con la barra flotante <strong>Capturar y Siguiente</strong>.
+            </label>
+            <button id="btnScraperClearUrls" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-medium shrink-0" title="Borrar todas las URLs pegadas">Limpiar URLs</button>
+          </div>
+          <textarea id="scraperUrlsTextarea" rows="5" class="cu-input w-full px-3 py-2 text-xs font-mono-code" placeholder="Pegá una o varias URLs de ZonaProp, ArgenProp, MercadoLibre, Adinco o Propia (una por línea)..."></textarea>
           <div id="scraperPreviewList" class="max-h-40 overflow-y-auto space-y-1.5"></div>
         </div>
 
@@ -159,6 +162,7 @@
     const preview = modal.querySelector('#scraperPreviewList');
     const btnStart = modal.querySelector('#btnScraperStart');
     const btnStop = modal.querySelector('#btnScraperStopActive');
+    const btnClear = modal.querySelector('#btnScraperClearUrls');
     const closeFn = () => {
       modal.classList.add('hidden');
       modal.classList.remove('flex');
@@ -166,8 +170,20 @@
 
     modal.querySelector('#btnCloseScraperModal').addEventListener('click', closeFn);
     modal.querySelector('#btnScraperCancel').addEventListener('click', closeFn);
+    if (btnClear) {
+      btnClear.addEventListener('click', () => {
+        ta.value = '';
+        renderPreview();
+        ta.focus();
+      });
+    }
+    let pointerDownOnBackdrop = false;
+    modal.addEventListener('pointerdown', (e) => {
+      pointerDownOnBackdrop = (e.target === modal);
+    });
     modal.addEventListener('click', (e) => {
-      if (e.target === modal) closeFn();
+      if (pointerDownOnBackdrop && e.target === modal) closeFn();
+      pointerDownOnBackdrop = false;
     });
 
     function renderPreview() {

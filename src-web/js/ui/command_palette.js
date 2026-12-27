@@ -56,12 +56,19 @@
         group: 'Acciones rápidas',
         icon: '🔎',
         title: 'Nueva Consulta / Búsqueda',
-        sub: 'Ir a CRM → Consultas y Búsquedas',
+        sub: 'Abrir el creador flotante de nueva consulta',
         keywords: 'crear nueva consulta busqueda pedido demanda',
         run: () => {
           document.querySelector('[data-main-tab="crm"]')?.click();
           document.querySelector('[data-crm-tab="consultas"]')?.click();
-          setTimeout(() => document.getElementById('inqTitle')?.focus(), 80);
+          setTimeout(() => {
+            const btn = document.getElementById('btnOpenModalAddInquiry');
+            if (btn) {
+              btn.click();
+            } else {
+              document.getElementById('inqTitle')?.focus();
+            }
+          }, 80);
         }
       },
       {

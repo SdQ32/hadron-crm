@@ -1,4 +1,4 @@
-/**
+﻿/**
  * src-web/js/hadron_api_bridge.js
  * HADRON v1.1.1 — Puente Transparente de Transporte (Paridad Total Tauri 2.0 + Auditor de Contratos).
  */
@@ -247,15 +247,38 @@
       attempts.push({ model: m, useSearch: false });
     }
 
-    let lastErr = 'Error consultando Gemini API.';
-    for (const att of attempts) {
+    let lastErr = 'Error consultando API I.A.';
+    const totalAttempts = attempts.length;
+    for (let attIdx = 0; attIdx < totalAttempts; attIdx++) {
+      const att = attempts[attIdx];
+      const basePct = Math.min(84, Math.round(10 + (attIdx / Math.max(1, totalAttempts)) * 74));
+      const maxPctForAttempt = Math.min(94, Math.round(10 + ((attIdx + 1) / Math.max(1, totalAttempts)) * 82));
+      const isFallback = attIdx > 0 && att.model !== baseModels[0];
+      const baseStepMsg = isFallback
+        ? `Probando modelo alternativo: ${att.model} (${attIdx + 1}/${totalAttempts})`
+        : `Consultando ${att.model}${att.useSearch ? ' + búsqueda web' : ''} (${attIdx + 1}/${totalAttempts})`;
+      const updateFx = (p, msg) => {
+        if (typeof window !== 'undefined' && window.HadronLoadingFx && typeof window.HadronLoadingFx.update === 'function') {
+          try { window.HadronLoadingFx.update(p, msg); } catch (_) {}
+        }
+      };
+      updateFx(basePct, `${baseStepMsg}...`);
+      if (isFallback && typeof window !== 'undefined' && window.HadronApp && typeof window.HadronApp.toast === 'function') {
+        try { window.HadronApp.toast(`Modelo anterior sin respuesta o saturado. Probando con ${att.model}...`, 'warn'); } catch (_) {}
+      }
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(att.model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
       const bodyObj = { contents: [{ parts: [{ text: prompt }] }] };
       if (att.useSearch) {
         bodyObj.tools = [{ google_search: {} }];
       }
       const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-      const timer = ctrl ? setTimeout(() => ctrl.abort(), 22000) : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 28000) : null;
+      const startedAt = Date.now();
+      const liveTicker = setInterval(() => {
+        const secs = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+        const creep = Math.min(maxPctForAttempt, Math.round(basePct + (maxPctForAttempt - basePct) * (1 - Math.exp(-secs / 7))));
+        updateFx(creep, `${baseStepMsg}... (${secs}s)`);
+      }, 700);
       let r;
       let d = null;
       try {
@@ -265,6 +288,7 @@
           body: JSON.stringify(bodyObj),
           signal: ctrl ? ctrl.signal : undefined
         });
+        updateFx(Math.min(97, maxPctForAttempt + 2), `Procesando respuesta de ${att.model}...`);
         const rawText = await r.text();
         try {
           d = rawText ? JSON.parse(rawText) : {};
@@ -272,13 +296,13 @@
           d = { error: { message: rawText ? rawText.slice(0, 180) : `HTTP ${r.status}` } };
         }
       } catch (netErr) {
-        if (timer) clearTimeout(timer);
         const isAbort = netErr && (netErr.name === 'AbortError' || /abort/i.test(String(netErr.message || '')));
         lastErr = isAbort
           ? `Tiempo agotado esperando respuesta de ${att.model}.`
-          : String((netErr && netErr.message) || netErr || 'Error de conexión con Gemini API.');
+          : String((netErr && netErr.message) || netErr || 'Error de conexión con API I.A.');
         continue;
       } finally {
+        clearInterval(liveTicker);
         if (timer) clearTimeout(timer);
       }
 
@@ -295,7 +319,7 @@
           .filter((v, i, arr) => arr.indexOf(v) === i)
           .slice(0, 3);
         if (text) {
-          return { text, webSources, modelUsed: att.model, usedSearch: att.useSearch };
+          return { text, webSources, modelUsed: att.model, usedSearch: att.useSearch, usedFallback: att.model !== baseModels[0] };
         }
       }
       const msg = (d && d.error && d.error.message) || `HTTP ${r.status}`;
@@ -326,7 +350,7 @@
     const apiKey = (cfg.gemini_api_key || '').trim();
     const model = (cfg.gemini_model || 'gemini-3.8-flash').trim();
     if (!apiKey) {
-      throw new Error('Configurá tu API Key de Gemini en Opciones para depurar fichas con IA.');
+      throw new Error('Configurá tu Clave de API I.A. en Opciones para depurar fichas con IA.');
     }
     const prop = (state.properties || []).find((p) => p.code === code);
     if (!prop) throw new Error(`Propiedad ${code} no encontrada.`);
@@ -357,9 +381,9 @@
       .replace(/\n+[-*_]{3,}\s*$/g, '')
       .replace(/^\s*(?:C[oó]digo|Ref\.?|Contacto|WhatsApp)\s*:[^\n]*\n?/gim, '')
       .trim();
-    if (!postText) throw new Error('Gemini no devolvió texto.');
-    logContractAudit('GEMINI_REFINE', 'Depurar texto comercial con Gemini API', `Generados ${postText.length} caracteres para ${code} (${res.modelUsed})`, 'OK');
-    return { status: 'ok', postText };
+    if (!postText) throw new Error('API I.A. no devolvió texto.');
+    logContractAudit('AI_REFINE', 'Depurar texto comercial con API I.A.', `Generados ${postText.length} caracteres para ${code} (${res.modelUsed})`, 'OK');
+    return { status: 'ok', postText, modelUsed: res.modelUsed, usedFallback: !!res.usedFallback };
   }
 
   async function analyzeValuationStrategyWithGemini(nativeFetch, code) {
@@ -368,63 +392,83 @@
     const apiKey = (cfg.gemini_api_key || '').trim();
     const model = (cfg.gemini_model || 'gemini-3.8-flash').trim();
     if (!apiKey) {
-      throw new Error('Configurá tu API Key de Gemini en Opciones para analizar estrategias con IA.');
+      throw new Error('Configurá tu Clave de API I.A. en Opciones para analizar estrategias con IA.');
     }
     const prop = (state.properties || []).find((p) => String(p.code || '').toUpperCase() === String(code || '').toUpperCase());
     if (!prop) throw new Error('Propiedad no encontrada.');
 
-    const propInqs = (state.inquiries || []).filter((q) => String(q.propertyCode || '').toUpperCase() === String(code || '').toUpperCase());
+    const propInqs = (state.inquiries || []).filter((q) => {
+      const single = String(q.propertyCode || '').toUpperCase() === String(code || '').toUpperCase();
+      const multi = Array.isArray(q.propertyCodes) && q.propertyCodes.some((c) => String(c || '').toUpperCase() === String(code || '').toUpperCase());
+      return single || multi;
+    });
     const byChannel = {};
     propInqs.forEach((q) => {
       const ch = q.channel || 'Otro';
       byChannel[ch] = (byChannel[ch] || 0) + 1;
     });
-    const channelSummary = Object.entries(byChannel).map(([k, v]) => `${k}: ${v}`).join(', ') || 'Sin consultas registradas';
     const tr = prop.tracking || {};
     const visitPeriods = Array.isArray(tr.visitPeriods) ? tr.visitPeriods : [];
-    const totalVisits = visitPeriods.reduce((acc, vp) => acc + (Number(vp.visits) || Number(vp.clicks) || Number(vp.count) || 0), 0);
+    const visitsBySource = {};
+    let totalVisits = 0;
+    visitPeriods.forEach((vp) => {
+      const c = Number(vp.count) || Number(vp.visits) || Number(vp.clicks) || 0;
+      totalVisits += c;
+      const src = vp.source || 'General';
+      visitsBySource[src] = (visitsBySource[src] || 0) + c;
+    });
+    const visitsSummary = Object.entries(visitsBySource).map(([k, v]) => `${k}: ${v}`).join(', ') || 'Sin visitas cargadas';
+    const trChannels = (tr.channels && typeof tr.channels === 'object') ? tr.channels : {};
+    const portalInqsSummary = Object.entries(trChannels)
+      .map(([k, v]) => {
+        const inq = typeof v === 'object' && v ? (Number(v.inquiries) || Number(v.consultas) || Number(v.count) || 0) : Number(v || 0);
+        return inq > 0 ? `${k}: ${inq}` : '';
+      })
+      .filter(Boolean)
+      .join(', ');
+    const channelSummary = Object.entries(byChannel).map(([k, v]) => `${k}: ${v}`).join(', ') || 'Sin consultas CRM';
     const propTasks = (state.tasks || []).filter((t) => String(t.linkedProperties || '').toUpperCase().includes(String(code || '').toUpperCase()));
     const showings = propTasks.filter((t) => /muestra|visita/i.test(String(t.title || ''))).length;
 
     const prompt = [
-      'Actuá como un corredor inmobiliario matriculado senior en Argentina especializado en estrategia comercial y valuación.',
-      'Si disponés de búsqueda web, verificá referencias actuales de mercado y precios por m² en la zona indicada; si no, fundamentá con los datos comerciales y métricas de exposición provistos.',
-      'Con TODOS los datos del inmueble y su seguimiento comercial, redactá un texto breve (1 a 2 párrafos concretos, máximo 160 palabras) destinado al propietario en un Informe de Exposición Comercial.',
-      'Reglas estrictas:',
-      '- Proponé de forma clara cómo avanzar con la comercialización (mantener precio, ajustar valor, reforzar difusión o negociar) justificando con los datos del inmueble y métricas de consultas/visitas.',
-      '- Si usás referencias de mercado encontradas en la web, incluí al final una línea breve: "Fuentes consultadas: ..." con el nombre de los portales/medios.',
-      '- Tono profesional, empático y ejecutivo en español rioplatense. NO uses markdown (**negritas**, títulos # ni viñetas), devolvé texto limpio listo para imprimir en PDF.',
+      'Actuá como analista inmobiliario senior en Argentina redactando la sección de Observaciones del Informe de Exposición Comercial.',
+      'Redactá un análisis OBJETIVO DE INFORME (en tercera persona o impersonal) de EXACTAMENTE 2 a 3 oraciones concisas.',
+      'REGLAS ESTRICTAS:',
+      '- PROHIBIDO saludar o hablarle al propietario: NO escribas "Estimado propietario", "Hola", "Estimado", ni cartas en segunda persona.',
+      '- Usá concretamente las visitas web por portal, las consultas por medio/canal y las consultas de CRM vinculadas.',
+      '- Tomá las consultas por "Cartel" como llamadas o contactos telefónicos/WhatsApp originados por el número del cartel colocado en el inmueble.',
+      '- Cerrá con una recomendación concreta y realista (mantener valor, ajustar precio en rango estimado o reforzar difusión) en base a la conversión actual.',
+      '- NO uses markdown (**negritas**, # títulos ni viñetas). Texto plano limpio listo para imprimir en PDF.',
       '',
       `Tipología y operación: ${prop.propertyType || ''} · ${prop.operationType || ''}`,
       `Ubicación: ${prop.address || ''} ${prop.betweenStreets ? '(entre ' + prop.betweenStreets + ')' : ''} - ${prop.neighborhood || ''} ${prop.location || ''}`,
       `Valor publicado: ${prop.price || ''} (USD: ${prop.priceUsd || 0} / ARS: ${prop.priceArs || 0})`,
       `Expensas: ${prop.expensesAmount ? (prop.expensesCurrency || 'ARS') + ' ' + prop.expensesAmount : 'No informadas'}`,
       `Superficies: ${prop.surfaces || 'No informadas'}`,
-      `Características: ${prop.features || 'No informadas'}`,
-      `Servicios: ${prop.services || 'No informados'}`,
-      `Apto crédito: ${prop.aptCredit ? 'Sí' : 'No'} | Acepta permuta: ${prop.acceptsSwap ? 'Sí' : 'No'}`,
-      `Estado de mercado: ${tr.marketStatus || 'Activa'} | Publicación: ${prop.mpStatus || 'Pendiente'} (${prop.mpDate || 'sin fecha'})`,
-      `Métricas de seguimiento: ${totalVisits} visitas web acumuladas | ${propInqs.length} consultas (${channelSummary}) | ${showings} muestras presenciales registradas`,
-      `Notas de tasación previas: ${prop.valuationNotes || 'Ninguna'}`,
-      `Descripción: ${(prop.description || '').slice(0, 700)}`
+      `Visitas web acumuladas: ${totalVisits} (${visitsSummary})`,
+      `Consultas por medio/canal en seguimiento: ${portalInqsSummary || 'Sin desglose manual'} | Consultas vinculadas en CRM: ${propInqs.length} (${channelSummary}) | Visitas/muestras presenciales: ${showings}`,
+      `Cartel colocado: ${tr.signPlaced || 'No informado'} | Estado: ${tr.marketStatus || 'Activa'} | Publicación: ${prop.mpStatus || 'Pendiente'} (${prop.mpDate || 'sin fecha'})`,
+      `Notas previas: ${prop.valuationNotes || 'Ninguna'}`,
+      `Descripción: ${(prop.description || '').slice(0, 500)}`
     ].join('\n');
 
     const res = await callGeminiWithFallback(nativeFetch, apiKey, model, prompt, true);
     let strategyText = (res.text || '')
       .replace(/^(?:aqu[ií]\s+ten[eé]s|claro|por\s+supuesto|a\s+continuaci[oó]n)[^\n]*\n+/i, '')
+      .replace(/^(?:estimad[oa]\s+propietari[oa][^\n,.:]*[,.:]?\s*)/i, '')
       .replace(/\*\*/g, '')
       .trim();
     if (res.webSources.length && !/fuentes\s+consultadas/i.test(strategyText)) {
       strategyText += `\nFuentes consultadas: ${res.webSources.join(' · ')}`;
     }
-    if (!strategyText) throw new Error('Gemini no devolvió análisis.');
+    if (!strategyText) throw new Error('API I.A. no devolvió análisis.');
     logContractAudit(
-      'GEMINI_STRATEGY',
-      'Analizar estrategia comercial con Gemini',
+      'AI_STRATEGY',
+      'Analizar estrategia comercial con API I.A.',
       `Generados ${strategyText.length} caracteres para ${code} (${res.modelUsed}${res.usedSearch ? ' + Web' : ' · local'})`,
       'OK'
     );
-    return { status: 'ok', strategyText, sources: res.webSources, modelUsed: res.modelUsed, usedSearch: res.usedSearch };
+    return { status: 'ok', strategyText, sources: res.webSources, modelUsed: res.modelUsed, usedSearch: res.usedSearch, usedFallback: !!res.usedFallback };
   }
 
   async function shareOrDownloadZip(filename, zipBase64) {

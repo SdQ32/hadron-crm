@@ -591,6 +591,7 @@ pub fn cmd_upload_property_photos(
                     .unwrap_or(&code)
                     .to_string();
                 let photo_dir = st.root.join("propiedades").join(&folder_name).join("fotos").join("general");
+                let docs_dir = st.root.join("propiedades").join(&folder_name).join("fotos").join("documentos_pdf");
                 fs::create_dir_all(&photo_dir).map_err(|e| format!("Error creando carpeta de fotos: {e}"))?;
 
                 let mut photos_arr = obj
@@ -602,20 +603,36 @@ pub fn cmd_upload_property_photos(
                 for (idx, f) in files.iter().enumerate() {
                     let bytes = decode_base64(&f.base64)?;
                     let safe = sanitize_filename(&f.name);
+                    let is_pdf = safe.to_lowercase().ends_with(".pdf");
                     let final_name = format!(
                         "{}_{}_{}",
                         Local::now().format("%Y%m%d%H%M%S"),
                         idx + 1,
                         safe
                     );
-                    fs::write(photo_dir.join(&final_name), &bytes)
-                        .map_err(|e| format!("No se pudo guardar foto {final_name}: {e}"))?;
-                    photos_arr.push(json!({
-                        "file": format!("general/{final_name}"),
-                        "category": "General",
-                        "included": true,
-                        "isCover": photos_arr.is_empty()
-                    }));
+                    if is_pdf {
+                        fs::create_dir_all(&docs_dir).map_err(|e| format!("Error creando carpeta de documentos PDF: {e}"))?;
+                        fs::write(docs_dir.join(&final_name), &bytes)
+                            .map_err(|e| format!("No se pudo guardar PDF {final_name}: {e}"))?;
+                        photos_arr.push(json!({
+                            "file": format!("documentos_pdf/{final_name}"),
+                            "category": "Documentos PDF",
+                            "mediaType": "pdf",
+                            "originalName": f.name,
+                            "included": true,
+                            "isCover": false
+                        }));
+                    } else {
+                        fs::write(photo_dir.join(&final_name), &bytes)
+                            .map_err(|e| format!("No se pudo guardar foto {final_name}: {e}"))?;
+                        photos_arr.push(json!({
+                            "file": format!("general/{final_name}"),
+                            "category": "General",
+                            "mediaType": "image",
+                            "included": true,
+                            "isCover": photos_arr.iter().all(|p| p.get("mediaType").and_then(|v| v.as_str()) == Some("pdf"))
+                        }));
+                    }
                     added += 1;
                 }
                 obj.insert("photos".into(), Value::Array(photos_arr));
@@ -804,7 +821,9 @@ pub fn cmd_read_photo_data_url(
         .and_then(|s| s.to_str())
         .unwrap_or(&file_name)
         .to_lowercase();
-    let mime = if lower.ends_with(".png") {
+    let mime = if lower.ends_with(".pdf") {
+        "application/pdf"
+    } else if lower.ends_with(".png") {
         "image/png"
     } else if lower.ends_with(".webp") {
         "image/webp"
@@ -814,7 +833,7 @@ pub fn cmd_read_photo_data_url(
         "image/jpeg"
     };
     let data_url = format!("data:{mime};base64,{}", encode_base64(&bytes));
-    Ok(json!({ "status": "ok", "data_url": data_url }))
+    Ok(json!({ "status": "ok", "data_url": data_url, "mime": mime }))
 }
 
 #[tauri::command]

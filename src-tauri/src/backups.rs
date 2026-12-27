@@ -216,12 +216,26 @@ pub fn create_manual_backup_zip_with_bytes(
             }
         }
 
-        // 5. Manifiesto de integridad y sincronización
+        // 5. Manifiesto de integridad y sincronización (incluye nombre del perfil origen)
+        let resolved_profile_name: String = {
+            let ws_root_guess = if st.root.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()) == Some("perfiles") {
+                st.root.parent().and_then(|p| p.parent()).unwrap_or(&st.root)
+            } else {
+                &st.root
+            };
+            let cfg_clone = cfg.cloned().unwrap_or_default();
+            crate::profiles::get_active_profile_entry(ws_root_guess, &cfg_clone)
+                .ok()
+                .map(|(_, e)| e.name)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "Principal".to_string())
+        };
         let manifest = json!({
             "app_version": APP_VERSION,
             "schema_version": SCHEMA_VERSION,
             "backup_format": BACKUP_FORMAT_VERSION,
             "created_at": Local::now().to_rfc3339(),
+            "profile_name": resolved_profile_name,
             "database_sha256": db_sha256,
             "sqlite_snapshot_sha256": sqlite_sha256,
             "total_properties": props.len(),
@@ -538,12 +552,38 @@ pub fn restore_manual_backup_bytes(
     };
     let props_count = arr_len("properties");
     let dict_count = arr_len("spell_custom_dict");
+    let restored_profile_name: Option<String> = manifest_val
+        .as_ref()
+        .and_then(|m| m.get("profile_name"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            // Compatibilidad con backups previos: extraer nombre del perfil desde HADRON_Backup_<perfil>_YYYYMMDD_HHMMSS.zip
+            let stem = Path::new(source_name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+            let rest = stem
+                .strip_prefix("HADRON_Backup_")
+                .or_else(|| stem.strip_prefix("hadron_backup_"))?;
+            let cleaned = rest.trim_end_matches("_CIFRADO");
+            let parts: Vec<&str> = cleaned.split('_').collect();
+            if parts.len() >= 3 {
+                let candidate = parts[..parts.len() - 2].join(" ").replace('-', " ").trim().to_string();
+                if !candidate.is_empty() && !candidate.chars().all(|c| c.is_ascii_digit()) {
+                    return Some(candidate);
+                }
+            }
+            None
+        });
 
     let mut resp = json!({
         "status": "ok",
         "count": props_count,
         "photos_restored": photos_restored,
         "restored_notes": restored_notes,
+        "restored_profile_name": restored_profile_name,
         "config_restored": config_restored,
         "config": restored_cfg_json,
         "summary": {

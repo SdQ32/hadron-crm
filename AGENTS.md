@@ -23,49 +23,42 @@
 |---|---|
 | `constants.rs` | `APP_VERSION`, rutas Stable vs Nightly (`workspace_path*.txt`) |
 | `lib.rs` | Registro de comandos Tauri `invoke_handler` |
-| `commands.rs` | Comandos IPC `cmd_*` expuestos al frontend |
-| `storage.rs` | `WorkspaceStorage`, SQLite WAL, `HadronConfig`, espejo Android `Documentos/HADRON/` |
-| `backups.rs` | Paquete `.ZIP` SHA-256, `restore_selective_backup_zip`, Diff Preview 3 vías |
+| `commands/` | 6 módulos IPC por dominio (`mod.rs`, `config.rs`, `properties.rs`, `crm.rs`, `sync_backup.rs`, `publishers.rs`, `profiles.rs` — 77 comandos) |
+| `storage.rs` | `WorkspaceStorage`, SQLite WAL + índice **FTS5** (`hadron_fts`, triggers automáticos), `HadronConfig`, espejo Android `Documentos/HADRON/` |
+| `backups.rs` | Paquete `.ZIP` SHA-256, `restore_selective_backup_zip`, Diff Preview 3 vías, compatibilidad `HENC1` |
 | `lan_sync.rs` | Servidor LAN TCP `45892`, UDP por interfaz + escaneo paralelo TCP `/24`, PIN 6 dígitos |
 | `p2p_sync.rs` | Sincronización P2P Iroh atómica, emparejamiento de dispositivos y replicación |
-| `web_scraper.rs` | Capturador multi-URL de portales inmobiliarios y descarga paralela de fotos |
-| `pdf_export.rs` | Generación de PDFs editoriales (ficha, exposición, seguimiento con mapa y Gemini) |
+| `web_scraper.rs` | Capturador multi-URL escalable (`__NEXT_DATA__`, JSON-LD, hidratación genérica y descarga hasta 40 fotos HD) |
+| `pdf_export.rs` | Generación de PDFs editoriales (ficha, exposición, seguimiento con mapa y análisis API I.A.) |
 | `exports.rs` | Generación Excel (Cartelera, Global, Exposición, hoja `Notas`, módulos) |
-| `notes.rs` | Persistencia, indexación y exportación de Notas Markdown |
-| `parser_media.rs` | Parseo de fichas/textos y gestión de fotos/archivos locales |
+| `notes.rs` | Persistencia, indexación FTS5 y exportación de Notas Markdown |
+| `parser_media.rs` | Parseo de fichas/textos y gestión de fotos/PDFs locales por propiedad |
 | `text_cleaners.rs` | Limpieza y normalización de descripciones y textos inmobiliarios |
-| `security.rs` | Cifrado de bóveda/backups y utilidades criptográficas |
-| `external_crm.rs` | Ventana CRM externo con sesión persistente, pestañas (`target="_blank"`), carga visual y Apagar CRM |
+| `security.rs` | Cifrado de bóveda/backups (`hmac`/`pbkdf2`, `HENC1`) y utilidades criptográficas |
+| `external_crm.rs` | Ventana CRM externo con sesión persistente, pestañas respaldadas en memoria Rust (inmunes a cambios de dominio) y cierre con clic central |
 | `fb_assistant.rs` | Facebook Marketplace con drag&drop nativo + mini-barra HUD flotante aislada (`hadron_fb_hud`) |
 | `profiles.rs` | Perfiles múltiples, separación Config Global vs Datos, cifrado en reposo `HENC1` y código de recuperación |
 
 ### Instaladores y CI
 | Archivo | Responsabilidad |
 |---|---|
-| `src-tauri/windows/hooks.nsh` | `NSIS_HOOK_POSTINSTALL` (reglas Firewall LAN) y `NSIS_HOOK_POSTUNINSTALL` (limpieza + diálogo Sí/No datos) |
-| `.github/workflows/release-multiplatform.yml` | Builds Windows/macOS/Linux/Android + parcheo `AndroidManifest.xml` y `MulticastLock` |
-| `scripts/audit_hadron.py` | Auditoría automática de 5 anillos (exigir `5/5 anillos limpios, 0 advertencias`) |
+| `src-tauri/windows/hooks.nsh` | `NSIS_HOOK_POSTINSTALL` (Firewall LAN) y `NSIS_HOOK_POSTUNINSTALL` (3 modos: programa / parcial / total, `API I.A.`) |
+| `.github/workflows/check-rust.yml` | Verificación Rust, tests unitarios (46/46), sintaxis JS recursiva y auditoría `audit_hadron.py` |
+| `.github/workflows/release-multiplatform.yml` | Builds Windows/macOS/Linux/Android (incluye parche Gradle `:buildSrc` con `mavenCentral()` + `google()`) |
+| `scripts/audit_hadron.py` | Auditoría automática recursiva de **6 anillos** (incluye paridad `/api/*` y claves de `HadronConfig`; exigir `6/6 anillos limpios, 0 advertencias`) |
+| `docs/ROUTE_AND_FIELD_REGISTRY.md` | **Registro centralizado obligatorio** de rutas `/api/*`, comandos `cmd_*` y campos `HadronConfig`/entidades (consultar antes de tocar rutas o campos) |
 
-### Frontend Vanilla (`src-web/`)
-| Archivo | Responsabilidad |
+### Frontend Vanilla Modular (`src-web/` — `SPEC_03` completada)
+| Archivo / Carpeta | Responsabilidad |
 |---|---|
-| `index.html` | Meta viewport, `#hadronAppShell`, pestañas principales, `#sectionCalendario`, `#sectionNotas`, `#appVersionBadge` |
-| `css/hadron.css` | Estilos base Desktop + `body.hadron-view-calendario` (Calendario full-screen estático) |
+| `index.html` | Meta viewport, `#hadronAppShell`, pestañas principales, modales, `#appVersionBadge` |
+| `css/hadron.css` | Estilos base Desktop, modales, selector de roles `#clAddRolesWrap`/`#clfRolesWrap` sin solapamiento |
 | `css/hadron_v116_crm.css` | Layout `#workspaceCalendar` y CRM |
-| `css/hadron_mobile.css` | Capa móvil encapsulada (`html[data-viewport="mobile"]`): Fichas, Notas, Bottom Nav, Calendario móvil |
-| `js/hadron_api_bridge.js` | Puente HTTP/Tauri `invoke('cmd_*')` + cascada resiliente Gemini (`callGeminiWithFallback`) |
-| `js/hadron_core_app.js` | Estado global, propiedades, Exposición PDF (en migración progresiva hacia `js/features/` rumbo a `v1.7.0`) |
-| `js/hadron_notes_md.js` | Editor y vista de Notas Markdown |
-| `js/hadron_v160_scraper_queue.js` | Cola del capturador multi-URL y progreso en vivo |
-| `js/hadron_v140_shortcuts_ux.js` | Menús hover (`navArchivosWrap`), `Ctrl+K`, doble track |
-| `js/hadron_v150_mobile_shell.js` | Motor dinámico `visualViewport`, `--hadron-usable-h`, `data-screen-class`, `body.hadron-view-calendario` |
-| `js/hadron_v150_master_detail.js` | Master → Detail móvil (Propiedades, Clientes, Consultas) + botón Atrás Android |
-| `js/hadron_v150_mobile_workspace.js` | Notas móvil (`100dvh` + teclado virtual) y FAB de Tareas |
-| `js/hadron_v150_sync_hub.js` | UI minimalista Paquete `.ZIP` + LAN Wi-Fi + P2P + Diff Preview |
-| `js/hadron_spellcheck.js` | Diccionario personal sincronizado (`spell_custom_dict`) |
-| `js/hadron_v6_calendar.js` | Renderizado grilla mensual y cronología |
+| `css/hadron_mobile.css` | Capa móvil encapsulada (`html[data-viewport="mobile"]`) |
+| `js/core/` | `api_bridge.js` (puente IPC + `API I.A.` con progreso real y aviso de fallback), `app.js`, `constants.js`, `router.js`, `state.js`, `utils.js` |
+| `js/ui/` | `command_palette.js` (`Ctrl+K` + FTS5 + modal flotante Nueva Consulta), `loading_fx.js`, `master_detail.js`, `mobile_shell.js`, `shortcuts.js`, `spellcheck.js`, `themes.js` |
+| `js/features/` | Módulos por dominio: `profiles/profile_manager.js`, `clients/clients_workspace.js`, `inquiries/inquiries_workspace.js`, `notes/notes_md.js`, `scraper/scraper_queue.js`, `publishers/` (`external_crm.js`, `facebook_assistant.js`), `calendar/`, `exports/`, `properties/`, `search/`, `sync/` |
 | `fb_hud.html` | Mini-barra flotante nativa de 5 pasos (con deshacer/rehacer) para Facebook Marketplace |
-| `js/features/publishers/` | Estructura modular por dominio (`v1.6.1` → `v1.7.0`): `external_crm.js` y `facebook_assistant.js` |
 
 ## 4. Contratos de Datos (Campos Canónicos)
 

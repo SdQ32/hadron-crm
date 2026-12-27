@@ -1,3 +1,26 @@
+## [1.6.2-nightly.5] - 2026-12-27
+### Correcciones críticas de Bienvenida/Perfiles, CRM Externo, UI, `API I.A.` y Capturador Web genérico
+- **Bienvenida a HADRON y Selector de Perfiles (`features/profiles/profile_manager.js`)**:
+  - Corregida la ruta inexistente `/api/config/workspace-dir` → `POST /api/config` (`workspace_dir` + `first_run_configured: true`) que impedía funcionar a *Usar Documentos*, *Abrir carpeta existente*, *Crear nuevo perfil* y *Crear desde backup*.
+  - Corregida la clave `profile_setup_completed` → `profile_configured: true` (ahora persistida correctamente por Rust para no volver a mostrar el asistente al reiniciar).
+  - Al restaurar un backup `.zip`, el nombre del perfil se precarga usando el nombre de la inmobiliaria (`broker_agency`).
+- **Errores de UI y navegación (`css/hadron.css`, `ui/command_palette.js`, `features/notes/notes_md.js`)**:
+  - Corregido el solapamiento del selector de roles de cliente (`#clAddRolesWrap` / `#clfRolesWrap`) en escritorio y modales.
+  - `Ctrl+K → Nueva Consulta / Búsqueda` ahora abre directamente el creador flotante (`#btnOpenModalAddInquiry`).
+  - Clic en un cliente desde Notas ahora abre su **ficha** (`HadronClientsWorkspace.openClientTab(id, true)`) en lugar del editor flotante.
+- **CRM Externo (`external_crm.rs`)**:
+  - Migrado el almacenamiento de pestañas de `sessionStorage` (aislado por subdominio/origen) a `window.name` (`__HADRON_CRM_STATE_V5__::`) para evitar que al navegar o abrir enlaces entre subdominios se recarguen o pisen las demás pestañas.
+  - Agregado `mousedown` (`button === 1`) `preventDefault()` junto con `auxclick` para cerrar pestañas limpiamente con la ruedita central sin activar autoscroll.
+- **Renombre y mejoras de `API I.A.` (`api_bridge.js`, `app.js`, `index.html`, `profile_manager.js`, `hooks.nsh`)**:
+  - Renombradas las etiquetas visibles de *Gemini* / *API Gemini* a **`API I.A.`** (incluido el desinstalador NSIS de Windows).
+  - Barra de carga con progreso real y notificación visible cuando el sistema realiza fallback a un modelo inferior.
+  - Prompt de observaciones/estrategia reescrito como análisis objetivo de informe (sin *"Estimado propietario"*), conciso (**2 a 3 oraciones**), considerando visitas, consultas por canal/CRM y tratando **Cartel** como contacto telefónico/WhatsApp.
+- **Capturador Web escalable (`features/scraper/scraper_queue.js`, `web_scraper.rs`)**:
+  - Agregado botón **Limpiar URLs** y protección contra cierre accidental del modal al arrastrar selección de texto fuera del cuadro de URLs.
+  - Nuevo extractor genérico multi-portal (`extractGeneric`) basado en JSON-LD, breadcrumbs, selectores semánticos, superficies y descripciones reales; galerías ampliadas hasta **40 detectadas / 36 descargadas** (lazy-load, lightbox `data-fancybox`, `srcset` y fondos CSS).
+- **Documentación y controles (`AGENTS.md`, `README.md`)**:
+  - Actualizados con la arquitectura modular actual (`commands/`, `core/`, `ui/`, `features/`, SQLite FTS5, 77 comandos IPC) y diagrama visual de arquitectura en `README.md`.
+
 ## [1.6.2-nightly.4] - 2026-12-26
 ### Corrección de compilación Android APK en GitHub Actions (Gradle `:buildSrc`)
 - **Repositorios de Gradle para Android (`.github/workflows/release-multiplatform.yml`)**:

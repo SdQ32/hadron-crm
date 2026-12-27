@@ -88,7 +88,7 @@ mod desktop_impl {
     use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
     const MAX_HTTP_BODY_BYTES: usize = 32 * 1024 * 1024;
-    const MAX_FALLBACK_CURL_PHOTOS: usize = 16;
+    const MAX_FALLBACK_CURL_PHOTOS: usize = 40;
 
     #[derive(Clone)]
     struct QueueItem {
@@ -766,17 +766,66 @@ mod desktop_impl {
     if (u.startsWith('//')) u = 'https:' + u;
     if (!/^https?:/i.test(u)) return '';
     const low = u.toLowerCase();
-    if (/(logo|icon|favicon|avatar|sprite|badge|watermark|whatsapp|facebook|instagram|staticmap|maptile|placeholder|spinner|\.svg(\?|$))/i.test(low)) {
+    if (/(logo|icon|favicon|avatar|sprite|badge|watermark|whatsapp|facebook|instagram|staticmap|maptile|placeholder|spinner|ytimg|youtube|\.svg(\?|$))/i.test(low)) {
       return '';
     }
-    if (portal === 'MercadoLibre') {
+    if (/\/(?:thumb|medium|small)_u_/i.test(u)) {
+      u = u.replace(/\/(?:thumb|medium|small)_u_/i, '/extra_large_u_');
+    }
+    if (portal === 'MercadoLibre' || /mlstatic/i.test(u)) {
       u = u.replace(/-[A-Z]\.(jpg|jpeg|webp)$/i, '-O.$1');
-    } else if (portal === 'ZonaProp') {
+    } else if (portal === 'ZonaProp' || /zonapropcdn/i.test(u)) {
       u = u.replace(/\/\d+x\d+\//, '/1200x1200/');
-    } else if (portal === 'ArgenProp') {
+    } else if (portal === 'ArgenProp' || /argenprop/i.test(u)) {
       u = u.replace(/_u_small|_u_medium/i, '_u_large');
     }
     return u;
+  }
+
+  function canonicalPhotoKey(url) {
+    const clean = String(url || '').split('?')[0].toLowerCase();
+    return clean
+      .replace(/\/(?:extra_large|large|medium|small|thumb)_u_/g, '/u_')
+      .replace(/\/\d+x\d+\//g, '/size/')
+      .replace(/_u_(?:small|medium|large)(?=\.[a-z]+$)/g, '')
+      .replace(/-[a-z](?=\.(?:jpg|jpeg|webp)$)/g, '');
+  }
+
+  function parseNextDataProperty() {
+    try {
+      const sc = document.getElementById('__NEXT_DATA__');
+      if (!sc || !sc.textContent) return null;
+      const root = JSON.parse(sc.textContent);
+      const pp = (root && root.props && root.props.pageProps) || root;
+      const seen = new Set();
+      const queue = [pp];
+      let best = null;
+      let bestScore = 0;
+      while (queue.length && seen.size < 250) {
+        const cur = queue.shift();
+        if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
+        seen.add(cur);
+        if (!Array.isArray(cur)) {
+          let score = 0;
+          if (typeof cur.title === 'string' && cur.title.length > 5) score += 2;
+          if (typeof cur.description === 'string' && cur.description.length > 20) score += 3;
+          if (cur.address && typeof cur.address === 'object') score += 3;
+          if (cur.price != null) score += 2;
+          if (Array.isArray(cur.multimedia) || Array.isArray(cur.photos) || Array.isArray(cur.images)) score += 4;
+          if (cur.bedrooms != null || cur.bathrooms != null) score += 2;
+          if (score > bestScore) {
+            bestScore = score;
+            best = cur;
+          }
+          for (const v of Object.values(cur)) {
+            if (v && typeof v === 'object') queue.push(v);
+          }
+        }
+      }
+      return bestScore >= 5 ? best : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   function isInsideRecommendedSection(el) {
@@ -799,20 +848,34 @@ mod desktop_impl {
     return false;
   }
 
-  function collectPhotoUrls(portal, ldList) {
+  function collectPhotoUrls(portal, ldList, nextProp) {
     const urls = [];
     const seen = new Set();
     const pushUrl = (raw) => {
       const u = upgradePhotoUrl(raw, portal);
       if (!u) return;
-      const key = u.split('?')[0];
+      const key = canonicalPhotoKey(u);
       if (!seen.has(key)) {
         seen.add(key);
         urls.push(u);
       }
     };
 
-    // Priorizar galería principal y lightbox/modal (ej. al tocar 'Ver todas las fotos' en ZonaProp)
+    // 0. Datos estructurados __NEXT_DATA__ (portales Next.js modernos como Adinco público)
+    if (nextProp) {
+      const mediaArrs = [nextProp.multimedia, nextProp.photos, nextProp.images, nextProp.pictures].filter(Array.isArray);
+      mediaArrs.forEach((arr) => {
+        arr.forEach((it) => {
+          if (typeof it === 'string') pushUrl(it);
+          else if (it && typeof it === 'object') {
+            if (it.type && /video|youtube|tour|360/i.test(String(it.type))) return;
+            pushUrl(it.extra_large || it.large || it.original || it.url || it.src || it.medium || it.thumb);
+          }
+        });
+      });
+    }
+
+    // 1. Priorizar galería principal y lightbox/modal (genérico y multi-portal)
     const gallerySelectors = [
       '[data-qa="GALLERY_IMAGE"] img',
       '[class*="Multimedia"] img',
@@ -826,21 +889,80 @@ mod desktop_impl {
       '.property-gallery img',
       '.hero-gallery img',
       '.fotorama img',
-      '.swiper-slide img'
+      '.swiper-slide img',
+      '.slick-slide img',
+      '.carousel-item img',
+      '[class*="carousel"] img',
+      '[class*="slider"] img',
+      '[class*="gallery"] img',
+      '[class*="galeria"] img',
+      '[class*="fotos"] img',
+      '[data-fancybox] img',
+      '[data-lightbox] img'
     ];
     for (const sel of gallerySelectors) {
       document.querySelectorAll(sel).forEach((img) => {
         if (isInsideRecommendedSection(img)) return;
+        const srcset = img.getAttribute('data-srcset') || img.getAttribute('srcset') || '';
+        const bestSrcset = srcset ? srcset.split(',').map((s) => s.trim().split(/\s+/)[0]).filter(Boolean).pop() : '';
         const cand = img.getAttribute('data-zoom')
+          || img.getAttribute('data-zoom-image')
+          || img.getAttribute('data-original')
+          || img.getAttribute('data-full')
+          || img.getAttribute('data-lazy')
           || img.getAttribute('data-src')
           || img.getAttribute('data-flickity-lazyload')
+          || bestSrcset
           || img.currentSrc
           || img.src;
         pushUrl(cand);
       });
     }
 
-    // Complementar con JSON-LD y og:image de la publicación actual
+    // 2. Enlaces directos a imágenes en lightbox
+    document.querySelectorAll('a[data-fancybox], a[data-lightbox], a[href*=".jpg"], a[href*=".jpeg"], a[href*=".webp"], a[href*=".png"]').forEach((a) => {
+      if (isInsideRecommendedSection(a)) return;
+      const href = a.getAttribute('href') || '';
+      if (/^https?:\/\//i.test(href) && /\.(?:jpe?g|webp|png)(?:\?|$)/i.test(href)) {
+        pushUrl(href);
+      }
+    });
+
+    // 3. Fondos CSS (background-image) usados por galerías y sliders modernos
+    document.querySelectorAll('[class*="slide"], [class*="gallery"] [style*="background"], [class*="galeria"] [style*="background"], [data-bg]').forEach((el) => {
+      if (isInsideRecommendedSection(el)) return;
+      const db = el.getAttribute('data-bg') || el.getAttribute('data-background');
+      if (db) pushUrl(db);
+      const st = el.getAttribute('style') || '';
+      const bm = st.match(/url\(['"]?(https?:\/\/[^'")]+)['"]?\)/i);
+      if (bm && bm[1]) pushUrl(bm[1]);
+    });
+
+    // 4. Scripts de hidratación genéricos cuando la galería DOM usa lazy-load parcial
+    if (urls.length < 18) {
+      const pageUrlIdMatch = location.pathname.match(/(\d{6,10})/);
+      const postingDigits = pageUrlIdMatch ? pageUrlIdMatch[1] : '';
+      const genericImgRe = /https?:\/\/[^\s"'<>\\]+?\.(?:jpe?g|webp)(?:\?[^\s"'<>\\]*)?/gi;
+      const photoPathHintRe = /(?:_u_|extra_large|avisos\/|D_NQ_NP_|static-content\/|\/photos\/|\/fotos\/|\/images\/prop)/i;
+      document.querySelectorAll('script').forEach((sc) => {
+        const txt = sc.textContent || '';
+        if (txt.length < 200 || txt.length > 600000) return;
+        let m;
+        genericImgRe.lastIndex = 0;
+        while ((m = genericImgRe.exec(txt)) !== null) {
+          const rawU = m[0];
+          if (!photoPathHintRe.test(rawU)) continue;
+          if (/zonapropcdn/i.test(rawU) && postingDigits) {
+            const digitsOnly = rawU.replace(/[^\d]/g, '');
+            if (!digitsOnly.includes(postingDigits)) continue;
+          }
+          pushUrl(rawU);
+          if (urls.length >= 40) break;
+        }
+      });
+    }
+
+    // 5. Complementar con JSON-LD y og:image de la publicación actual
     for (const ld of ldList) {
       const imgs = ld && ld.image;
       if (typeof imgs === 'string') pushUrl(imgs);
@@ -851,14 +973,15 @@ mod desktop_impl {
     const ogImg = document.querySelector('meta[property="og:image"]');
     if (ogImg) pushUrl(ogImg.getAttribute('content'));
 
-    // Fallback acotado solo si la galería principal trajo menos de 3 fotos (siempre excluyendo recomendados)
-    if (urls.length < 3) {
+    // 6. Fallback acotado si la galería principal trajo menos de 6 fotos (siempre excluyendo recomendados)
+    if (urls.length < 6) {
       document.querySelectorAll('main img, article img, picture img').forEach((img) => {
         if (isInsideRecommendedSection(img)) return;
         const w = img.naturalWidth || img.width || 0;
         const h = img.naturalHeight || img.height || 0;
-        if (w < 420 || h < 280) return;
+        if (w < 320 || h < 220) return;
         const cand = img.getAttribute('data-zoom')
+          || img.getAttribute('data-original')
           || img.getAttribute('data-src')
           || img.currentSrc
           || img.src;
@@ -866,7 +989,7 @@ mod desktop_impl {
       });
     }
 
-    return urls.slice(0, 20);
+    return urls.slice(0, 40);
   }
 
   function extractZonaProp(ldList) {
@@ -981,24 +1104,137 @@ mod desktop_impl {
     };
   }
 
+  function extractGeneric(ldList) {
+    const rawTitle = cleanText((document.querySelector('h1') || {}).textContent)
+      || cleanText((document.querySelector('meta[property="og:title"]') || {}).content)
+      || cleanText(document.title);
+    const title = rawTitle
+      .replace(/^\s*(?:U\$[DS]|USD|\$)\s*[\d.,]+\s*[-–—|·]\s*/i, '')
+      .trim() || rawTitle;
+
+    const priceNode = document.querySelector(
+      '[itemprop="price"], [class*="price"], [class*="precio"], [class*="valor"], [data-qa*="PRICE"]'
+    );
+    const priceRaw = cleanText((priceNode || {}).textContent)
+      || ((rawTitle.match(/(?:U\$[DS]|USD|\$)\s*[\d.,]+/i) || [])[0] || '');
+
+    const addrNode = document.querySelector(
+      '[itemprop="streetAddress"], [class*="direccion"], [class*="address"], [class*="ubicacion"], [class*="location"], .titlebar__address'
+    );
+    let addrRaw = cleanText((addrNode || {}).textContent);
+    const crumbs = Array.from(document.querySelectorAll('nav[aria-label*="breadcrumb"] a, .breadcrumb a, [itemprop="itemListElement"]'))
+      .map((el) => cleanText(el.textContent))
+      .filter((t) => t && !/^(?:inicio|home|propiedades|inmuebles|venta|alquiler|casas?|departamentos?|terrenos?|lotes?)$/i.test(t));
+
+    if (!addrRaw) {
+      const segs = title.split(/\s*[-–—|]\s*/).map((s) => s.trim()).filter(Boolean);
+      const streetSeg = segs.find((s) => /\b(?:al\s+\d+|\d{2,5})\b/i.test(s) && !/(?:dorm|baño|amb|m2|m²|usd|u\$d)/i.test(s));
+      if (streetSeg) addrRaw = streetSeg;
+    }
+
+    const addrParts = addrRaw.split(',').map((s) => s.trim()).filter(Boolean);
+    const address = addrParts[0] || '';
+    let neighborhood = '';
+    let location = addrParts.slice(1).join(', ');
+    const nbNode = document.querySelector('[class*="barrio"], [class*="neighborhood"], [class*="zona"]');
+    if (nbNode) neighborhood = cleanText(nbNode.textContent);
+    if (!location && crumbs.length) {
+      const uniqueCrumbs = crumbs.filter((c, i, a) => a.indexOf(c) === i).slice(-2);
+      location = uniqueCrumbs.join(', ');
+    }
+
+    const descCands = Array.from(document.querySelectorAll(
+      '[itemprop="description"], [id*="descrip"], [class*="descrip"], [class*="detail-text"], [class*="observaciones"], article'
+    ))
+      .map((el) => cleanText(el.innerText || el.textContent))
+      .filter((t) => t && t.length > 40 && t.length < 10000)
+      .sort((a, b) => b.length - a.length);
+    const ogDesc = cleanText((document.querySelector('meta[property="og:description"]') || {}).content);
+    const desc = descCands[0] || ogDesc || '';
+
+    const featSet = new Set();
+    document.querySelectorAll('li, [class*="feature"], [class*="amenity"], [class*="spec"], [class*="dato"], [class*="detalle"] tr, dl').forEach((el) => {
+      if (el.tagName === 'DL') {
+        const dts = el.querySelectorAll('dt');
+        const dds = el.querySelectorAll('dd');
+        for (let i = 0; i < Math.min(dts.length, dds.length); i++) {
+          const kv = cleanText(dts[i].textContent) + ': ' + cleanText(dds[i].textContent);
+          if (kv.length > 3 && kv.length < 90) featSet.add(kv);
+        }
+        return;
+      }
+      const txt = cleanText(el.textContent);
+      if (txt && txt.length >= 3 && txt.length <= 85 && /(?:m²|m2|sup|tot|cub|terreno|dorm|bañ|amb|cocher|antig|expens|planta|orient)/i.test(txt)) {
+        featSet.add(txt);
+      }
+    });
+    const feats = Array.from(featSet);
+    const surfaces = feats.filter((f) => /(?:m²|m2|sup\.?|tot\.?|cub\.?|terreno)/i.test(f)).slice(0, 6).join(' · ');
+    const features = feats.filter((f) => !/(?:m²|m2|sup\.?|tot\.?|cub\.?|terreno)/i.test(f)).slice(0, 14).join(' | ');
+    const expMatch = (document.body ? document.body.innerText : '').match(/expensas[:\s]*(?:U\$[DS]|USD|\$|ARS)?\s*([\d.,]+)/i);
+    const expRaw = expMatch ? expMatch[0] : '';
+    const expNum = expMatch ? (parseInt(expMatch[1].replace(/[^\d]/g, ''), 10) || 0) : 0;
+
+    return {
+      title,
+      address,
+      location,
+      neighborhood,
+      price_raw: priceRaw,
+      surfaces,
+      features,
+      description: desc,
+      expenses_amount: expNum,
+      expenses_currency: /USD|U\$[DS]/i.test(expRaw) ? 'USD' : 'ARS',
+      ldList
+    };
+  }
+
   function extractCurrentPage() {
     const portal = detectPortal(location.href);
     const ldList = parseJsonLd();
+    const nextProp = parseNextDataProperty();
     let res = {};
     if (portal === 'ZonaProp') res = extractZonaProp(ldList);
     else if (portal === 'ArgenProp') res = extractArgenProp(ldList);
     else if (portal === 'MercadoLibre') res = extractMercadoLibre(ldList);
     else if (portal === 'Propia') res = extractPropia(ldList);
-    else {
-      res = {
-        title: cleanText((document.querySelector('h1') || {}).textContent) || cleanText(document.title),
-        address: '',
-        location: '',
-        price_raw: '',
-        surfaces: '',
-        features: '',
-        description: cleanText((document.querySelector('meta[property="og:description"]') || {}).content)
-      };
+    else res = extractGeneric(ldList);
+
+    // Enriquecimiento universal desde __NEXT_DATA__ (Adinco público y portales Next.js)
+    if (nextProp) {
+      if (typeof nextProp.title === 'string' && nextProp.title.trim().length > 4) {
+        res.title = cleanText(nextProp.title);
+      }
+      if (typeof nextProp.description === 'string' && nextProp.description.trim().length > 25) {
+        if (!res.description || res.description.length < nextProp.description.trim().length) {
+          res.description = cleanText(nextProp.description);
+        }
+      }
+      if (nextProp.address && typeof nextProp.address === 'object') {
+        const st = cleanText([nextProp.address.street, nextProp.address.number].filter(Boolean).join(' '));
+        if (st) res.address = st;
+        if (nextProp.address.neighborhood) res.neighborhood = cleanText(nextProp.address.neighborhood);
+        const locParts = [nextProp.address.city || nextProp.address.locality, nextProp.address.province || nextProp.address.state].filter(Boolean);
+        if (locParts.length && !res.location) res.location = locParts.join(', ');
+      }
+      if (!res.price_raw && nextProp.price) {
+        const cur = nextProp.currency || (nextProp.currencyId === 2 ? 'USD' : 'USD');
+        res.price_raw = cur + ' ' + nextProp.price;
+      }
+      const nextFeats = [];
+      if (nextProp.bedrooms) nextFeats.push(nextProp.bedrooms + ' dormitorios');
+      if (nextProp.bathrooms) nextFeats.push(nextProp.bathrooms + ' baños');
+      if (nextProp.garages) nextFeats.push(nextProp.garages + ' cocheras');
+      if (nextProp.rooms) nextFeats.push(nextProp.rooms + ' ambientes');
+      if (nextFeats.length && !res.features) res.features = nextFeats.join(' | ');
+      const nextSurfs = [];
+      if (nextProp.total_surface || nextProp.totalSurface) nextSurfs.push('Sup. Total: ' + (nextProp.total_surface || nextProp.totalSurface) + ' m²');
+      if (nextProp.covered_surface || nextProp.coveredSurface) nextSurfs.push('Sup. Cubierta: ' + (nextProp.covered_surface || nextProp.coveredSurface) + ' m²');
+      if (nextSurfs.length && !res.surfaces) res.surfaces = nextSurfs.join(' · ');
+      const srvArr = Array.isArray(nextProp.services) ? nextProp.services : [];
+      const srvNames = srvArr.map((s) => (typeof s === 'string' ? s : (s && (s.name || s.label)))).filter(Boolean);
+      if (srvNames.length && !res.services) res.services = srvNames.join(', ');
     }
 
     let lat = null, lng = null;
@@ -1006,12 +1242,20 @@ mod desktop_impl {
       if (!res.description && typeof ld.description === 'string' && ld.description.length > 40) {
         res.description = cleanText(ld.description);
       }
-      if (!res.address && ld.address) {
-        if (typeof ld.address === 'string') res.address = cleanText(ld.address);
-        else if (ld.address.streetAddress) res.address = cleanText(ld.address.streetAddress);
+      if (ld.address) {
+        if (!res.address) {
+          if (typeof ld.address === 'string') res.address = cleanText(ld.address);
+          else if (ld.address.streetAddress) res.address = cleanText(ld.address.streetAddress);
+        }
+        if (!res.neighborhood && ld.address.addressRegion && /barrio|matheu|centro|pichincha|fisherton|echesortu|alberdi|abasto|lourdes|mart[ií]n/i.test(String(ld.address.addressRegion))) {
+          res.neighborhood = cleanText(ld.address.addressRegion);
+        }
         if (!res.location && ld.address.addressLocality) {
           res.location = [ld.address.addressLocality, ld.address.addressRegion].filter(Boolean).join(', ');
         }
+      }
+      if (!res.surfaces && ld.floorSize && ld.floorSize.value) {
+        res.surfaces = 'Sup. Total: ' + ld.floorSize.value + ' m²';
       }
       if (!res.price_raw && ld.offers && ld.offers.price) {
         res.price_raw = (ld.offers.priceCurrency || 'USD') + ' ' + ld.offers.price;
@@ -1025,8 +1269,12 @@ mod desktop_impl {
     const stripBoilerplate = (txt) => String(txt || '').replace(/consultas@consumidor\.gob\.ar/gi, '').trim();
     const bodyText = stripBoilerplate(cleanText((document.body && document.body.innerText) || '').slice(0, 22000));
     const parsedPrice = parsePriceNumbers(res.price_raw || res.title || bodyText.slice(0, 1500));
-    const photoUrls = collectPhotoUrls(portal, ldList);
+    const photoUrls = collectPhotoUrls(portal, ldList, nextProp);
 
+    // Extraer ubicación (ej. "Rosario, Santa Fe") si quedó vacía pero está en la descripción o URL
+    if (!res.location && /rosario/i.test(res.description || location.pathname)) {
+      res.location = 'Rosario, Santa Fe';
+    }
     const addressFinal = res.address || res.title || '';
     return {
       url: location.href,
@@ -1034,7 +1282,7 @@ mod desktop_impl {
       title: res.title || document.title || '',
       address: addressFinal,
       location: res.location || '',
-      neighborhood: '',
+      neighborhood: res.neighborhood || '',
       price_text: parsedPrice.price_text || res.price_raw || '',
       price_usd: parsedPrice.price_usd,
       price_ars: parsedPrice.price_ars,
@@ -1042,7 +1290,7 @@ mod desktop_impl {
       expenses_currency: res.expenses_currency || 'ARS',
       surfaces: res.surfaces || '',
       features: res.features || '',
-      services: '',
+      services: res.services || '',
       description: stripBoilerplate(res.description || ''),
       raw_text: bodyText,
       lat,
@@ -1053,7 +1301,7 @@ mod desktop_impl {
 
   async function fetchPhotosAsBase64(urls) {
     const out = [];
-    for (let i = 0; i < Math.min(urls.length, 14); i++) {
+    for (let i = 0; i < Math.min(urls.length, 40); i++) {
       try {
         const ctrl = new AbortController();
         const tid = setTimeout(() => ctrl.abort(), 5000);

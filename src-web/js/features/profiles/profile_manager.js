@@ -1,4 +1,4 @@
-/**
+﻿/**
  * HADRON — Selector de Perfiles, Logos Constelación, Onboarding Guiado y Seguridad
  * Ubicación modular por dominio según SPEC_02 y SPEC_03: src-web/js/features/profiles/profile_manager.js
  */
@@ -228,7 +228,7 @@
     }).join('');
 
     const canLockNow = !state.locked && state.activeProfile && state.activeProfile.encrypted;
-    const helpTooltip = 'Cada perfil tiene su propia base de datos, fotos, notas y sesiones. La configuración global (tema, Gemini y CRMs) se mantiene.';
+    const helpTooltip = 'Cada perfil tiene su propia base de datos, fotos, notas y sesiones. La configuración global (tema, API I.A. y CRMs) se mantiene.';
 
     return `
       <div class="cu-card shadow-2xl max-w-2xl w-full p-6 space-y-5 border border-white/15">
@@ -449,26 +449,26 @@
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <button type="button" id="hadronOnbOpenExisting" class="text-left rounded-2xl border border-white/12 bg-white/[0.04] hover:bg-[#0a84ff]/[0.12] hover:border-[#0a84ff]/60 p-4 space-y-2 transition-all">
+          <button type="button" id="hadronOnbOpenExisting" class="text-left rounded-2xl border border-white/15 bg-white/[0.04] hover:bg-[#0a84ff]/[0.14] hover:border-[#0a84ff]/70 p-4 space-y-2 transition-all cursor-pointer">
             <div class="text-sm font-semibold text-white">📂 Abrir carpeta existente</div>
-            <p class="text-[11px] text-[#aeaeb2] leading-relaxed">Seleccioná tu carpeta <code class="font-mono-code text-[#64d2ff]">GestionInmobiliaria_Datos</code> para recuperar perfiles y clave de Gemini.</p>
+            <p class="text-[11px] text-[#aeaeb2] leading-relaxed">Seleccioná tu carpeta <code class="font-mono-code text-[#64d2ff]">GestionInmobiliaria_Datos</code> para recuperar perfiles y clave de API I.A.</p>
           </button>
 
-          <button type="button" id="hadronOnbCreateNew" class="text-left rounded-2xl border border-white/12 bg-white/[0.04] hover:bg-[#30d158]/[0.12] hover:border-[#30d158]/60 p-4 space-y-2 transition-all">
+          <button type="button" id="hadronOnbCreateNew" class="text-left rounded-2xl border border-white/15 bg-white/[0.04] hover:bg-[#30d158]/[0.14] hover:border-[#30d158]/70 p-4 space-y-2 transition-all cursor-pointer">
             <div class="text-sm font-semibold text-white">✨ Crear nuevo perfil</div>
             <p class="text-[11px] text-[#aeaeb2] leading-relaxed">Elegí dónde guardar tus datos y creá tu perfil principal en un minuto.</p>
           </button>
 
-          <button type="button" id="hadronOnbFromBackup" class="text-left rounded-2xl border border-white/12 bg-white/[0.04] hover:bg-[#bf5af2]/[0.12] hover:border-[#bf5af2]/60 p-4 space-y-2 transition-all">
+          <button type="button" id="hadronOnbFromBackup" class="text-left rounded-2xl border border-white/15 bg-white/[0.04] hover:bg-[#bf5af2]/[0.14] hover:border-[#bf5af2]/70 p-4 space-y-2 transition-all cursor-pointer">
             <div class="text-sm font-semibold text-white">📦 Crear desde backup</div>
-            <p class="text-[11px] text-[#aeaeb2] leading-relaxed">Importá un respaldo <code class="font-mono-code text-[#d8b4fe]">.zip</code> con tu identidad, Gemini y propiedades.</p>
+            <p class="text-[11px] text-[#aeaeb2] leading-relaxed">Importá un respaldo <code class="font-mono-code text-[#d8b4fe]">.zip</code> con tu identidad, API I.A. y propiedades.</p>
           </button>
         </div>
 
         ${defDir ? `
-          <div class="pt-2 border-t border-white/10 flex items-center justify-between gap-2 text-[11px] text-[#8e8e93]">
-            <span class="truncate font-mono-code">Carpeta sugerida: ${esc(defDir)}</span>
-            <button type="button" id="hadronOnbUseDefault" class="cu-btn-secondary px-3 py-1 text-[11px] shrink-0">Usar sugerida</button>
+          <div class="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8e8e93]">
+            <span class="truncate font-mono-code min-w-0 flex-1" title="${esc(defDir)}">Carpeta sugerida: ${esc(defDir)}</span>
+            <button type="button" id="hadronOnbUseDefault" class="cu-btn-primary px-3.5 py-1.5 text-[11px] font-semibold shrink-0">Usar Documentos</button>
           </div>
         ` : ''}
       </div>
@@ -477,7 +477,8 @@
 
   function renderOnboardingIdentityView() {
     const cfg = state.onboardingCfg || {};
-    const defaultName = (cfg.broker_agency || '').trim() || '';
+    // Al restaurar backup usar el nombre del perfil original del backup, nunca el nombre de la inmobiliaria
+    const defaultName = (cfg.__restoredProfileName || '').trim();
     const backupLoaded = Boolean(cfg.__fromBackup);
     const bkStats = cfg.__backupStats || null;
     const backupSummaryBanner = (backupLoaded && bkStats)
@@ -492,11 +493,14 @@
           <div class="flex items-center gap-3 min-w-0">
             ${renderHadronProfileLogo(202, '#34d399', '#06281e', 38, false)}
             <div class="min-w-0">
-              <h2 class="text-base font-semibold text-white truncate">${backupLoaded ? 'Respaldo cargado — Nombrá tu perfil' : 'Configurá tu perfil inicial'}</h2>
-              <p class="text-xs text-[#98989d]">El nombre es obligatorio. El resto podés completarlo ahora o después en Opciones.</p>
+              <h2 class="text-base font-semibold text-white truncate">${backupLoaded ? 'Respaldo cargado — Confirmá tu perfil' : 'Configurá tu perfil inicial'}</h2>
+              <p class="text-xs text-[#98989d]">El nombre del perfil es obligatorio. El resto podés completarlo ahora o después en Opciones.</p>
             </div>
           </div>
-          <button type="button" id="onbBtnImportBackup" class="cu-btn-secondary px-2.5 py-1.5 text-[11px] shrink-0" title="Cargar datos, identidad y Gemini desde un backup .zip">📦 Desde backup</button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" id="onbBtnBackWelcome" class="cu-btn-secondary px-2.5 py-1.5 text-[11px]" title="Volver a opciones de bienvenida">← Volver</button>
+            <button type="button" id="onbBtnImportBackup" class="cu-btn-secondary px-2.5 py-1.5 text-[11px]" title="Cargar datos, identidad y clave de API I.A. desde un backup .zip">📦 Backup</button>
+          </div>
         </div>
         ${backupSummaryBanner}
 
@@ -518,8 +522,8 @@
             <input id="onbBrokerCred" type="text" value="${esc(cfg.broker_credential || '')}" placeholder="Ej.: Corredor Mat. N° XXXX" class="cu-input w-full px-3 py-1.5 text-xs" />
           </div>
           <div class="sm:col-span-2">
-            <label class="block text-[11px] text-[#98989d] mb-1">Gemini API Key (opcional)</label>
-            <input id="onbGeminiKey" type="password" value="${esc(cfg.gemini_api_key || '')}" placeholder="AIzaSy... (para depurar textos y estrategias con Gemini 3)" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
+            <label class="block text-[11px] text-[#98989d] mb-1">Clave de API I.A. (opcional)</label>
+            <input id="onbGeminiKey" type="password" value="${esc(cfg.gemini_api_key || '')}" placeholder="AIzaSy... (para depurar textos y estrategias con API I.A.)" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
           </div>
         </div>
 
@@ -562,24 +566,28 @@
   async function applySelectedWorkspaceDir(chosenDir, mode) {
     setBlockingLoader(true, 'Preparando espacio de trabajo', 'Vinculando carpeta local...');
     try {
-      const res = await apiJson('/api/config/workspace-dir', 'POST', { dir: chosenDir });
+      await apiJson('/api/config', 'POST', { workspace_dir: chosenDir, first_run_configured: true });
       const loaded = await apiJson('/api/state', 'GET').catch(() => null);
-      const cfg = (loaded && loaded.config) || res || {};
-      const hasIdentity = Boolean((cfg.broker_agency || '').trim() || (cfg.gemini_api_key || '').trim());
+      const cfg = (loaded && loaded.config) || {};
+      const hasIdentity = Boolean((cfg.broker_agency || '').trim() || (cfg.gemini_api_key || '').trim() || cfg.profile_configured);
+      const hasData = Boolean(
+        (Array.isArray(loaded && loaded.properties) && loaded.properties.length > 0) ||
+        (Array.isArray(loaded && loaded.clients) && loaded.clients.length > 0)
+      );
       setBlockingLoader(false);
       if (mode === 'backup') {
         state.onboardingCfg = cfg;
         state.viewMode = 'onboarding_identity';
         renderOverlay();
-        await triggerOnboardingBackupRestore(null);
-      } else if (mode === 'new' || !hasIdentity) {
+        await triggerOnboardingBackupRestore(null, null);
+      } else if (mode === 'existing' && (hasIdentity || hasData)) {
+        await apiJson('/api/config', 'POST', { first_run_configured: true, profile_configured: true }).catch(() => {});
+        notify('Carpeta vinculada con tus datos y configuración.');
+        window.location.reload();
+      } else {
         state.onboardingCfg = cfg;
         state.viewMode = 'onboarding_identity';
         renderOverlay();
-      } else {
-        await apiJson('/api/config', 'POST', { profile_setup_completed: true }).catch(() => {});
-        notify('Carpeta vinculada con tus datos y configuración.');
-        window.location.reload();
       }
     } catch (err) {
       setBlockingLoader(false);
@@ -610,12 +618,14 @@
       const propsCount = Array.isArray(loaded && loaded.properties) ? loaded.properties.length : Number(res.count || 0);
       const clientsCount = Array.isArray(loaded && loaded.clients) ? loaded.clients.length : 0;
       const notesCount = Number(res.restored_notes || 0);
+      const restoredProfName = String(res.restored_profile_name || '').trim();
       const cfg = Object.assign({}, (loaded && loaded.config) || state.onboardingCfg || {}, {
         __fromBackup: true,
+        __restoredProfileName: restoredProfName,
         __backupStats: { properties: propsCount, clients: clientsCount, notes: notesCount }
       });
       state.onboardingCfg = cfg;
-      notify(`Respaldo restaurado (${propsCount} propiedades). Elegí un nombre para tu perfil y guardá.`);
+      notify(`Respaldo restaurado (${propsCount} propiedades). ${restoredProfName ? 'Perfil detectado: ' + restoredProfName + '.' : 'Elegí un nombre para tu perfil y guardá.'}`);
       renderOverlay();
     } catch (err) {
       setBlockingLoader(false);
@@ -914,11 +924,18 @@
     if (onbDefault) {
       onbDefault.addEventListener('click', async () => {
         const defDir = (state.onboardingCfg && (state.onboardingCfg.default_workspace_dir || state.onboardingCfg.workspace_dir)) || '';
-        if (defDir) await applySelectedWorkspaceDir(defDir, 'new');
+        if (defDir) await applySelectedWorkspaceDir(defDir, 'existing');
       });
     }
 
     // Onboarding Step 2
+    const onbBackWelcome = el.querySelector('#onbBtnBackWelcome');
+    if (onbBackWelcome) {
+      onbBackWelcome.addEventListener('click', () => {
+        state.viewMode = 'onboarding_welcome';
+        renderOverlay();
+      });
+    }
     const onbNameInp = el.querySelector('#onbProfileName');
     const onbSaveBtn = el.querySelector('#onbBtnSaveIdentity');
     if (onbNameInp && onbSaveBtn) {
@@ -969,7 +986,7 @@
     if (onbSkip) {
       onbSkip.addEventListener('click', async () => {
         try {
-          await apiJson('/api/config', 'POST', { profile_setup_completed: true });
+          await apiJson('/api/config', 'POST', { first_run_configured: true, profile_configured: true });
         } catch (_) {}
         window.location.reload();
       });
@@ -979,23 +996,25 @@
     if (onbIdentityForm) {
       onbIdentityForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const profName = ((el.querySelector('#onbProfileName') || {}).value || '').trim();
+        const prevCfg = state.onboardingCfg || {};
+        const rawTypedName = ((el.querySelector('#onbProfileName') || {}).value || '').trim();
+        const agency = ((el.querySelector('#onbBrokerAgency') || {}).value || '').trim();
+        const profName = rawTypedName || (prevCfg.__restoredProfileName || '').trim();
         if (!profName) {
           notify('Ingresá un nombre para tu perfil.', true);
           return;
         }
         const profPass = ((el.querySelector('#onbProfilePass') || {}).value || '').trim();
-        const agency = ((el.querySelector('#onbBrokerAgency') || {}).value || '').trim();
         const cred = ((el.querySelector('#onbBrokerCred') || {}).value || '').trim();
         const apiKey = ((el.querySelector('#onbGeminiKey') || {}).value || '').trim();
         try {
-          const prevCfg = state.onboardingCfg || {};
           await apiJson('/api/config', 'POST', {
             broker_agency: agency || (prevCfg.__fromBackup ? (prevCfg.broker_agency || '') : ''),
             broker_credential: cred || (prevCfg.__fromBackup ? (prevCfg.broker_credential || '') : ''),
             gemini_api_key: apiKey || (prevCfg.__fromBackup ? (prevCfg.gemini_api_key || '') : ''),
             gemini_model: prevCfg.gemini_model || 'gemini-3.8-flash',
-            profile_setup_completed: true
+            first_run_configured: true,
+            profile_configured: true
           });
           await apiJson('/api/profiles/update', 'POST', {
             profile_id: 'principal',

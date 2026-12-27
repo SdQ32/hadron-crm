@@ -2,7 +2,7 @@
 ; Instalación: registra reglas entrantes de Firewall para sincronización LAN Wi-Fi sin pasos manuales.
 ; Desinstalación: ofrece 3 modos claros:
 ;   1) Solo programa (.exe) -> ideal para actualizar o reinstalar sin perder nada
-;   2) Parcial -> elimina bases de datos pero conserva configuración de perfil y clave Gemini
+;   2) Parcial -> elimina bases de datos pero conserva configuración de perfil y clave de API I.A.
 ;   3) Total -> elimina absolutamente todo lo creado por HADRON
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -35,7 +35,7 @@
   MessageBox MB_YESNO|MB_ICONQUESTION "HADRON fue desinstalado.$\r$\n$\r$\n¿Querés conservar tus datos y configuración (opción recomendada para actualizar o reinstalar)?$\r$\n$\r$\n• SÍ = Solo eliminar el programa (.exe), sin borrar perfiles ni bases.$\r$\n• NO = Elegir eliminación Parcial o Total de datos." IDYES hadron_uninstall_exe_only
 
   ; Pregunta 2: Eliminación Total vs Parcial (conservar perfiles/configuración)
-  MessageBox MB_YESNOCANCEL|MB_ICONEXCLAMATION "Elegí qué datos de HADRON querés eliminar:$\r$\n$\r$\n• SÍ = ELIMINACIÓN TOTAL (borra TODO: bases de datos, fotos, backups, perfiles y configuración).$\r$\n• NO = ELIMINACIÓN PARCIAL (borra bases de datos y propiedades, pero conserva configuración de perfil y Gemini).$\r$\n• CANCELAR = Conservar todos los datos (solo se eliminó el programa)." IDYES hadron_uninstall_full IDNO hadron_uninstall_partial
+  MessageBox MB_YESNOCANCEL|MB_ICONEXCLAMATION "Elegí qué datos de HADRON querés eliminar:$\r$\n$\r$\n• SÍ = ELIMINACIÓN TOTAL (borra TODO: bases de datos, fotos, backups, perfiles y configuración).$\r$\n• NO = ELIMINACIÓN PARCIAL (borra bases de datos y propiedades, pero conserva configuración de perfil y API I.A.).$\r$\n• CANCELAR = Conservar todos los datos (solo se eliminó el programa)." IDYES hadron_uninstall_full IDNO hadron_uninstall_partial
   Goto hadron_uninstall_exe_only
 
   hadron_uninstall_partial:

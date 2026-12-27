@@ -175,9 +175,8 @@
       [
         { id: 'clName', label: 'Nombre y apellido *', span2: true },
         { id: 'clRating', label: 'Calificación (A / B / C)' },
-        { id: 'clType', label: 'Tipo de cliente' },
         { id: 'clPhone', label: 'Teléfono / WhatsApp' },
-        { id: 'clEmail', label: 'Correo electrónico' },
+        { id: 'clEmail', label: 'Correo electrónico', span2: true },
         { id: 'clLocation', label: 'Localidad / Barrio' },
         { id: 'clProfession', label: 'Profesión / Actividad' },
         { id: 'clRelationship', label: 'Relación / Referido por', span2: true },

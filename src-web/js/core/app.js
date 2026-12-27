@@ -710,9 +710,71 @@
         const listToShow = state.showDiscarded ? allPhotos : activePhotos;
         const pg = document.getElementById('photoGrid');
         if (!Array.isArray(prop.photoCategories) || !prop.photoCategories.length) {
-          prop.photoCategories = ['General', 'Fachada', 'Interiores', 'Diseño / Renders', 'Planos'];
+          prop.photoCategories = ['General', 'Fachada', 'Interiores', 'Diseño / Renders', 'Planos', 'Documentos PDF'];
+        } else if (!prop.photoCategories.includes('Documentos PDF')) {
+          prop.photoCategories.push('Documentos PDF');
         }
         const cats = prop.photoCategories;
+        const isPdfItem = (ph) => Boolean(ph && (ph.mediaType === 'pdf' || /\.pdf$/i.test(String(ph.file || ph.name || ''))));
+        const openInAppPdfViewer = async (folderName, fileName, displayTitle) => {
+          try {
+            let dataUrl = '';
+            if (window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') {
+              const res = await window.__TAURI__.core.invoke('cmd_read_photo_data_url', { folderName, fileName });
+              dataUrl = (res && res.data_url) || '';
+            } else {
+              dataUrl = `/api/photo/${encodeURIComponent(folderName)}/${encodeURIComponent(fileName)}`;
+            }
+            if (!dataUrl) throw new Error('No se pudo leer el archivo PDF.');
+            let blobUrl = dataUrl;
+            if (dataUrl.startsWith('data:application/pdf;base64,')) {
+              const b64 = dataUrl.split(',')[1] || '';
+              const bin = atob(b64);
+              const arr = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+              blobUrl = URL.createObjectURL(new Blob([arr], { type: 'application/pdf' }));
+            }
+            let modal = document.getElementById('hadronInAppPdfModal');
+            if (!modal) {
+              modal = document.createElement('div');
+              modal.id = 'hadronInAppPdfModal';
+              modal.className = 'fixed inset-0 z-[95] hidden items-center justify-center p-4 bg-black/80 backdrop-blur-md';
+              modal.innerHTML = `
+                <div class="cu-card w-full max-w-5xl h-[88vh] flex flex-col overflow-hidden border border-white/15 shadow-2xl">
+                  <div class="flex items-center justify-between gap-3 px-4 py-2.5 bg-[#1c1c1e] border-b border-white/10">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="px-2 py-0.5 rounded bg-[#ff453a]/20 text-[#ff6961] text-[10px] font-bold uppercase">PDF</span>
+                      <span id="hadronInAppPdfTitle" class="text-xs font-semibold text-white truncate">Documento</span>
+                    </div>
+                    <button type="button" id="hadronInAppPdfClose" class="cu-btn-secondary px-2.5 py-1 text-xs font-semibold">Cerrar ×</button>
+                  </div>
+                  <iframe id="hadronInAppPdfFrame" class="w-full flex-1 bg-[#121214] border-0" title="Visor PDF HADRON"></iframe>
+                </div>`;
+              document.body.appendChild(modal);
+              const closeModal = () => {
+                const fr = modal.querySelector('#hadronInAppPdfFrame');
+                if (fr && fr.dataset.blobUrl) { try { URL.revokeObjectURL(fr.dataset.blobUrl); } catch (_) {} fr.dataset.blobUrl = ''; }
+                if (fr) fr.src = 'about:blank';
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+              };
+              modal.querySelector('#hadronInAppPdfClose').addEventListener('click', closeModal);
+              modal.addEventListener('click', (ev) => { if (ev.target === modal) closeModal(); });
+            }
+            const titleEl = modal.querySelector('#hadronInAppPdfTitle');
+            const frame = modal.querySelector('#hadronInAppPdfFrame');
+            if (titleEl) titleEl.textContent = displayTitle || fileName;
+            if (frame) {
+              if (frame.dataset.blobUrl) { try { URL.revokeObjectURL(frame.dataset.blobUrl); } catch (_) {} }
+              frame.dataset.blobUrl = blobUrl.startsWith('blob:') ? blobUrl : '';
+              frame.src = blobUrl;
+            }
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+          } catch (err) {
+            toast(err.message || 'No se pudo abrir el PDF.', 'error');
+          }
+        };
         pg.innerHTML = '';
 
         // Barra superior de separadores de categoría (permite sumar categorías personalizadas)
@@ -759,10 +821,27 @@
 
             itemsInCat.forEach(ph => {
               const globalIdx = allPhotos.indexOf(ph);
+              const isPdf = isPdfItem(ph);
+              const pdfDisplayName = ph.originalName || String(ph.file || ph.name || '').split('/').pop() || 'Documento.pdf';
               const card = document.createElement('div');
               card.dataset.photoGlobalIdx = String(globalIdx);
               card.className = `rounded-xl overflow-hidden border select-none cursor-grab active:cursor-grabbing transition-all ${ph.included ? 'border-white/15 hover:border-[#0a84ff]' : 'border-[#ff453a]/40 opacity-55'}`;
-              card.innerHTML = `
+              card.innerHTML = isPdf
+                ? `
+                <div class="relative aspect-[4/3] bg-gradient-to-br from-[#2a181c] via-[#1c1c1e] to-[#141416] flex flex-col items-center justify-center p-3 text-center gap-2">
+                  <div class="w-11 h-11 rounded-xl bg-[#ff453a]/20 border border-[#ff453a]/40 flex items-center justify-center text-[#ff6961] font-bold text-xs tracking-wider">PDF</div>
+                  <div class="text-[11px] font-medium text-white line-clamp-2 break-all px-1" title="${esc(pdfDisplayName)}">${esc(pdfDisplayName)}</div>
+                  <button type="button" data-open-pdf="1" class="cu-btn-primary px-2.5 py-1 text-[10.5px] font-semibold">Abrir PDF</button>
+                  <span class="absolute top-1.5 left-1.5 text-[10px] font-mono-code px-1.5 py-0.5 rounded-md bg-black/70 text-white">#${globalIdx + 1}</span>
+                  <button type="button" data-toggle-inc="1" class="absolute top-1.5 right-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${ph.included ? 'bg-[#30d158] text-black' : 'bg-[#ff453a] text-white'}">${ph.included ? 'OK' : 'Desc.'}</button>
+                </div>
+                <div class="p-1.5 bg-[#2c2c2e] flex items-center justify-between gap-1">
+                  <span class="text-[10px] text-[#ff9f0a] truncate font-semibold">Documento PDF</span>
+                  <select data-photo-cat="1" class="bg-black/50 border border-white/10 rounded px-1 py-0.5 text-[10px] text-[#64d2ff] max-w-[115px]">
+                    ${prop.photoCategories.map(cn => `<option value="${esc(cn)}" ${(ph.category || 'Documentos PDF') === cn ? 'selected' : ''}>${esc(cn)}</option>`).join('')}
+                  </select>
+                </div>`
+                : `
                 <div class="relative aspect-[4/3] bg-black">
                   <img src="/api/photo/${encodeURIComponent(prop.folderName)}/${encodeURIComponent(ph.file || ph.name || '')}" class="w-full h-full object-cover pointer-events-none" loading="lazy" decoding="async" />
                   <span class="absolute top-1.5 left-1.5 text-[10px] font-mono-code px-1.5 py-0.5 rounded-md bg-black/70 text-white">#${globalIdx + 1}</span>
@@ -774,6 +853,12 @@
                     ${prop.photoCategories.map(cn => `<option value="${esc(cn)}" ${(ph.category || 'General') === cn ? 'selected' : ''}>${esc(cn)}</option>`).join('')}
                   </select>
                 </div>`;
+              if (isPdf) {
+                card.querySelector('[data-open-pdf]')?.addEventListener('click', (ev) => {
+                  ev.stopPropagation();
+                  openInAppPdfViewer(prop.folderName || prop.code, ph.file || ph.name || '', pdfDisplayName);
+                });
+              }
 
               const syncPhysicalPhotoFolder = async () => {
                 const curFile = ph.file || ph.name || '';
@@ -1427,16 +1512,16 @@
         const files = Array.from(e.target.files || []);
         const p = state.properties.find(x => x.id === state.selectedId);
         if (!files.length || !p) return;
-        setLoading(true, 'Subiendo fotos...', `Guardando ${files.length} imagen(es) en ${p.code}`);
+        setLoading(true, 'Subiendo archivos...', `Guardando ${files.length} archivo(s) en ${p.code}`);
         try {
           const fd = new FormData();
           files.forEach(f => fd.append('files', f, f.name));
           const r = await fetch(`/api/property/${encodeURIComponent(p.code)}/photos`, { method: 'POST', body: fd });
           const d = await r.json();
-          if (!r.ok) throw new Error(d.detail || 'Error subiendo fotos');
+          if (!r.ok) throw new Error(d.detail || 'Error subiendo archivos');
           state.properties = d.properties || state.properties;
           renderAll();
-          toast(`Se agregaron ${d.added} foto(s) a ${p.code}.`, 'success');
+          toast(`Se agregaron ${d.added} archivo(s) a ${p.code}.`, 'success');
         } catch (err) {
           toast(err.message, 'error');
         } finally {
@@ -2342,13 +2427,14 @@
         const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
         const btn = document.getElementById('btnSegGeminiStrategy');
         const origHtml = btn ? btn.innerHTML : '';
-        if (btn) { btn.disabled = true; btn.textContent = 'Analizando mercado...'; }
+        if (btn) { btn.disabled = true; btn.textContent = 'Analizando...'; }
+        setLoading(true, 'Analizando con API I.A....', 'Evaluando visitas, consultas por canal y estrategia', 10);
         try {
           if (typeof saveAll === 'function') await saveAll(true);
           const r = await fetch(`/api/gemini/valuation-strategy/${encodeURIComponent(p.code)}`, { method: 'POST' });
           const d = await r.json();
           if (!r.ok || d.detail || !d.strategyText) {
-            throw new Error(d.detail || 'No se pudo generar el análisis con Gemini.');
+            throw new Error(d.detail || 'No se pudo generar el análisis con API I.A.');
           }
           p.valuationNotes = d.strategyText;
           p.valuationPreset = 'custom';
@@ -2356,10 +2442,12 @@
           const fValEl = document.getElementById('fValuationNotes');
           if (fValEl) fValEl.value = d.strategyText;
           markDirty();
-          toast('Propuesta comercial generada con Gemini + búsqueda web ✓');
+          const fallbackNote = d.usedFallback ? ` (modelo alternativo: ${d.modelUsed})` : '';
+          toast(`Análisis generado con API I.A.${fallbackNote} ✓`, d.usedFallback ? 'warn' : 'success');
         } catch (err) {
-          toast(String(err.message || err), true);
+          toast(String(err.message || err), 'error');
         } finally {
+          setLoading(false);
           if (btn) {
             btn.disabled = false;
             btn.innerHTML = origHtml;
@@ -2411,18 +2499,19 @@
 
       document.getElementById('btnGeminiOne').addEventListener('click', async () => {
         const p = state.properties.find(x => x.id === state.selectedId); if (!p) return;
-        if (!p.code) { toast('Guardá la propiedad primero para depurarla con Gemini.', 'warn'); return; }
-        setLoading(true, 'Depurando ficha con Gemini...', 'Generando redacción técnica e informativa');
+        if (!p.code) { toast('Guardá la propiedad primero para depurarla con API I.A.', 'warn'); return; }
+        setLoading(true, 'Depurando ficha con API I.A....', 'Generando redacción técnica e informativa', 10);
         try {
           const r = await fetch(`/api/gemini/refine/${encodeURIComponent(p.code)}`, { method: 'POST' });
           const d = await r.json().catch(() => ({}));
-          if (!r.ok || !d.postText) throw new Error(d.detail || d.error || d.message || 'Gemini no devolvió texto.');
+          if (!r.ok || !d.postText) throw new Error(d.detail || d.error || d.message || 'API I.A. no devolvió texto.');
           p.postText = d.postText;
           markDirty();
           renderAll();
-          toast('Texto depurado con tono informativo.', 'success');
+          const fallbackNote = d.usedFallback ? ` (modelo alternativo: ${d.modelUsed})` : '';
+          toast(`Texto depurado con API I.A.${fallbackNote}.`, d.usedFallback ? 'warn' : 'success');
         } catch (err) {
-          toast((err && err.message) || 'No se pudo depurar con Gemini.', 'error');
+          toast((err && err.message) || 'No se pudo depurar con API I.A.', 'error');
         } finally {
           setLoading(false);
         }

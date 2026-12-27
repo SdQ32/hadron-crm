@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es" class="dark">
 <head>
   <meta charset="UTF-8" />
@@ -481,16 +481,16 @@
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 class="text-xs font-semibold uppercase tracking-wider text-white">Observaciones de tasación y estrategia (PDF Exposición)</h3>
-                    <p class="text-[10.5px] text-[#98989d]">Sincronizado con <em>Notas de tasación</em>. Copiá tus notas o pedile a Gemini que analice la propiedad y el mercado web.</p>
+                    <p class="text-[10.5px] text-[#98989d]">Sincronizado con <em>Notas de tasación</em>. Copiá tus notas o pedile a API I.A. que analice la propiedad y el mercado web.</p>
                   </div>
                   <div class="flex flex-wrap items-center gap-1.5">
                     <button type="button" id="btnSegCopyValuation" class="px-2.5 py-1.5 text-[11px] font-medium bg-white/5 hover:bg-white/10 text-[#e5e5ea] border border-white/15 rounded-md inline-flex items-center gap-1.5 transition" title="Copiar notas de tasación de la Ficha Técnica">
                       <i data-lucide="copy" class="w-3.5 h-3.5"></i>
                       <span>Copiar notas de tasación</span>
                     </button>
-                    <button type="button" id="btnSegGeminiStrategy" class="px-2.5 py-1.5 text-[11px] font-semibold bg-[#2eaadc]/20 hover:bg-[#2eaadc]/30 text-[#7dd3fc] border border-[#2eaadc]/40 rounded-md inline-flex items-center gap-1.5 transition" title="Analizar propiedad y mercado con Gemini + búsqueda web">
+                    <button type="button" id="btnSegGeminiStrategy" class="px-2.5 py-1.5 text-[11px] font-semibold bg-[#2eaadc]/20 hover:bg-[#2eaadc]/30 text-[#7dd3fc] border border-[#2eaadc]/40 rounded-md inline-flex items-center gap-1.5 transition" title="Analizar propiedad y mercado con API I.A.">
                       <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-                      <span>Analizar con Gemini</span>
+                      <span>Analizar con API I.A.</span>
                     </button>
                   </div>
                 </div>
@@ -530,7 +530,7 @@
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                   <label class="text-[11px] text-[#98989d]">Texto de publicación (informativo y sobrio)</label>
                   <div class="flex flex-wrap items-center gap-1.5">
-                    <button id="btnGeminiOne" type="button" class="px-2.5 py-1 text-[11px] font-semibold bg-[#5e5ce6] hover:brightness-110 text-white rounded-lg">Depurar con Gemini</button>
+                    <button id="btnGeminiOne" type="button" class="px-2.5 py-1 text-[11px] font-semibold bg-[#5e5ce6] hover:brightness-110 text-white rounded-lg">Depurar con API I.A.</button>
                     <button type="button" data-copy="mpPostText" class="copy-btn cu-btn-secondary px-2.5 py-1 text-[11px] font-medium">Copiar texto</button>
                   </div>
                 </div>
@@ -682,7 +682,7 @@
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
                   <button id="btnManualPhotoUpload" type="button" class="cu-btn-primary px-3.5 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5">
-                    <i data-lucide="image-plus" class="w-3.5 h-3.5"></i><span>Subir fotos a esta propiedad</span>
+                    <i data-lucide="image-plus" class="w-3.5 h-3.5"></i><span>Subir fotos / PDFs</span>
                   </button>
                   <button id="btnSyncPropertyPhotos" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-medium inline-flex items-center gap-1.5" title="Releer fotos de la carpeta y distribuirlas físicamente en categorías y descartadas">
                     <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>Refrescar y ordenar fotos</span>
@@ -690,8 +690,8 @@
                   <button id="btnOpenPropPhotosFolder" type="button" class="cu-btn-secondary px-3 py-1.5 text-xs font-medium text-[#64d2ff] inline-flex items-center gap-1.5" title="Abrir la carpeta física de fotos de esta propiedad">
                     <i data-lucide="folder-open" class="w-3.5 h-3.5"></i><span>Abrir carpeta de fotos</span>
                   </button>
-                  <input id="manualPhotoInput" type="file" accept="image/*" multiple class="hidden" />
-                  <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Hacé clic en cualquier foto para incluirla o descartarla.">?</button>
+                  <input id="manualPhotoInput" type="file" accept="image/*,.pdf,application/pdf" multiple class="hidden" />
+                  <button type="button" class="cu-help-btn" tabindex="0" aria-label="Ayuda" data-help="Subí fotos, planos, diseños o documentos PDF (escrituras, mensuras, autorizaciones). Hacé clic en un PDF para abrirlo dentro de HADRON.">?</button>
                 </div>
                 <label class="inline-flex items-center gap-2 text-xs text-[#d1d1d6] cursor-pointer">
                   <input id="toggleDiscarded" type="checkbox" class="accent-[#0a84ff]" />
@@ -2018,7 +2018,7 @@
       <!-- GRUPO 2: DATOS EMPRESARIALES Y API GEMINI (bloque unificado) -->
       <div data-opt-group="identidad" class="cu-elevated p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Datos empresariales y API Gemini</span>
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-[#98989d]">Datos empresariales y API I.A.</span>
           <label class="inline-flex items-center gap-1.5 text-xs text-white cursor-pointer" title="Mostrar inmobiliaria y matrícula en el pie del PDF compartido (Ley 13.154)">
             <input id="cfgPdfIncludeBroker" type="checkbox" checked class="accent-[#0a84ff]" />
             <span>Incluir matrícula en PDF</span>
@@ -2042,11 +2042,11 @@
             <input id="cfgBaseUrl" type="text" value="" placeholder="Ej.: https://www.tuinmobiliaria.com/" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
           </div>
           <div>
-            <label class="block text-[10px] text-[#98989d] mb-1">Gemini API Key</label>
+            <label class="block text-[10px] text-[#98989d] mb-1">Clave API I.A.</label>
             <input id="cfgApiKey" type="password" value="" placeholder="AIzaSy..." class="cu-input w-full px-3 py-1.5 text-xs font-mono-code" />
           </div>
           <div>
-            <label class="block text-[10px] text-[#98989d] mb-1">Modelo Gemini</label>
+            <label class="block text-[10px] text-[#98989d] mb-1">Modelo API I.A.</label>
             <select id="cfgModel" class="cu-input w-full px-3 py-1.5 text-xs font-mono-code">
               <option value="gemini-3.8-flash">gemini-3.8-flash (Recomendado)</option>
               <option value="gemini-3.6-flash">gemini-3.6-flash</option>
@@ -2410,7 +2410,7 @@
   <script src="./js/features/notes/notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.2-nightly.4</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.2-nightly.5</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>
