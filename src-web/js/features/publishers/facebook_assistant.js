@@ -300,14 +300,26 @@
     close: closeFacebookMarketplace
   };
 
+  function bindNativeEvents() {
+    const listen = window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen;
+    if (typeof listen !== 'function' || window.__hadronFbCloseListenerBound) return;
+    window.__hadronFbCloseListenerBound = true;
+    listen('hadron://fb-closed', () => {
+      fbWindowOpen = false;
+      updateCloseBtn();
+    });
+  }
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
       bindEvents();
+      bindNativeEvents();
       updateCloseBtn();
       updateFinishBtnState();
     });
   } else {
     bindEvents();
+    bindNativeEvents();
     updateFinishBtnState();
     updateCloseBtn();
   }

@@ -360,15 +360,53 @@ fn collect_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// Cifra en reposo `cartera.db`, notas `.md` y fotos del perfil usando `HENC1`.
 pub fn seal_profile_vault(profile_root: &Path, password: &str) -> Result<usize, String> {
+    seal_profile_vault_with_progress(profile_root, password, |_, _, _| {})
+}
+
+/// Variante con callback de progreso real `(hechos, total, etapa)` para la barra de bloqueo.
+pub fn seal_profile_vault_with_progress<F: FnMut(usize, usize, &str)>(
+    profile_root: &Path,
+    password: &str,
+    mut on_progress: F,
+) -> Result<usize, String> {
     let pass = password.trim();
     if pass.len() < 4 {
         return Err("La contraseña debe tener al menos 4 caracteres.".to_string());
     }
-    let mut sealed_count = 0usize;
 
-    // 1. Consolidar WAL y cifrar cartera.db
     let db_path = profile_root.join("cartera.db");
+    let mut note_files = Vec::new();
+    let notes_dir = profile_root.join("notas");
+    if notes_dir.is_dir() {
+        let mut all = Vec::new();
+        collect_files_recursive(&notes_dir, &mut all);
+        for f in all {
+            let fname = f.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if !fname.ends_with(".henc") && (fname.ends_with(".md") || fname.ends_with(".json")) {
+                note_files.push(f);
+            }
+        }
+    }
+    let mut photo_files = Vec::new();
+    let props_dir = profile_root.join("propiedades");
+    if props_dir.is_dir() {
+        let mut all = Vec::new();
+        collect_files_recursive(&props_dir, &mut all);
+        for f in all {
+            let lower = f.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+            if matches!(lower.as_str(), "jpg" | "jpeg" | "png" | "webp" | "bmp") {
+                photo_files.push(f);
+            }
+        }
+    }
+
+    let total = (if db_path.exists() { 1 } else { 0 }) + note_files.len() + photo_files.len();
+    let total_safe = total.max(1);
+    let mut sealed_count = 0usize;
+    on_progress(0, total_safe, "Preparando cierre seguro del perfil...");
+
     if db_path.exists() {
+        on_progress(sealed_count, total_safe, "Cifrando base de datos principal...");
         if let Ok(conn) = Connection::open(&db_path) {
             let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
         }
@@ -380,57 +418,36 @@ pub fn seal_profile_vault(profile_root: &Path, password: &str) -> Result<usize, 
         let _ = fs::remove_file(profile_root.join("cartera.db-wal"));
         let _ = fs::remove_file(profile_root.join("cartera.db-shm"));
         sealed_count += 1;
+        on_progress(sealed_count, total_safe, "Base de datos cifrada");
     }
 
-    // 2. Cifrar notas Markdown
-    let notes_dir = profile_root.join("notas");
-    if notes_dir.is_dir() {
-        let mut files = Vec::new();
-        collect_files_recursive(&notes_dir, &mut files);
-        for f in files {
-            let fname = f.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if fname.ends_with(".henc") {
-                continue;
-            }
-            if fname.ends_with(".md") || fname.ends_with(".json") {
-                if let Ok(raw) = fs::read(&f) {
-                    if let Ok(enc) = seal_bytes_with_password(&raw, pass) {
-                        let enc_p = PathBuf::from(format!("{}.henc", f.to_string_lossy()));
-                        if fs::write(&enc_p, &enc).is_ok() {
-                            let _ = fs::remove_file(&f);
-                            sealed_count += 1;
-                        }
-                    }
+    for f in note_files {
+        if let Ok(raw) = fs::read(&f) {
+            if let Ok(enc) = seal_bytes_with_password(&raw, pass) {
+                let enc_p = PathBuf::from(format!("{}.henc", f.to_string_lossy()));
+                if fs::write(&enc_p, &enc).is_ok() {
+                    let _ = fs::remove_file(&f);
+                    sealed_count += 1;
+                    on_progress(sealed_count, total_safe, "Cifrando notas del perfil...");
                 }
             }
         }
     }
 
-    // 3. Cifrar fotos de propiedades
-    let props_dir = profile_root.join("propiedades");
-    if props_dir.is_dir() {
-        let mut files = Vec::new();
-        collect_files_recursive(&props_dir, &mut files);
-        for f in files {
-            let lower = f
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("")
-                .to_lowercase();
-            if matches!(lower.as_str(), "jpg" | "jpeg" | "png" | "webp" | "bmp") {
-                if let Ok(raw) = fs::read(&f) {
-                    if let Ok(enc) = seal_bytes_with_password(&raw, pass) {
-                        let enc_p = PathBuf::from(format!("{}.henc", f.to_string_lossy()));
-                        if fs::write(&enc_p, &enc).is_ok() {
-                            let _ = fs::remove_file(&f);
-                            sealed_count += 1;
-                        }
-                    }
+    for f in photo_files {
+        if let Ok(raw) = fs::read(&f) {
+            if let Ok(enc) = seal_bytes_with_password(&raw, pass) {
+                let enc_p = PathBuf::from(format!("{}.henc", f.to_string_lossy()));
+                if fs::write(&enc_p, &enc).is_ok() {
+                    let _ = fs::remove_file(&f);
+                    sealed_count += 1;
+                    on_progress(sealed_count, total_safe, "Cifrando fotos y archivos...");
                 }
             }
         }
     }
 
+    on_progress(total_safe, total_safe, "Perfil bloqueado de forma segura");
     Ok(sealed_count)
 }
 
@@ -544,12 +561,20 @@ pub fn mark_session_unlocked(profile_id: &str, password_opt: Option<String>) {
 }
 
 pub fn lock_active_session(ws_root: &Path, cfg: &HadronConfig) -> Result<usize, String> {
+    lock_active_session_with_progress(ws_root, cfg, |_, _, _| {})
+}
+
+pub fn lock_active_session_with_progress<F: FnMut(usize, usize, &str)>(
+    ws_root: &Path,
+    cfg: &HadronConfig,
+    mut on_progress: F,
+) -> Result<usize, String> {
     let (_reg, entry) = get_active_profile_entry(ws_root, cfg)?;
     let mut sealed = 0usize;
     if entry.encrypted {
         if let Some(pass) = get_unlocked_password_in_ram(&entry.id) {
             let root = profile_data_root(ws_root, &entry);
-            sealed = seal_profile_vault(&root, &pass)?;
+            sealed = seal_profile_vault_with_progress(&root, &pass, &mut on_progress)?;
         }
     }
     if let Ok(mut g) = session_lock().lock() {

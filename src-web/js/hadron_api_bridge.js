@@ -281,9 +281,21 @@
       }
       const msg = (d && d.error && d.error.message) || `HTTP ${r.status}`;
       lastErr = msg;
-      const retryable = r.status === 429 || r.status === 404 || r.status === 400 || r.status === 403 || /quota|rate|not found|unsupported/i.test(msg);
+      const retryable =
+        r.status === 429 ||
+        r.status === 503 ||
+        r.status === 500 ||
+        r.status === 502 ||
+        r.status === 504 ||
+        r.status === 404 ||
+        r.status === 400 ||
+        r.status === 403 ||
+        /quota|rate|not found|unsupported|high demand|overloaded|unavailable|temporarily|try again/i.test(msg);
       if (!retryable) {
         throw new Error(msg);
+      }
+      if (r.status === 503 || r.status === 429 || /high demand|overloaded|rate/i.test(msg)) {
+        await new Promise((resolve) => setTimeout(resolve, 550));
       }
     }
     throw new Error(lastErr);

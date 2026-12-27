@@ -49,7 +49,7 @@ mod desktop_impl {
     use super::{sanitize_external_crm_url, EXTERNAL_CRM_WINDOW_LABEL};
     use crate::storage::{append_structured_log, WorkspaceStorage};
     use serde_json::{json, Value};
-    use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+    use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
     fn build_window_title(title: Option<&str>) -> String {
         let clean = title.unwrap_or("").trim();
@@ -74,18 +74,30 @@ mod desktop_impl {
         r#"(function(){
   if (window !== window.top || window.__hadronCrmTabsInit) return;
   window.__hadronCrmTabsInit = true;
-  const KEY = '__hadron_crm_tabs_v2';
+  const KEY = '__hadron_crm_tabs_v3';
+  const ACTIVE_KEY = '__hadron_crm_active_tab_v3';
   const BAR_H = 44;
   const CLOSE_URL = 'https://hadron-close-crm.local/poweroff';
+  let tabSeq = 0;
 
+  function makeTabId() {
+    tabSeq += 1;
+    return 'tab_' + Date.now().toString(36) + '_' + tabSeq + '_' + Math.random().toString(36).slice(2, 5);
+  }
   function loadTabs() {
     try {
       const parsed = JSON.parse(sessionStorage.getItem(KEY) || '[]');
-      return Array.isArray(parsed) ? parsed.filter(t => t && t.url) : [];
+      return Array.isArray(parsed) ? parsed.filter(t => t && t.id && t.url) : [];
     } catch (_) { return []; }
   }
   function saveTabs(tabs) {
-    try { sessionStorage.setItem(KEY, JSON.stringify(tabs.slice(-12))); } catch (_) {}
+    try { sessionStorage.setItem(KEY, JSON.stringify(tabs.slice(-14))); } catch (_) {}
+  }
+  function getActiveTabId() {
+    try { return sessionStorage.getItem(ACTIVE_KEY) || ''; } catch (_) { return ''; }
+  }
+  function setActiveTabId(id) {
+    try { sessionStorage.setItem(ACTIVE_KEY, id || ''); } catch (_) {}
   }
   function shortTitle(url, fallback) {
     if (fallback && fallback.trim() && fallback.trim() !== url) return fallback.trim().slice(0, 28);
@@ -98,12 +110,29 @@ mod desktop_impl {
 
   let tabs = loadTabs();
   const curUrl = location.href;
-  let activeIdx = tabs.findIndex(t => t.url === curUrl);
+  let activeId = getActiveTabId();
+  let activeIdx = tabs.findIndex(t => t.id === activeId);
   if (activeIdx === -1) {
-    tabs.push({ id: 't_' + Date.now(), url: curUrl, title: shortTitle(curUrl, document.title), titleLocked: false });
-    if (tabs.length > 12) tabs.shift();
+    activeIdx = tabs.findIndex(t => t.url === curUrl);
+  }
+  if (activeIdx === -1) {
+    const newId = makeTabId();
+    tabs.push({ id: newId, url: curUrl, title: shortTitle(curUrl, document.title), titleLocked: false });
+    if (tabs.length > 14) tabs.shift();
+    activeId = newId;
     activeIdx = tabs.length - 1;
+    setActiveTabId(activeId);
     saveTabs(tabs);
+  } else {
+    // Actualiza únicamente la pestaña activa sin fusionar ni pisar las otras pestañas abiertas
+    if (tabs[activeIdx].url !== curUrl) {
+      tabs[activeIdx].url = curUrl;
+      tabs[activeIdx].title = shortTitle(curUrl, document.title);
+      tabs[activeIdx].titleLocked = false;
+      saveTabs(tabs);
+    }
+    activeId = tabs[activeIdx].id;
+    setActiveTabId(activeId);
   }
 
   function closeCrmWindow() {
@@ -117,17 +146,16 @@ mod desktop_impl {
     try { abs = new URL(rawUrl, location.href).href; } catch (_) {}
     if (!/^https?:/i.test(abs)) return;
     tabs = loadTabs();
-    const existing = tabs.findIndex(t => t.url === abs);
-    if (existing === -1) {
-      tabs.push({ id: 't_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), url: abs, title: shortTitle(abs, ''), titleLocked: false });
-      if (tabs.length > 12) tabs.shift();
-      saveTabs(tabs);
-    }
+    const newId = makeTabId();
+    tabs.push({ id: newId, url: abs, title: shortTitle(abs, ''), titleLocked: false });
+    if (tabs.length > 14) tabs.shift();
+    saveTabs(tabs);
     if (switchNow !== false) {
+      setActiveTabId(newId);
       showLoading();
       location.href = abs;
     } else {
-      renderTabs();
+      renderTabs(false);
       prefetchUrl(abs);
     }
   }
@@ -139,14 +167,16 @@ mod desktop_impl {
       closeCrmWindow();
       return;
     }
-    const cur = location.href;
+    const curActive = getActiveTabId();
     const removed = tabs.splice(idx, 1)[0];
     saveTabs(tabs);
-    if (removed && removed.url === cur && tabs.length) {
+    if (removed && removed.id === curActive && tabs.length) {
+      const nextTab = tabs[Math.max(0, idx - 1)];
+      setActiveTabId(nextTab.id);
       showLoading();
-      location.href = tabs[Math.max(0, idx - 1)].url;
+      location.href = nextTab.url;
     } else {
-      renderTabs();
+      renderTabs(false);
     }
   }
 
@@ -212,7 +242,8 @@ mod desktop_impl {
     if ((ev.ctrlKey || ev.metaKey) && k === 'w') {
       ev.preventDefault();
       tabs = loadTabs();
-      const idx = tabs.findIndex(t => t.url === location.href);
+      const aid = getActiveTabId();
+      const idx = tabs.findIndex(t => t.id === aid);
       closeTabAt(idx === -1 ? 0 : idx);
     } else if ((ev.ctrlKey || ev.metaKey) && k === 'r') {
       ev.preventDefault();
@@ -230,8 +261,10 @@ mod desktop_impl {
       ev.preventDefault();
       tabs = loadTabs();
       if (tabs.length > 1) {
-        const idx = tabs.findIndex(t => t.url === location.href);
+        const aid = getActiveTabId();
+        const idx = Math.max(0, tabs.findIndex(t => t.id === aid));
         const next = ev.shiftKey ? (idx - 1 + tabs.length) % tabs.length : (idx + 1) % tabs.length;
+        setActiveTabId(tabs[next].id);
         showLoading();
         location.href = tabs[next].url;
       }
@@ -254,19 +287,19 @@ mod desktop_impl {
     const strip = shadow.getElementById('hc-tabs');
     if (!strip) return;
     tabs = loadTabs();
-    const cur = location.href;
-    const idx = tabs.findIndex(t => t.url === cur);
-    // Solo fija el título de ESTA pestaña una vez cargada para no pisar títulos ajenos
+    const aid = getActiveTabId();
+    const idx = tabs.findIndex(t => t.id === aid);
     if (idx !== -1 && captureTitleNow && document.title && document.title.trim()) {
-      tabs[idx].title = shortTitle(cur, document.title);
+      tabs[idx].title = shortTitle(location.href, document.title);
       tabs[idx].titleLocked = true;
       saveTabs(tabs);
     }
     strip.innerHTML = '';
     tabs.forEach((t, i) => {
+      const isAct = t.id === aid;
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'hc-tab' + (t.url === cur ? ' active' : '');
+      btn.className = 'hc-tab' + (isAct ? ' active' : '');
       const lbl = document.createElement('span');
       lbl.className = 'hc-tab-lbl';
       lbl.textContent = t.title || shortTitle(t.url, '');
@@ -287,7 +320,8 @@ mod desktop_impl {
         if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closeTabAt(i); }
       });
       btn.addEventListener('click', () => {
-        if (t.url !== cur) {
+        if (!isAct) {
+          setActiveTabId(t.id);
           showLoading();
           location.href = t.url;
         }
@@ -300,20 +334,20 @@ mod desktop_impl {
     if (host || !document.documentElement) return;
     host = document.createElement('div');
     host.id = 'hadron-crm-shell-bar';
-    host.style.cssText = 'position:fixed;top:0;left:0;right:0;height:' + BAR_H + 'px;z-index:2147483647;';
+    host.style.cssText = 'position:fixed;top:0;left:0;right:0;height:' + BAR_H + 'px;z-index:2147483647;overflow:hidden;';
     shadow = host.attachShadow({ mode: 'open' });
     shadow.innerHTML = `
       <style>
         *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
-        .bar{height:${BAR_H}px;background:#1c1c1e;border-bottom:1px solid rgba(255,255,255,.14);display:flex;align-items:flex-end;gap:8px;padding:0 10px;color:#f5f5f7;user-select:none;position:relative;}
+        .bar{height:${BAR_H}px;background:#1c1c1e;border-bottom:1px solid rgba(255,255,255,.14);display:flex;align-items:flex-end;gap:8px;padding:0 10px;color:#f5f5f7;user-select:none;position:relative;overflow:hidden;}
         .nav{display:flex;gap:4px;flex-shrink:0;align-self:center;}
         .btn{height:28px;padding:0 9px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#e5e5ea;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;}
         .btn:hover{background:rgba(255,255,255,.14);color:#fff;}
-        .tabs{display:flex;align-items:flex-end;gap:3px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;height:100%;padding-top:8px;}
+        .tabs{display:flex;align-items:flex-end;gap:3px;flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior:none;scrollbar-width:none;height:${BAR_H}px;padding-top:8px;}
         .tabs::-webkit-scrollbar{display:none;}
         .hc-tab{height:35px;max-width:210px;padding:0 11px;border-radius:10px 10px 0 0;border:1px solid rgba(255,255,255,.08);border-bottom:none;background:rgba(255,255,255,.04);color:#aeaeb2;font-size:11.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;flex-shrink:0;transition:background .12s,color .12s;}
         .hc-tab:hover{background:rgba(255,255,255,.09);color:#fff;}
-        .hc-tab.active{background:#2c2c2e;border-color:rgba(10,132,255,.65);color:#fff;font-weight:600;box-shadow:inset 0 2px 0 #0a84ff;margin-bottom:-1px;height:36px;}
+        .hc-tab.active{background:#2c2c2e;border-color:rgba(10,132,255,.65);color:#fff;font-weight:600;box-shadow:inset 0 2px 0 #0a84ff;height:36px;}
         .hc-tab-lbl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
         .hc-tab-x{opacity:.7;font-weight:700;padding:0 3px;border-radius:4px;}
         .hc-tab-x:hover{opacity:1;background:rgba(255,69,58,.32);color:#fff;}
@@ -338,6 +372,13 @@ mod desktop_impl {
     document.documentElement.appendChild(host);
     document.documentElement.style.marginTop = BAR_H + 'px';
     loaderEl = shadow.getElementById('hc-loader');
+    const tabsStrip = shadow.getElementById('hc-tabs');
+    if (tabsStrip) {
+      tabsStrip.addEventListener('wheel', (ev) => {
+        ev.preventDefault();
+        tabsStrip.scrollLeft += (ev.deltaY || ev.deltaX);
+      }, { passive: false });
+    }
     shadow.getElementById('hc-back').addEventListener('click', () => { showLoading(); history.back(); });
     shadow.getElementById('hc-fwd').addEventListener('click', () => { showLoading(); history.forward(); });
     shadow.getElementById('hc-reload').addEventListener('click', () => { showLoading(); location.reload(); });
@@ -345,12 +386,16 @@ mod desktop_impl {
     renderTabs(false);
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => { mountBar(); renderTabs(false); });
-  } else {
+  // Montaje instantáneo en document_start sin esperar DOMContentLoaded de la web remota
+  if (document.documentElement) {
     mountBar();
-    renderTabs(false);
+  } else {
+    const mo = new MutationObserver(() => {
+      if (document.documentElement) { mo.disconnect(); mountBar(); }
+    });
+    mo.observe(document, { childList: true });
   }
+  document.addEventListener('DOMContentLoaded', () => { mountBar(); renderTabs(false); });
   window.addEventListener('load', () => { mountBar(); renderTabs(true); hideLoading(); });
   window.addEventListener('beforeunload', () => { showLoading(); });
   setTimeout(() => { mountBar(); renderTabs(true); hideLoading(); }, 4500);
@@ -431,9 +476,16 @@ mod desktop_impl {
             builder = builder.inner_size(1380.0, 860.0).center();
         }
 
-        let _win = builder
+        let win = builder
             .build()
             .map_err(|e| format!("No se pudo abrir la ventana del CRM externo: {e}"))?;
+
+        let app_ev = app.clone();
+        win.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
+                let _ = app_ev.emit("hadron://ext-crm-closed", json!({ "open": false }));
+            }
+        });
 
         append_structured_log(
             &st.log_file(),
@@ -452,6 +504,7 @@ mod desktop_impl {
     }
 
     pub fn close_external_crm(app: &AppHandle) -> Value {
+        let _ = app.emit("hadron://ext-crm-closed", json!({ "open": false }));
         if let Some(win) = app.get_webview_window(EXTERNAL_CRM_WINDOW_LABEL) {
             let _ = win.destroy();
             return json!({ "status": "ok", "closed": true });

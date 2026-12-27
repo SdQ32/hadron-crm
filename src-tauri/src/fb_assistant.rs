@@ -255,6 +255,7 @@ mod desktop_impl {
                 if let Some(hud) = app_for_ev.get_webview_window(FB_HUD_WINDOW_LABEL) {
                     let _ = hud.destroy();
                 }
+                let _ = app_for_ev.emit("hadron://fb-closed", json!({ "open": false }));
             }
             tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
                 sync_hud_to_fb_window(&app_for_ev);
@@ -297,6 +298,7 @@ mod desktop_impl {
             let _ = win.destroy();
             closed = true;
         }
+        let _ = app.emit("hadron://fb-closed", json!({ "open": false }));
         json!({ "status": "ok", "closed": closed })
     }
 }

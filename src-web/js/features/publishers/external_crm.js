@@ -143,7 +143,7 @@
         );
       });
     }
-    if (!isMobileViewport()) {
+    if (!isMobileViewport() && windowOpenFlag) {
       rows.push(
         `<button type="button" data-close-ext-crm="1" class="hadron-nav-dropdown-item text-[#ff6961]">` +
           `<i data-lucide="power" class="w-3.5 h-3.5"></i>` +
@@ -292,9 +292,20 @@
     close: closeExternalCrmWindow
   };
 
+  function bindNativeEvents() {
+    const listen = window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen;
+    if (typeof listen !== 'function' || window.__hadronExtCrmCloseListenerBound) return;
+    window.__hadronExtCrmCloseListenerBound = true;
+    listen('hadron://ext-crm-closed', () => {
+      windowOpenFlag = false;
+      renderNavDropdown();
+    });
+  }
+
   function boot() {
     hydrateFromExistingState();
     bindStaticEvents();
+    bindNativeEvents();
     renderOptionsList();
     renderNavDropdown();
   }

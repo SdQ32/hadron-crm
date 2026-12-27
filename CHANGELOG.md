@@ -1,3 +1,14 @@
+## [1.6.1-nightly.6] - 2026-12-26
+### Correcciones de estabilidad, CRM Externo, Carga Real y Arranque de Fase 2 (`SPEC_03`)
+- **Onboarding sin bucle + *Crear desde backup* (`profile_manager.js`)**:
+  - Agregado el campo **Nombre del perfil (obligatorio)** con botón *Guardar y entrar* deshabilitado hasta completarlo, y opción **Más tarde** que marca `profile_setup_completed: true` para no volver a aparecer al reiniciar.
+  - Nuevo flujo **Crear desde backup (`.zip`)** en la bienvenida y en el paso de identidad (con soporte para backups cifrados) que importa identidad, clave de Gemini y cartera pidiendo solo nombre obligatorio y contraseña opcional.
+- **Gemini resiliente ante alta demanda (`hadron_api_bridge.js`)**: agregados códigos `503`/`500`/`502`/`504` y mensajes de *"high demand / overloaded"* al salto automático con pausa breve entre `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite`.
+- **Sincronización real de ventanas cerradas (`fb_assistant.rs`, `facebook_assistant.js`, `external_crm.rs`, `external_crm.js`)**: emitidos eventos nativos `hadron://fb-closed` y `hadron://ext-crm-closed` al cerrar desde Windows o el HUD, ocultando al instante *Cerrar FB* y *Apagar CRM Externo* en la cinta superior cuando no hay ventana abierta.
+- **Pantalla de carga unificada con progreso real (`profiles.rs`, `commands.rs`, `hadron_loading_fx.js`)**: eliminado el botón *Enviar a segundo plano*, reseteados textos residuales entre cargas y conectada la barra de progreso real (`hadron://profile-lock-progress`) al cifrado archivo por archivo con `Ctrl+L`.
+- **CRM Externo más ágil y sin fusión de pestañas (`external_crm.rs`)**: asignado `tabId` único incremental por pestaña (fin del bug que unía dos pestañas distintas), eliminado el micro-scroll vertical de la barra de pestañas (`overflow-y: hidden` + ruedita horizontal), y montaje instantáneo de la barra en `document_start`.
+- **Fase 2 (`SPEC_03`) iniciada (`src-web/js/core/`)**: creados los módulos fundacionales `core/utils.js`, `core/state.js` y `core/router.js` integrados en `index.html` como base para dividir `hadron_core_app.js` sin regresiones.
+
 ## [1.6.1-nightly.5] - 2026-12-26
 ### Pulido integral pre-Fase 2: Gemini 3, Logos Constelación, Onboarding Guiado, CRM Externo, HUD acoplado y Desinstalador 3 modos
 - **Gemini 3 (fin de errores de modelos retirados)**: migrada la cascada de modelos en `hadron_api_bridge.js`, `hadron_core_app.js`, `commands.rs` e `index.html` a `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite`, normalizando automáticamente cualquier configuración heredada de `2.0-*` o `2.5-*`.

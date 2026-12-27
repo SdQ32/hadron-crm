@@ -3262,9 +3262,20 @@ pub fn cmd_profiles_lock(app: tauri::AppHandle) -> Result<Value, String> {
     if needs_setup {
         return Ok(json!({ "status": "ok", "sealed": 0 }));
     }
+    let _ = app.emit(
+        "hadron://profile-lock-progress",
+        json!({ "done": 0, "total": 1, "pct": 5, "stage": "Cerrando ventanas y sesiones externas..." }),
+    );
     let _ = crate::external_crm::close_external_crm(&app);
     let _ = crate::fb_assistant::close_fb_marketplace(&app);
-    let sealed = crate::profiles::lock_active_session(&ws_root, &cfg)?;
+    let app_ev = app.clone();
+    let sealed = crate::profiles::lock_active_session_with_progress(&ws_root, &cfg, move |done, total, stage| {
+        let pct = if total == 0 { 100 } else { ((done * 100) / total).min(100) };
+        let _ = app_ev.emit(
+            "hadron://profile-lock-progress",
+            json!({ "done": done, "total": total, "pct": pct, "stage": stage }),
+        );
+    })?;
     Ok(json!({ "status": "ok", "sealed": sealed, "profile_locked": true }))
 }
 
