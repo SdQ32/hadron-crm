@@ -244,9 +244,12 @@ def audit_ring_4():
         fail(ring, "constants.rs no incluye `spell_custom_dict` en DEFAULT_CRM_KEYS para backup integral")
     if '"properties"' not in backups_txt or '"spell_custom_dict"' not in backups_txt:
         fail(ring, "backups.rs debe soportar restauración selectiva de `properties` y `spell_custom_dict`")
-    spell_js = read_text(os.path.join(JS_DIR, "hadron_spellcheck.js"))
+    spell_path = os.path.join(JS_DIR, "ui", "spellcheck.js")
+    if not os.path.exists(spell_path):
+        spell_path = os.path.join(JS_DIR, "hadron_spellcheck.js")
+    spell_js = read_text(spell_path)
     if "importCustomDict" not in spell_js:
-        fail(ring, "hadron_spellcheck.js no expone `importCustomDict` para restaurar diccionario desde backup")
+        fail(ring, "ui/spellcheck.js no expone `importCustomDict` para restaurar diccionario desde backup")
 
 
 # =============================================================================

@@ -1,3 +1,10 @@
+## [1.6.1-nightly.9] - 2026-12-26
+### Compilación Rust 0 warnings y cierre completo de Fase 2 (`SPEC_03`)
+- **0 warnings en Rust (`src-tauri/src/security.rs`)**: eliminado `mut` innecesario en la lectura de `/dev/urandom` (`unused_mut`).
+- **Fase 2 de reorganización modular completada (`SPEC_03`)**:
+  - Migrados los módulos independientes a su estructura definitiva: `src-web/js/ui/modals.js` (con `HadronConfirm`, `HadronToast`, tooltips y validador de teléfonos), `src-web/js/ui/shortcuts.js`, `src-web/js/ui/spellcheck.js` y `src-web/js/features/notes/notes_md.js`.
+  - Actualizadas las cargas en `src-web/index.html` y la verificación en `scripts/audit_hadron.py` (cero regresiones).
+
 ## [1.6.1-nightly.8] - 2026-12-26
 ### Pestañas CRM aisladas, Gemini sin cuelgues, Segundo Plano, Seguridad CodeQL (14/14) y Fase 2 (`features/properties/`)
 - **CRM Externo con identidad fija por pestaña (`external_crm.rs`)**: cada documento queda vinculado a un `PAGE_TAB_ID` inmutable y marca `isNavigatingAway` al navegar, evitando que una pestaña saliente o abierta con la ruedita del mouse sobrescriba el título de otra pestaña; deduplicación de aperturas dobles (`350 ms`) y observación reactiva de `<title>`.

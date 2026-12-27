@@ -239,7 +239,7 @@ fn generate_random_bytes<const N: usize>() -> [u8; N] {
     #[cfg(unix)]
     {
         use std::io::Read;
-        if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+        if let Ok(f) = std::fs::File::open("/dev/urandom") {
             let mut os_buf = Vec::with_capacity(32);
             if f.take(32).read_to_end(&mut os_buf).is_ok() && !os_buf.is_empty() {
                 hasher.update(&os_buf);
