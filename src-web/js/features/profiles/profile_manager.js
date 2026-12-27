@@ -111,10 +111,16 @@
     }
   }
 
-  function setBlockingLoader(show, title, sub, pct) {
+  function setBlockingLoader(show, title, sub, pct, allowBackground) {
     if (window.HadronLoadingFx) {
       if (show) {
-        window.HadronLoadingFx.show(title || 'Procesando...', sub || '', pct !== undefined ? pct : null, '');
+        window.HadronLoadingFx.show(
+          title || 'Procesando...',
+          sub || '',
+          pct !== undefined ? pct : null,
+          '',
+          { allowBackground: allowBackground !== false }
+        );
       } else {
         window.HadronLoadingFx.hide();
       }
@@ -473,6 +479,13 @@
     const cfg = state.onboardingCfg || {};
     const defaultName = (cfg.broker_agency || '').trim() || '';
     const backupLoaded = Boolean(cfg.__fromBackup);
+    const bkStats = cfg.__backupStats || null;
+    const backupSummaryBanner = (backupLoaded && bkStats)
+      ? `<div class="rounded-xl border border-[#30d158]/35 bg-[#30d158]/10 px-3 py-2 text-[11px] text-[#86efac] flex items-center justify-between gap-2">
+          <span>✓ Respaldo precargado: <b>${bkStats.properties}</b> propiedades · <b>${bkStats.clients}</b> clientes · <b>${bkStats.notes}</b> notas</span>
+          <span class="text-[#30d158] font-semibold shrink-0">Listo</span>
+        </div>`
+      : '';
     return `
       <form id="hadronOnbIdentityForm" class="cu-card shadow-2xl max-w-xl w-full p-6 space-y-4 border border-white/15">
         <div class="flex items-center justify-between gap-3 border-b border-white/10 pb-3.5">
@@ -485,6 +498,7 @@
           </div>
           <button type="button" id="onbBtnImportBackup" class="cu-btn-secondary px-2.5 py-1.5 text-[11px] shrink-0" title="Cargar datos, identidad y Gemini desde un backup .zip">📦 Desde backup</button>
         </div>
+        ${backupSummaryBanner}
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
@@ -573,16 +587,35 @@
     }
   }
 
-  async function triggerOnboardingBackupRestore(passwordOpt) {
-    setBlockingLoader(true, 'Importando respaldo', 'Leyendo archivo .zip...');
+  async function triggerOnboardingBackupRestore(passwordOpt, zipPathOpt) {
+    setBlockingLoader(true, 'Importando respaldo', 'Restaurando propiedades, fotos y notas...');
     try {
-      const res = await apiJson('/api/backup/restore', 'POST', { password: passwordOpt || null });
+      const body = { password: passwordOpt || null };
+      const targetZip = zipPathOpt || state.pendingBackupZipPath || null;
+      if (targetZip) body.zip_path = targetZip;
+      const res = await apiJson('/api/backup/restore', 'POST', body);
       setBlockingLoader(false);
-      if (res && res.cancelled) return;
+      if (!res || res.cancelled || res.status === 'cancelled') return;
+      if (res.status === 'password_required') {
+        state.pendingBackupZipPath = res.zip_path || null;
+        const wrap = state.overlayEl && state.overlayEl.querySelector('#onbBackupPassWrap');
+        if (wrap) wrap.classList.remove('hidden');
+        const inp = state.overlayEl && state.overlayEl.querySelector('#onbBackupPassInput');
+        if (inp) inp.focus();
+        notify('Ese backup está cifrado. Ingresá su contraseña para restaurarlo.', true);
+        return;
+      }
+      state.pendingBackupZipPath = null;
       const loaded = await apiJson('/api/state', 'GET').catch(() => null);
-      const cfg = Object.assign({}, (loaded && loaded.config) || state.onboardingCfg || {}, { __fromBackup: true });
+      const propsCount = Array.isArray(loaded && loaded.properties) ? loaded.properties.length : Number(res.count || 0);
+      const clientsCount = Array.isArray(loaded && loaded.clients) ? loaded.clients.length : 0;
+      const notesCount = Number(res.restored_notes || 0);
+      const cfg = Object.assign({}, (loaded && loaded.config) || state.onboardingCfg || {}, {
+        __fromBackup: true,
+        __backupStats: { properties: propsCount, clients: clientsCount, notes: notesCount }
+      });
       state.onboardingCfg = cfg;
-      notify('Respaldo restaurado. Elegí un nombre para tu perfil y guardá.');
+      notify(`Respaldo restaurado (${propsCount} propiedades). Elegí un nombre para tu perfil y guardá.`);
       renderOverlay();
     } catch (err) {
       setBlockingLoader(false);
@@ -590,7 +623,7 @@
       if (/contrase|cifrad|password|decrypt/i.test(msg)) {
         const wrap = state.overlayEl && state.overlayEl.querySelector('#onbBackupPassWrap');
         if (wrap) wrap.classList.remove('hidden');
-        notify('Ese backup está cifrado. Ingresá su contraseña para restaurarlo.', true);
+        notify('Contraseña incorrecta o backup cifrado. Revisá la clave e intentá de nuevo.', true);
       } else {
         notify(msg || 'No se pudo importar el backup.', true);
       }
@@ -632,6 +665,11 @@
     if (doneRec) {
       doneRec.addEventListener('click', async () => {
         state.recoveryCode = '';
+        if (state.reloadAfterRecovery) {
+          state.reloadAfterRecovery = false;
+          window.location.reload();
+          return;
+        }
         await refreshProfiles();
         state.viewMode = 'grid';
         renderOverlay();
@@ -896,13 +934,16 @@
 
     const onbImportBtn = el.querySelector('#onbBtnImportBackup');
     if (onbImportBtn) {
-      onbImportBtn.addEventListener('click', () => triggerOnboardingBackupRestore(null));
+      onbImportBtn.addEventListener('click', () => {
+        state.pendingBackupZipPath = null;
+        triggerOnboardingBackupRestore(null, null);
+      });
     }
     const onbBackupRetry = el.querySelector('#onbBackupPassRetry');
     if (onbBackupRetry) {
       onbBackupRetry.addEventListener('click', () => {
         const p = ((el.querySelector('#onbBackupPassInput') || {}).value || '').trim();
-        triggerOnboardingBackupRestore(p || null);
+        triggerOnboardingBackupRestore(p || null, state.pendingBackupZipPath || null);
       });
     }
 
@@ -948,11 +989,12 @@
         const cred = ((el.querySelector('#onbBrokerCred') || {}).value || '').trim();
         const apiKey = ((el.querySelector('#onbGeminiKey') || {}).value || '').trim();
         try {
+          const prevCfg = state.onboardingCfg || {};
           await apiJson('/api/config', 'POST', {
-            broker_agency: agency,
-            broker_credential: cred,
-            gemini_api_key: apiKey,
-            gemini_model: 'gemini-3.8-flash',
+            broker_agency: agency || (prevCfg.__fromBackup ? (prevCfg.broker_agency || '') : ''),
+            broker_credential: cred || (prevCfg.__fromBackup ? (prevCfg.broker_credential || '') : ''),
+            gemini_api_key: apiKey || (prevCfg.__fromBackup ? (prevCfg.gemini_api_key || '') : ''),
+            gemini_model: prevCfg.gemini_model || 'gemini-3.8-flash',
             profile_setup_completed: true
           });
           await apiJson('/api/profiles/update', 'POST', {
@@ -967,12 +1009,13 @@
             });
             if (pwRes && pwRes.recovery_code) {
               state.recoveryCode = pwRes.recovery_code;
+              state.reloadAfterRecovery = true;
               state.viewMode = 'recovery';
               renderOverlay();
               return;
             }
           }
-          notify('Perfil configurado.');
+          notify('Perfil configurado. Cargando tu cartera...');
           window.location.reload();
         } catch (err) {
           notify(err.message, true);
@@ -997,7 +1040,7 @@
   }
 
   async function lockCurrentProfile() {
-    setBlockingLoader(true, 'Bloqueando perfil', 'Cerrando ventanas y cifrando datos...', 5);
+    setBlockingLoader(true, 'Bloqueando perfil', 'Cerrando ventanas y cifrando datos...', 5, false);
     if (state.overlayEl) {
       state.overlayEl.classList.add('hidden');
       state.overlayEl.classList.remove('flex');

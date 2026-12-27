@@ -74,11 +74,14 @@ mod desktop_impl {
         r#"(function(){
   if (window !== window.top || window.__hadronCrmTabsInit) return;
   window.__hadronCrmTabsInit = true;
-  const KEY = '__hadron_crm_tabs_v3';
-  const ACTIVE_KEY = '__hadron_crm_active_tab_v3';
+  const KEY = '__hadron_crm_tabs_v4';
+  const ACTIVE_KEY = '__hadron_crm_active_tab_v4';
   const BAR_H = 44;
   const CLOSE_URL = 'https://hadron-close-crm.local/poweroff';
   let tabSeq = 0;
+  let isNavigatingAway = false;
+  let lastOpenUrl = '';
+  let lastOpenTs = 0;
 
   function makeTabId() {
     tabSeq += 1;
@@ -90,8 +93,8 @@ mod desktop_impl {
       return Array.isArray(parsed) ? parsed.filter(t => t && t.id && t.url) : [];
     } catch (_) { return []; }
   }
-  function saveTabs(tabs) {
-    try { sessionStorage.setItem(KEY, JSON.stringify(tabs.slice(-14))); } catch (_) {}
+  function saveTabs(list) {
+    try { sessionStorage.setItem(KEY, JSON.stringify(list.slice(-14))); } catch (_) {}
   }
   function getActiveTabId() {
     try { return sessionStorage.getItem(ACTIVE_KEY) || ''; } catch (_) { return ''; }
@@ -99,8 +102,12 @@ mod desktop_impl {
   function setActiveTabId(id) {
     try { sessionStorage.setItem(ACTIVE_KEY, id || ''); } catch (_) {}
   }
+  function cleanLabel(raw) {
+    return String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 28);
+  }
   function shortTitle(url, fallback) {
-    if (fallback && fallback.trim() && fallback.trim() !== url) return fallback.trim().slice(0, 28);
+    const cleanFb = cleanLabel(fallback);
+    if (cleanFb && cleanFb !== url && !/^https?:\/\//i.test(cleanFb)) return cleanFb;
     try {
       const u = new URL(url);
       const seg = u.pathname.split('/').filter(Boolean).pop();
@@ -108,6 +115,7 @@ mod desktop_impl {
     } catch (_) { return 'Pestaña'; }
   }
 
+  // Vincular esta instancia de documento a UN único PAGE_TAB_ID inmutable
   let tabs = loadTabs();
   const curUrl = location.href;
   let activeId = getActiveTabId();
@@ -124,37 +132,57 @@ mod desktop_impl {
     setActiveTabId(activeId);
     saveTabs(tabs);
   } else {
-    // Actualiza únicamente la pestaña activa sin fusionar ni pisar las otras pestañas abiertas
+    // Actualizar solo la pestaña propia si la URL cambió por navegación/redirección
     if (tabs[activeIdx].url !== curUrl) {
       tabs[activeIdx].url = curUrl;
-      tabs[activeIdx].title = shortTitle(curUrl, document.title);
+      if (document.title && document.title.trim()) {
+        tabs[activeIdx].title = shortTitle(curUrl, document.title);
+      } else if (!tabs[activeIdx].title) {
+        tabs[activeIdx].title = shortTitle(curUrl, '');
+      }
       tabs[activeIdx].titleLocked = false;
       saveTabs(tabs);
     }
     activeId = tabs[activeIdx].id;
     setActiveTabId(activeId);
   }
+  const PAGE_TAB_ID = activeId;
+
+  function navigateCurrentTo(url, targetTabId) {
+    isNavigatingAway = true;
+    if (targetTabId) setActiveTabId(targetTabId);
+    showLoading();
+    location.href = url;
+  }
 
   function closeCrmWindow() {
+    isNavigatingAway = true;
     showLoading();
     location.href = CLOSE_URL;
   }
 
-  function openInTab(rawUrl, switchNow) {
+  function openInTab(rawUrl, switchNow, hintTitle) {
     if (!rawUrl || /^javascript:/i.test(rawUrl)) return;
     let abs = rawUrl;
     try { abs = new URL(rawUrl, location.href).href; } catch (_) {}
     if (!/^https?:/i.test(abs)) return;
+
+    // Evitar duplicación cuando un enlace dispara auxclick + click o onclick="window.open(...)"
+    const now = Date.now();
+    if (abs === lastOpenUrl && (now - lastOpenTs) < 350) return;
+    lastOpenUrl = abs;
+    lastOpenTs = now;
+
     tabs = loadTabs();
     const newId = makeTabId();
-    tabs.push({ id: newId, url: abs, title: shortTitle(abs, ''), titleLocked: false });
+    const initialTitle = shortTitle(abs, hintTitle || '');
+    tabs.push({ id: newId, url: abs, title: initialTitle, titleLocked: false });
     if (tabs.length > 14) tabs.shift();
     saveTabs(tabs);
     if (switchNow !== false) {
-      setActiveTabId(newId);
-      showLoading();
-      location.href = abs;
+      navigateCurrentTo(abs, newId);
     } else {
+      // Pestaña en segundo plano: NO cambiar ACTIVE_KEY ni tocar la pestaña activa
       renderTabs(false);
       prefetchUrl(abs);
     }
@@ -172,9 +200,7 @@ mod desktop_impl {
     saveTabs(tabs);
     if (removed && removed.id === curActive && tabs.length) {
       const nextTab = tabs[Math.max(0, idx - 1)];
-      setActiveTabId(nextTab.id);
-      showLoading();
-      location.href = nextTab.url;
+      navigateCurrentTo(nextTab.url, nextTab.id);
     } else {
       renderTabs(false);
     }
@@ -201,13 +227,21 @@ mod desktop_impl {
   const nativeOpen = window.open;
   window.open = function(u) {
     if (typeof u === 'string' && u.trim()) {
-      openInTab(u.trim(), true);
+      openInTab(u.trim(), true, '');
       return window;
     }
     return nativeOpen ? nativeOpen.apply(window, arguments) : null;
   };
 
+  function getLinkHint(a) {
+    if (!a) return '';
+    const t = a.getAttribute('title') || a.getAttribute('aria-label') || a.textContent || '';
+    const cleaned = cleanLabel(t);
+    return cleaned.length >= 2 ? cleaned : '';
+  }
+
   document.addEventListener('click', function(ev) {
+    if (ev.button !== 0) return;
     const a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
     if (!a) return;
     const href = a.getAttribute('href') || '';
@@ -216,13 +250,14 @@ mod desktop_impl {
     if (target === '_blank' || target === 'new' || ev.ctrlKey || ev.metaKey) {
       ev.preventDefault();
       ev.stopPropagation();
-      openInTab(a.href, true);
+      openInTab(a.href, true, getLinkHint(a));
     } else {
+      isNavigatingAway = true;
       showLoading();
     }
   }, true);
 
-  // Clic con la ruedita del mouse (botón central) abre el enlace en otra pestaña
+  // Clic con la ruedita del mouse (botón central) abre el enlace en otra pestaña en segundo plano
   document.addEventListener('auxclick', function(ev) {
     if (ev.button !== 1) return;
     const a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
@@ -231,10 +266,10 @@ mod desktop_impl {
     if (!href || href.startsWith('#') || /^javascript:/i.test(href)) return;
     ev.preventDefault();
     ev.stopPropagation();
-    openInTab(a.href, false);
+    openInTab(a.href, false, getLinkHint(a));
   }, true);
 
-  document.addEventListener('submit', function() { showLoading(); }, true);
+  document.addEventListener('submit', function() { isNavigatingAway = true; showLoading(); }, true);
 
   // Atajos de teclado: Ctrl+W cerrar pestaña, Ctrl+R recargar, Alt+Flechas navegar, Ctrl+Tab cambiar pestaña
   document.addEventListener('keydown', function(ev) {
@@ -242,31 +277,30 @@ mod desktop_impl {
     if ((ev.ctrlKey || ev.metaKey) && k === 'w') {
       ev.preventDefault();
       tabs = loadTabs();
-      const aid = getActiveTabId();
-      const idx = tabs.findIndex(t => t.id === aid);
+      const idx = tabs.findIndex(t => t.id === PAGE_TAB_ID);
       closeTabAt(idx === -1 ? 0 : idx);
     } else if ((ev.ctrlKey || ev.metaKey) && k === 'r') {
       ev.preventDefault();
+      isNavigatingAway = true;
       showLoading();
       location.reload();
     } else if (ev.altKey && ev.key === 'ArrowLeft') {
       ev.preventDefault();
+      isNavigatingAway = true;
       showLoading();
       history.back();
     } else if (ev.altKey && ev.key === 'ArrowRight') {
       ev.preventDefault();
+      isNavigatingAway = true;
       showLoading();
       history.forward();
     } else if (ev.ctrlKey && ev.key === 'Tab') {
       ev.preventDefault();
       tabs = loadTabs();
       if (tabs.length > 1) {
-        const aid = getActiveTabId();
-        const idx = Math.max(0, tabs.findIndex(t => t.id === aid));
+        const idx = Math.max(0, tabs.findIndex(t => t.id === PAGE_TAB_ID));
         const next = ev.shiftKey ? (idx - 1 + tabs.length) % tabs.length : (idx + 1) % tabs.length;
-        setActiveTabId(tabs[next].id);
-        showLoading();
-        location.href = tabs[next].url;
+        navigateCurrentTo(tabs[next].url, tabs[next].id);
       }
     }
   }, true);
@@ -282,18 +316,30 @@ mod desktop_impl {
     if (loaderEl) loaderEl.classList.remove('loading');
   }
 
+  function syncOwnTabTitle() {
+    if (isNavigatingAway) return;
+    if (getActiveTabId() !== PAGE_TAB_ID) return;
+    const rawTitle = (document.title || '').trim();
+    if (!rawTitle) return;
+    tabs = loadTabs();
+    const myIdx = tabs.findIndex(t => t.id === PAGE_TAB_ID);
+    if (myIdx === -1) return;
+    const nextTitle = shortTitle(location.href, rawTitle);
+    if (tabs[myIdx].title !== nextTitle || tabs[myIdx].url !== location.href) {
+      tabs[myIdx].url = location.href;
+      tabs[myIdx].title = nextTitle;
+      tabs[myIdx].titleLocked = true;
+      saveTabs(tabs);
+    }
+  }
+
   function renderTabs(captureTitleNow) {
     if (!shadow) return;
     const strip = shadow.getElementById('hc-tabs');
     if (!strip) return;
+    if (captureTitleNow) syncOwnTabTitle();
     tabs = loadTabs();
-    const aid = getActiveTabId();
-    const idx = tabs.findIndex(t => t.id === aid);
-    if (idx !== -1 && captureTitleNow && document.title && document.title.trim()) {
-      tabs[idx].title = shortTitle(location.href, document.title);
-      tabs[idx].titleLocked = true;
-      saveTabs(tabs);
-    }
+    const aid = getActiveTabId() || PAGE_TAB_ID;
     strip.innerHTML = '';
     tabs.forEach((t, i) => {
       const isAct = t.id === aid;
@@ -321,13 +367,23 @@ mod desktop_impl {
       });
       btn.addEventListener('click', () => {
         if (!isAct) {
-          setActiveTabId(t.id);
-          showLoading();
-          location.href = t.url;
+          navigateCurrentTo(t.url, t.id);
         }
       });
       strip.appendChild(btn);
     });
+  }
+
+  function watchTitleChanges() {
+    if (window.__hadronTitleObs) return;
+    const titleEl = document.querySelector('title');
+    if (!titleEl) return;
+    window.__hadronTitleObs = new MutationObserver(() => {
+      if (!isNavigatingAway && getActiveTabId() === PAGE_TAB_ID) {
+        renderTabs(true);
+      }
+    });
+    window.__hadronTitleObs.observe(titleEl, { childList: true, characterData: true, subtree: true });
   }
 
   function mountBar() {
@@ -379,9 +435,9 @@ mod desktop_impl {
         tabsStrip.scrollLeft += (ev.deltaY || ev.deltaX);
       }, { passive: false });
     }
-    shadow.getElementById('hc-back').addEventListener('click', () => { showLoading(); history.back(); });
-    shadow.getElementById('hc-fwd').addEventListener('click', () => { showLoading(); history.forward(); });
-    shadow.getElementById('hc-reload').addEventListener('click', () => { showLoading(); location.reload(); });
+    shadow.getElementById('hc-back').addEventListener('click', () => { isNavigatingAway = true; showLoading(); history.back(); });
+    shadow.getElementById('hc-fwd').addEventListener('click', () => { isNavigatingAway = true; showLoading(); history.forward(); });
+    shadow.getElementById('hc-reload').addEventListener('click', () => { isNavigatingAway = true; showLoading(); location.reload(); });
     shadow.getElementById('hc-poweroff').addEventListener('click', () => { closeCrmWindow(); });
     renderTabs(false);
   }
@@ -395,10 +451,10 @@ mod desktop_impl {
     });
     mo.observe(document, { childList: true });
   }
-  document.addEventListener('DOMContentLoaded', () => { mountBar(); renderTabs(false); });
-  window.addEventListener('load', () => { mountBar(); renderTabs(true); hideLoading(); });
-  window.addEventListener('beforeunload', () => { showLoading(); });
-  setTimeout(() => { mountBar(); renderTabs(true); hideLoading(); }, 4500);
+  document.addEventListener('DOMContentLoaded', () => { mountBar(); watchTitleChanges(); renderTabs(false); });
+  window.addEventListener('load', () => { mountBar(); watchTitleChanges(); renderTabs(true); hideLoading(); });
+  window.addEventListener('beforeunload', () => { isNavigatingAway = true; showLoading(); });
+  setTimeout(() => { mountBar(); hideLoading(); }, 4500);
 })();"#
     }
 

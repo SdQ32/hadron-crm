@@ -226,13 +226,14 @@
 
   async function callGeminiWithFallback(nativeFetch, apiKey, preferredModel, prompt, allowSearch) {
     const rawPref = String(preferredModel || '').trim();
-    const isRetired = !rawPref || /^gemini-2\.(0|5)-/i.test(rawPref);
+    const isRetired = !rawPref || /^gemini-2\.0-/i.test(rawPref);
     const cleanPref = isRetired ? 'gemini-3.8-flash' : rawPref;
     const baseModels = [
       cleanPref,
       'gemini-3.8-flash',
       'gemini-3.6-flash',
-      'gemini-3.5-flash-lite'
+      'gemini-3.5-flash-lite',
+      'gemini-3.1-flash-lite'
     ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
     const attempts = [];
@@ -253,25 +254,43 @@
       if (att.useSearch) {
         bodyObj.tools = [{ google_search: {} }];
       }
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 22000) : null;
       let r;
-      let d;
+      let d = null;
       try {
         r = await nativeFetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(bodyObj)
+          body: JSON.stringify(bodyObj),
+          signal: ctrl ? ctrl.signal : undefined
         });
-        d = await r.json();
+        const rawText = await r.text();
+        try {
+          d = rawText ? JSON.parse(rawText) : {};
+        } catch (_) {
+          d = { error: { message: rawText ? rawText.slice(0, 180) : `HTTP ${r.status}` } };
+        }
       } catch (netErr) {
-        lastErr = String(netErr.message || netErr);
+        if (timer) clearTimeout(timer);
+        const isAbort = netErr && (netErr.name === 'AbortError' || /abort/i.test(String(netErr.message || '')));
+        lastErr = isAbort
+          ? `Tiempo agotado esperando respuesta de ${att.model}.`
+          : String((netErr && netErr.message) || netErr || 'Error de conexión con Gemini API.');
         continue;
+      } finally {
+        if (timer) clearTimeout(timer);
       }
-      if (r.ok && d?.candidates?.[0]) {
+
+      if (r.ok && d && d.candidates && d.candidates[0]) {
         const cand = d.candidates[0];
-        const text = (cand?.content?.parts || []).map((pt) => pt.text || '').join('\n').trim();
-        const chunks = cand?.groundingMetadata?.groundingChunks || [];
+        const text = (cand && cand.content && cand.content.parts ? cand.content.parts : [])
+          .map((pt) => pt.text || '')
+          .join('\n')
+          .trim();
+        const chunks = (cand && cand.groundingMetadata && cand.groundingMetadata.groundingChunks) || [];
         const webSources = chunks
-          .map((c) => c?.web?.title || c?.web?.uri)
+          .map((c) => (c && c.web && (c.web.title || c.web.uri)) || '')
           .filter(Boolean)
           .filter((v, i, arr) => arr.indexOf(v) === i)
           .slice(0, 3);
@@ -295,7 +314,7 @@
         throw new Error(msg);
       }
       if (r.status === 503 || r.status === 429 || /high demand|overloaded|rate/i.test(msg)) {
-        await new Promise((resolve) => setTimeout(resolve, 550));
+        await new Promise((resolve) => setTimeout(resolve, 450));
       }
     }
     throw new Error(lastErr);

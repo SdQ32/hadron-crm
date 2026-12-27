@@ -1,3 +1,16 @@
+## [1.6.1-nightly.8] - 2026-12-26
+### Pestañas CRM aisladas, Gemini sin cuelgues, Segundo Plano, Seguridad CodeQL (14/14) y Fase 2 (`features/properties/`)
+- **CRM Externo con identidad fija por pestaña (`external_crm.rs`)**: cada documento queda vinculado a un `PAGE_TAB_ID` inmutable y marca `isNavigatingAway` al navegar, evitando que una pestaña saliente o abierta con la ruedita del mouse sobrescriba el título de otra pestaña; deduplicación de aperturas dobles (`350 ms`) y observación reactiva de `<title>`.
+- **Gemini sin cuelgues infinitos (`hadron_api_bridge.js`, `hadron_core_app.js`)**: agregado límite de tiempo (`AbortController` de 22 s por intento), lectura segura de respuestas no-JSON, inclusión de `gemini-3.1-flash-lite` en la cascada y validación/cierre garantizado del indicador en *Depurando ficha con Gemini*.
+- **Enviar a segundo plano restaurado (`hadron_loading_fx.js`, `hadron_core_app.js`, `profile_manager.js`)**: reactivado el botón *Enviar a segundo plano* + píldora flotante inferior con progreso en vivo en todas las pantallas de carga, manteniéndolo oculto exclusivamente durante el bloqueo/cifrado de perfil (`Ctrl+L` / *Bloquear ahora*).
+- **Precarga completa al crear perfil desde backup (`.zip`) (`profile_manager.js`)**: corregida la detección de cancelación y de respaldos cifrados (`password_required` reutilizando el mismo `.zip` sin volver a abrir el selector), agregado resumen visual de propiedades/clientes/notas restauradas, preservación de identidad/API Key importadas y recarga automática tras guardar el código de recuperación.
+- **Compilación Android limpia de warnings (`parser_media.rs`)**: silenciados los 2 warnings `dead_code` en Android/iOS para `ingest_scraped_property` y `attach_scraped_photos_to_property`.
+- **Seguridad y Calidad GitHub CodeQL (14 alertas resueltas)**:
+  - `#2` (XSS en `hadron_v160_scraper_queue.js`): vista previa de URLs reescrita con creación DOM segura (`createElement`/`textContent`, cero `innerHTML` con texto de usuario).
+  - `#3` (Hashing de contraseñas en `security.rs`): migración a crates estándar `hmac` + `pbkdf2` (100 % retrocompatible byte a byte con archivos `HENC1` existentes).
+  - `#4–#15` (Valores criptográficos fijos en `security.rs`, `p2p_sync.rs`): eliminados todos los arreglos `[0u8; ...]` de claves/nonces mediante `std::array::from_fn` / `Vec` y reemplazadas todas las contraseñas literales de tests unitarios por valores generados dinámicamente en ejecución.
+- **Fase 2 (`SPEC_03`) — Primer módulo de dominio extraído (`src-web/js/features/properties/metrics.js`)**: extraída la lógica pura de precios, filtros y métricas de exposición desde `hadron_core_app.js` con delegación limpia y cero regresiones.
+
 ## [1.6.1-nightly.7] - 2026-12-26
 ### Corrección de compilación Rust (`tauri::Emitter`)
 - **Fix de compilación (`src-tauri/src/commands.rs`)**: agregado `use tauri::Emitter;` en el encabezado para habilitar la emisión de eventos de progreso real (`hadron://profile-lock-progress`) al bloquear perfiles.

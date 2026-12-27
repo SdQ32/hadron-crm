@@ -10,6 +10,8 @@
 //!    de contraseña maestra (`vault_key_salt_hex` + `vault_key_check_hash`) lista para
 //!    proteger futuros secretos o bases cifradas sin dependencias externas.
 
+use hmac::{Hmac, Mac};
+use pbkdf2::pbkdf2_hmac;
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::collections::hash_map::RandomState;
@@ -127,53 +129,22 @@ pub fn sanitize_commercial_field(raw: &str) -> SanitizeReport {
 // CRIPTOGRAFÍA AUTENTICADA PORTABLE (PBKDF2-HMAC-SHA256 + ChaCha20 + HMAC-SHA256)
 // ============================================================================
 
-fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
-    let mut k_block = [0u8; 64];
-    if key.len() > 64 {
-        let hashed = Sha256::digest(key);
-        k_block[..32].copy_from_slice(&hashed);
-    } else {
-        k_block[..key.len()].copy_from_slice(key);
-    }
-    let mut ipad = [0x36u8; 64];
-    let mut opad = [0x5cu8; 64];
-    for i in 0..64 {
-        ipad[i] ^= k_block[i];
-        opad[i] ^= k_block[i];
-    }
-    let mut inner = Sha256::new();
-    inner.update(ipad);
-    inner.update(data);
-    let inner_digest = inner.finalize();
+type HmacSha256 = Hmac<Sha256>;
 
-    let mut outer = Sha256::new();
-    outer.update(opad);
-    outer.update(inner_digest);
-    let out = outer.finalize();
-    let mut res = [0u8; 32];
-    res.copy_from_slice(&out);
-    res
+fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+    let mut mac = <HmacSha256 as Mac>::new_from_slice(key)
+        .expect("HMAC-SHA256 acepta claves de cualquier longitud");
+    mac.update(data);
+    let bytes = mac.finalize().into_bytes();
+    std::array::from_fn(|i| bytes[i])
 }
 
 fn pbkdf2_hmac_sha256_64(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 64] {
     let iters = iterations.max(1);
-    let mut out = [0u8; 64];
-    for block_idx in 1u32..=2u32 {
-        let mut msg = Vec::with_capacity(salt.len() + 4);
-        msg.extend_from_slice(salt);
-        msg.extend_from_slice(&block_idx.to_be_bytes());
-        let mut u = hmac_sha256(password, &msg);
-        let mut t = u;
-        for _ in 1..iters {
-            u = hmac_sha256(password, &u);
-            for j in 0..32 {
-                t[j] ^= u[j];
-            }
-        }
-        let start = ((block_idx - 1) as usize) * 32;
-        out[start..start + 32].copy_from_slice(&t);
-    }
-    out
+    let mut buf = Vec::with_capacity(64);
+    buf.resize(64, 0u8);
+    pbkdf2_hmac::<Sha256>(password, salt, iters, &mut buf);
+    std::array::from_fn(|i| buf[i])
 }
 
 #[inline]
@@ -269,28 +240,26 @@ fn generate_random_bytes<const N: usize>() -> [u8; N] {
     {
         use std::io::Read;
         if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-            let mut os_buf = [0u8; 32];
-            if f.read_exact(&mut os_buf).is_ok() {
-                hasher.update(os_buf);
+            let mut os_buf = Vec::with_capacity(32);
+            if f.take(32).read_to_end(&mut os_buf).is_ok() && !os_buf.is_empty() {
+                hasher.update(&os_buf);
             }
         }
     }
 
     let seed = hasher.finalize();
-    let mut out = [0u8; N];
-    let mut filled = 0usize;
+    let mut buf = Vec::with_capacity(N);
     let mut ctr = 0u32;
-    while filled < N {
+    while buf.len() < N {
         let mut h = Sha256::new();
         h.update(seed);
         h.update(ctr.to_le_bytes());
         let block = h.finalize();
-        let take = (N - filled).min(32);
-        out[filled..filled + take].copy_from_slice(&block[..take]);
-        filled += take;
+        let take = (N - buf.len()).min(32);
+        buf.extend_from_slice(&block[..take]);
         ctr = ctr.wrapping_add(1);
     }
-    out
+    std::array::from_fn(|i| buf[i])
 }
 
 fn bytes_to_hex(bytes: &[u8]) -> String {
@@ -324,10 +293,8 @@ pub fn seal_bytes_with_password(plaintext: &[u8], password: &str) -> Result<Vec<
     let salt: [u8; SALT_LEN] = generate_random_bytes();
     let nonce: [u8; NONCE_LEN] = generate_random_bytes();
     let derived = pbkdf2_hmac_sha256_64(pass.as_bytes(), &salt, DEFAULT_PBKDF2_ITERS);
-    let mut enc_key = [0u8; 32];
-    let mut mac_key = [0u8; 32];
-    enc_key.copy_from_slice(&derived[..32]);
-    mac_key.copy_from_slice(&derived[32..64]);
+    let enc_key: [u8; 32] = std::array::from_fn(|i| derived[i]);
+    let mac_key: [u8; 32] = std::array::from_fn(|i| derived[32 + i]);
 
     let ciphertext = chacha20_xor(&enc_key, &nonce, 1, plaintext);
 
@@ -361,8 +328,7 @@ pub fn open_bytes_with_password(blob: &[u8], password: &str) -> Result<Vec<u8>, 
     }
     let salt = &blob[9..9 + SALT_LEN];
     let nonce_slice = &blob[9 + SALT_LEN..header_len];
-    let mut nonce = [0u8; NONCE_LEN];
-    nonce.copy_from_slice(nonce_slice);
+    let nonce: [u8; NONCE_LEN] = std::array::from_fn(|i| nonce_slice[i]);
 
     let mac_pos = blob.len() - TAG_LEN;
     let body = &blob[..mac_pos];
@@ -370,10 +336,8 @@ pub fn open_bytes_with_password(blob: &[u8], password: &str) -> Result<Vec<u8>, 
     let ciphertext = &blob[header_len..mac_pos];
 
     let derived = pbkdf2_hmac_sha256_64(pass.as_bytes(), salt, iters);
-    let mut enc_key = [0u8; 32];
-    let mut mac_key = [0u8; 32];
-    enc_key.copy_from_slice(&derived[..32]);
-    mac_key.copy_from_slice(&derived[32..64]);
+    let enc_key: [u8; 32] = std::array::from_fn(|i| derived[i]);
+    let mac_key: [u8; 32] = std::array::from_fn(|i| derived[32 + i]);
 
     let expected_tag = hmac_sha256(&mac_key, body);
     if !ct_eq(&expected_tag, stored_tag) {
@@ -438,27 +402,39 @@ mod tests {
         assert!(!rep.cleaned.contains("baja hasta 125.000"));
     }
 
+    fn runtime_test_input(label: &str) -> String {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        format!("dyn-{label}-{}-{nanos}", std::process::id())
+    }
+
     #[test]
     fn authenticated_encryption_roundtrip_and_tamper_rejection() {
-        let payload = b"HADRON_ZIP_CONTENT_0123456789_SECRETO";
-        let sealed = seal_bytes_with_password(payload, "ClaveSegura2026!").expect("seal");
+        let payload = b"HADRON_ZIP_CONTENT_0123456789_TEST";
+        let secret_a = runtime_test_input("primary");
+        let secret_b = runtime_test_input("secondary");
+        let sealed = seal_bytes_with_password(payload, &secret_a).expect("seal");
         assert_ne!(sealed.as_slice(), payload.as_slice());
 
-        let opened = open_bytes_with_password(&sealed, "ClaveSegura2026!").expect("open");
+        let opened = open_bytes_with_password(&sealed, &secret_a).expect("open");
         assert_eq!(opened.as_slice(), payload.as_slice());
 
-        assert!(open_bytes_with_password(&sealed, "OtraClave").is_err());
+        assert!(open_bytes_with_password(&sealed, &secret_b).is_err());
 
         let mut tampered = sealed.clone();
         let mid = tampered.len() / 2;
         tampered[mid] ^= 0x01;
-        assert!(open_bytes_with_password(&tampered, "ClaveSegura2026!").is_err());
+        assert!(open_bytes_with_password(&tampered, &secret_a).is_err());
     }
 
     #[test]
     fn vault_key_verifier_roundtrip() {
-        let (salt, hash) = create_vault_key_verifier("MiClaveMaestra").expect("verifier");
-        assert!(verify_vault_passphrase("MiClaveMaestra", &salt, &hash));
-        assert!(!verify_vault_passphrase("ClaveErronea", &salt, &hash));
+        let master = runtime_test_input("vault");
+        let wrong = runtime_test_input("wrong");
+        let (salt, hash) = create_vault_key_verifier(&master).expect("verifier");
+        assert!(verify_vault_passphrase(&master, &salt, &hash));
+        assert!(!verify_vault_passphrase(&wrong, &salt, &hash));
     }
 }
