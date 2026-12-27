@@ -7,8 +7,20 @@
   'use strict';
 
   const MODAL_ID = 'hadronScraperQueueModal';
+  const DOCK_ID = 'hadronScraperDownloadDock';
   let listenersBound = false;
   let lastQueueSnapshot = null;
+  let dockCollapsed = false;
+  let dockDismissed = false;
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
 
   function isDesktopTauri() {
     if (typeof window === 'undefined') return false;
@@ -93,7 +105,7 @@
     } catch (_) {}
   }
 
-  function goToLocalPortfolio() {
+  function goToLocalPortfolio(code) {
     const modal = document.getElementById(MODAL_ID);
     if (modal) {
       modal.classList.add('hidden');
@@ -104,6 +116,172 @@
     } else {
       const propBtn = document.querySelector('.main-tab-btn[data-main-tab="propiedades"]');
       if (propBtn) propBtn.click();
+    }
+    if (code && window.HadronApp && window.HadronApp.state && Array.isArray(window.HadronApp.state.properties)) {
+      const target = window.HadronApp.state.properties.find(
+        (p) => p && String(p.code || '').toUpperCase() === String(code).toUpperCase()
+      );
+      if (target && target.id) {
+        window.HadronApp.state.selectedId = target.id;
+        if (typeof window.HadronApp.renderAll === 'function') window.HadronApp.renderAll();
+      }
+    }
+  }
+
+  function buildItemStatusBadge(it) {
+    const code = escapeHtml(it.code || '');
+    const photosCount = Number(it.photos_count || 0);
+    const photosTotal = Number(it.photos_total || 0);
+    const photosStatus = String(it.photos_status || '');
+
+    if (it.status === 'active') {
+      return '<span class="px-1.5 py-0.5 rounded bg-[#0a84ff]/20 text-[#64d2ff] text-[10px] font-bold">En pantalla</span>';
+    }
+    if (it.status === 'captured') {
+      if (photosStatus === 'downloading') {
+        const ratio = photosTotal > 0 ? `${photosCount}/${photosTotal}` : `${photosCount}`;
+        return `<span class="px-1.5 py-0.5 rounded bg-[#0a84ff]/20 text-[#64d2ff] text-[10px] font-bold inline-flex items-center gap-1"><span class="inline-block w-1.5 h-1.5 rounded-full bg-[#64d2ff] animate-pulse"></span>${code ? code + ' · ' : ''}Descargando fotos (${ratio})</span>`;
+      }
+      const photoTxt = photosCount > 0 ? `${photosCount} fotos` : 'sin fotos';
+      return `<span class="px-1.5 py-0.5 rounded bg-[#30d158]/20 text-[#30d158] text-[10px] font-bold">✓ Lista ${code ? code + ' · ' : ''}(${photoTxt})</span>`;
+    }
+    if (it.status === 'skipped') {
+      return '<span class="px-1.5 py-0.5 rounded bg-[#ff9f0a]/20 text-[#ff9f0a] text-[10px]">Saltada</span>';
+    }
+    if (it.status === 'error') {
+      return '<span class="px-1.5 py-0.5 rounded bg-[#ff453a]/20 text-[#ff6961] text-[10px]">Error</span>';
+    }
+    return '<span class="px-1.5 py-0.5 rounded bg-white/10 text-[#aeaeb2] text-[10px]">Pendiente</span>';
+  }
+
+  function ensureDownloadDock() {
+    let dock = document.getElementById(DOCK_ID);
+    if (dock) return dock;
+
+    dock = document.createElement('aside');
+    dock.id = DOCK_ID;
+    dock.className = 'fixed bottom-4 right-4 z-[58] w-[360px] max-w-[calc(100vw-2rem)] hidden rounded-2xl border border-white/15 bg-[#1c1c1e]/95 backdrop-blur-xl shadow-2xl text-white overflow-hidden';
+    dock.innerHTML = `
+      <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-white/[0.04] border-b border-white/10">
+        <div class="min-w-0 flex items-center gap-2">
+          <span id="dockScraperDot" class="w-2 h-2 rounded-full bg-[#30d158] shrink-0"></span>
+          <span id="dockScraperTitle" class="text-xs font-semibold truncate">Cola de Descarga Web</span>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button id="btnDockOpenModal" type="button" class="px-2 py-0.5 rounded text-[10px] font-medium bg-white/10 hover:bg-white/15 text-[#d1d1d6]" title="Abrir ventana de cola">Ver cola</button>
+          <button id="btnDockToggle" type="button" class="px-1.5 py-0.5 rounded text-xs text-[#aeaeb2] hover:text-white" title="Minimizar / expandir">▾</button>
+          <button id="btnDockDismiss" type="button" class="px-1.5 py-0.5 rounded text-xs text-[#aeaeb2] hover:text-white" title="Ocultar panel">×</button>
+        </div>
+      </div>
+      <div id="dockScraperBody" class="p-3 space-y-2">
+        <div class="flex items-center justify-between text-[11px] text-[#aeaeb2]">
+          <span id="dockScraperSub" class="truncate">Preparando...</span>
+          <span id="dockScraperPct" class="font-mono-code text-[#64d2ff] shrink-0 ml-2">0%</span>
+        </div>
+        <div class="w-full h-1.5 bg-black/50 rounded-full overflow-hidden">
+          <div id="dockScraperBar" class="h-full bg-[#30d158] transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <div id="dockScraperItems" class="max-h-48 overflow-y-auto space-y-1.5 pr-0.5"></div>
+      </div>
+    `;
+    document.body.appendChild(dock);
+
+    dock.querySelector('#btnDockOpenModal').addEventListener('click', openScraperModal);
+    dock.querySelector('#btnDockToggle').addEventListener('click', () => {
+      dockCollapsed = !dockCollapsed;
+      const body = dock.querySelector('#dockScraperBody');
+      const btn = dock.querySelector('#btnDockToggle');
+      if (body) body.classList.toggle('hidden', dockCollapsed);
+      if (btn) btn.textContent = dockCollapsed ? '▴' : '▾';
+    });
+    dock.querySelector('#btnDockDismiss').addEventListener('click', () => {
+      dockDismissed = true;
+      dock.classList.add('hidden');
+    });
+
+    return dock;
+  }
+
+  function renderDownloadDock(snap) {
+    if (!isDesktopTauri() || !snap) return;
+    const items = Array.isArray(snap.items) ? snap.items : [];
+    const dock = ensureDownloadDock();
+    if (!items.length) {
+      dock.classList.add('hidden');
+      return;
+    }
+    const downloading = Number(snap.downloading_photos_count || 0) || items.filter((i) => i.photos_status === 'downloading').length;
+    const isBusy = Boolean(snap.active) || downloading > 0;
+    if (isBusy) dockDismissed = false;
+    if (dockDismissed && !isBusy) {
+      dock.classList.add('hidden');
+      return;
+    }
+
+    dock.classList.remove('hidden');
+
+    const total = items.length;
+    const captured = items.filter((i) => i.status === 'captured').length;
+    const finished = items.filter((i) =>
+      (i.status === 'captured' && i.photos_status !== 'downloading') || i.status === 'skipped' || i.status === 'error'
+    ).length;
+    const pct = total > 0 ? Math.round((finished / total) * 100) : 0;
+
+    const dotEl = dock.querySelector('#dockScraperDot');
+    const titleEl = dock.querySelector('#dockScraperTitle');
+    const subEl = dock.querySelector('#dockScraperSub');
+    const pctEl = dock.querySelector('#dockScraperPct');
+    const barEl = dock.querySelector('#dockScraperBar');
+    const listEl = dock.querySelector('#dockScraperItems');
+
+    if (dotEl) {
+      dotEl.className = isBusy
+        ? 'w-2 h-2 rounded-full bg-[#0a84ff] animate-pulse shrink-0'
+        : 'w-2 h-2 rounded-full bg-[#30d158] shrink-0';
+    }
+    if (titleEl) {
+      titleEl.textContent = isBusy
+        ? (downloading > 0 ? `Descargando fotos HD (${downloading} en curso)` : 'Captura web en progreso')
+        : `Descarga completa (${captured} lista${captured === 1 ? '' : 's'})`;
+    }
+    if (subEl) {
+      subEl.textContent = isBusy
+        ? `${finished} de ${total} listas · podés seguir trabajando`
+        : `Todas las fichas y fotos HD terminaron de cargarse`;
+    }
+    if (pctEl) pctEl.textContent = `${finished}/${total}`;
+    if (barEl) {
+      barEl.style.width = `${pct}%`;
+      barEl.className = isBusy
+        ? 'h-full bg-[#0a84ff] transition-all duration-300'
+        : 'h-full bg-[#30d158] transition-all duration-300';
+    }
+
+    if (listEl) {
+      listEl.innerHTML = items.map((it) => {
+        const canOpen = it.status === 'captured' && it.code;
+        const label = escapeHtml(it.address || it.url || '');
+        const portal = escapeHtml(it.portal || 'Web');
+        const codeAttr = canOpen ? ` data-open-code="${escapeHtml(it.code)}"` : '';
+        const hoverCls = canOpen ? ' cursor-pointer hover:bg-white/[0.08] hover:border-white/20 transition-colors' : '';
+        return `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-[11px]${hoverCls}"${codeAttr} title="${canOpen ? 'Abrir ficha en cartera' : label}">
+            <div class="min-w-0 flex items-center gap-1.5">
+              <span class="font-mono-code text-[#8e8e93] shrink-0">#${(it.index || 0) + 1}</span>
+              <span class="font-semibold text-[#64d2ff] shrink-0">${portal}</span>
+              <span class="truncate text-[#d1d1d6]">${label}</span>
+            </div>
+            <div class="shrink-0">${buildItemStatusBadge(it)}</div>
+          </div>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('[data-open-code]').forEach((row) => {
+        row.addEventListener('click', () => {
+          const code = row.getAttribute('data-open-code');
+          if (code) goToLocalPortfolio(code);
+        });
+      });
     }
   }
 
@@ -119,7 +297,7 @@
         <div class="flex items-center justify-between border-b border-white/10 pb-3">
           <div>
             <div class="text-[10.5px] font-bold uppercase tracking-wider text-[#64d2ff]">Captura Directa desde Portales · Escritorio</div>
-            <h3 class="text-base font-semibold text-white mt-0.5">Cola Multi-URL 1 a 1 (ZonaProp, ArgenProp, MercadoLibre, Propia)</h3>
+            <h3 class="text-base font-semibold text-white mt-0.5">Cola Multi-URL 1 a 1 (ZonaProp, ArgenProp, Adinco, MercadoLibre, Propia)</h3>
           </div>
           <button id="btnCloseScraperModal" type="button" class="text-[#98989d] hover:text-white text-xl font-bold px-2">×</button>
         </div>
@@ -251,6 +429,8 @@
       btnStart.disabled = true;
       btnStart.textContent = 'Abriendo ventana...';
       try {
+        dockDismissed = false;
+        dockCollapsed = false;
         const res = await fetch('/api/scraper/start', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -284,6 +464,8 @@
 
   function renderQueueStatus(snap) {
     lastQueueSnapshot = snap;
+    renderDownloadDock(snap);
+
     const modal = document.getElementById(MODAL_ID);
     if (!modal || !snap) return;
 
@@ -306,32 +488,43 @@
     else btnStop.classList.add('hidden');
 
     const total = items.length;
-    const done = items.filter((i) => i.status === 'captured' || i.status === 'skipped').length;
+    const downloading = Number(snap.downloading_photos_count || 0) || items.filter((i) => i.photos_status === 'downloading').length;
+    const done = items.filter((i) =>
+      (i.status === 'captured' && i.photos_status !== 'downloading') || i.status === 'skipped' || i.status === 'error'
+    ).length;
     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
     barEl.style.width = pct + '%';
     counterEl.textContent = `${done} / ${total} (${pct}%)`;
-    summaryEl.textContent = snap.active
-      ? `Capturando en ventana aislada (${snap.captured_count || 0} guardadas)`
-      : `Cola finalizada: ${snap.captured_count || 0} guardadas · ${snap.skipped_count || 0} saltadas`;
+    if (snap.active) {
+      summaryEl.textContent = `Capturando en ventana aislada (${snap.captured_count || 0} guardadas${downloading > 0 ? ` · ${downloading} bajando fotos` : ''})`;
+    } else if (downloading > 0) {
+      summaryEl.textContent = `Descargando fotos HD en segundo plano (${downloading} pendiente${downloading === 1 ? '' : 's'})...`;
+    } else {
+      summaryEl.textContent = `Cola finalizada: ${snap.captured_count || 0} listas · ${snap.skipped_count || 0} saltadas`;
+    }
 
     itemsEl.innerHTML = items.map((it) => {
-      let badge = '<span class="px-1.5 py-0.5 rounded bg-white/10 text-[#aeaeb2] text-[10px]">Pendiente</span>';
-      if (it.status === 'active') badge = '<span class="px-1.5 py-0.5 rounded bg-[#0a84ff]/20 text-[#64d2ff] text-[10px] font-bold">En pantalla</span>';
-      else if (it.status === 'captured') badge = `<span class="px-1.5 py-0.5 rounded bg-[#30d158]/20 text-[#30d158] text-[10px] font-bold">Guardada ${it.code || ''} (${it.photos_count || 0} fotos)</span>`;
-      else if (it.status === 'skipped') badge = '<span class="px-1.5 py-0.5 rounded bg-[#ff9f0a]/20 text-[#ff9f0a] text-[10px]">Saltada</span>';
-      else if (it.status === 'error') badge = '<span class="px-1.5 py-0.5 rounded bg-[#ff453a]/20 text-[#ff6961] text-[10px]">Error</span>';
-
+      const canOpen = it.status === 'captured' && it.code;
+      const codeAttr = canOpen ? ` data-open-code="${escapeHtml(it.code)}"` : '';
+      const hoverCls = canOpen ? ' cursor-pointer hover:bg-white/[0.08]' : '';
       return `
-        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-[11px]">
+        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-[11px]${hoverCls}"${codeAttr}>
           <div class="min-w-0 flex items-center gap-2">
             <span class="font-mono-code text-[#8e8e93]">#${(it.index || 0) + 1}</span>
-            <span class="font-semibold text-[#64d2ff] shrink-0">${it.portal || 'Web'}</span>
-            <span class="truncate text-[#d1d1d6]">${it.address || it.url}</span>
+            <span class="font-semibold text-[#64d2ff] shrink-0">${escapeHtml(it.portal || 'Web')}</span>
+            <span class="truncate text-[#d1d1d6]">${escapeHtml(it.address || it.url)}</span>
           </div>
-          <div class="shrink-0">${badge}</div>
+          <div class="shrink-0">${buildItemStatusBadge(it)}</div>
         </div>
       `;
     }).join('');
+
+    itemsEl.querySelectorAll('[data-open-code]').forEach((row) => {
+      row.addEventListener('click', () => {
+        const code = row.getAttribute('data-open-code');
+        if (code) goToLocalPortfolio(code);
+      });
+    });
   }
 
   function openScraperModal() {
@@ -361,8 +554,11 @@
       if (finishedWithCaptures) {
         await hotRefreshPortfolio(null);
         goToLocalPortfolio();
+        const downloading = Number(snap.downloading_photos_count || 0);
         notifyUser(
-          `Captura finalizada (${snap.captured_count} propiedad/es en cartelera). Las fotos HD terminan de cargarse en segundo plano.`,
+          downloading > 0
+            ? `Captura finalizada (${snap.captured_count} propiedad/es). Podés seguir el progreso de las fotos HD en la cola inferior derecha.`
+            : `Captura finalizada (${snap.captured_count} propiedad/es listas en cartera).`,
           'success'
         );
       }
@@ -400,6 +596,16 @@
       }
     }
     bindTauriEvents();
+    if (isDesktopTauri()) {
+      fetch('/api/scraper/status')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((snap) => {
+          if (snap && Array.isArray(snap.items) && snap.items.length > 0 && (snap.active || snap.downloading_photos_count > 0)) {
+            renderQueueStatus(snap);
+          }
+        })
+        .catch(() => {});
+    }
   }
 
   if (typeof window !== 'undefined') {

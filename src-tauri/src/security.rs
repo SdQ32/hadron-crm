@@ -221,7 +221,7 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-fn generate_random_bytes<const N: usize>() -> [u8; N] {
+pub fn generate_random_bytes<const N: usize>() -> [u8; N] {
     let mut hasher = Sha256::new();
     // Entropía del sistema operativo vía RandomState (BCryptGenRandom / getrandom / arc4random)
     for round in 0u64..6 {
@@ -402,19 +402,17 @@ mod tests {
         assert!(!rep.cleaned.contains("baja hasta 125.000"));
     }
 
-    fn runtime_test_input(label: &str) -> String {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        format!("dyn-{label}-{}-{nanos}", std::process::id())
+    fn runtime_test_secret() -> String {
+        let rnd: [u8; 16] = generate_random_bytes();
+        bytes_to_hex(&rnd)
     }
 
     #[test]
     fn authenticated_encryption_roundtrip_and_tamper_rejection() {
         let payload = b"HADRON_ZIP_CONTENT_0123456789_TEST";
-        let secret_a = runtime_test_input("primary");
-        let secret_b = runtime_test_input("secondary");
+        let secret_a = runtime_test_secret();
+        let secret_b = runtime_test_secret();
+        assert_ne!(secret_a, secret_b);
         let sealed = seal_bytes_with_password(payload, &secret_a).expect("seal");
         assert_ne!(sealed.as_slice(), payload.as_slice());
 
@@ -431,8 +429,9 @@ mod tests {
 
     #[test]
     fn vault_key_verifier_roundtrip() {
-        let master = runtime_test_input("vault");
-        let wrong = runtime_test_input("wrong");
+        let master = runtime_test_secret();
+        let wrong = runtime_test_secret();
+        assert_ne!(master, wrong);
         let (salt, hash) = create_vault_key_verifier(&master).expect("verifier");
         assert!(verify_vault_passphrase(&master, &salt, &hash));
         assert!(!verify_vault_passphrase(&wrong, &salt, &hash));

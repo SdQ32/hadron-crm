@@ -4,7 +4,7 @@
 //! y convenciones de carpetas para evitar "números mágicos" dispersos en el código.
 
 /// Versión actual del aplicativo (SemVer + canal nightly cuando aplica).
-pub const APP_VERSION: &str = "1.6.2-nightly.5";
+pub const APP_VERSION: &str = "1.6.2-nightly.6";
 
 /// Devuelve `true` cuando la compilación corresponde al canal Nightly (`-nightly`).
 pub fn is_nightly_build() -> bool {
@@ -28,6 +28,12 @@ pub const WORKSPACE_POINTER_STABLE: &str = "workspace_path.txt";
 
 /// Puntero de ruta de workspace aislado para compilaciones Nightly.
 pub const WORKSPACE_POINTER_NIGHTLY: &str = "workspace_path_nightly.txt";
+
+/// Registro histórico de todas las carpetas de datos creadas/usadas en Stable (para desinstalación limpia).
+pub const KNOWN_WORKSPACES_STABLE: &str = "known_workspaces.txt";
+
+/// Registro histórico de todas las carpetas de datos creadas/usadas en Nightly (para desinstalación limpia).
+pub const KNOWN_WORKSPACES_NIGHTLY: &str = "known_workspaces_nightly.txt";
 
 /// Nombre efectivo de la carpeta de datos por defecto según el canal (Stable vs Nightly).
 pub fn default_workspace_folder_name() -> &'static str {
@@ -53,6 +59,15 @@ pub fn workspace_pointer_file_name() -> &'static str {
         WORKSPACE_POINTER_NIGHTLY
     } else {
         WORKSPACE_POINTER_STABLE
+    }
+}
+
+/// Nombre efectivo del registro de carpetas conocidas según el canal (Stable vs Nightly).
+pub fn known_workspaces_file_name() -> &'static str {
+    if is_nightly_build() {
+        KNOWN_WORKSPACES_NIGHTLY
+    } else {
+        KNOWN_WORKSPACES_STABLE
     }
 }
 

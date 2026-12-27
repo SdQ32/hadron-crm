@@ -70,7 +70,7 @@ body.hadron-mobile .hadron-crm-modal-backdrop {
   font-weight: 600;
   color: var(--text-secondary, #98989d);
 }
-.hadron-crm-modal-slot form input,
+.hadron-crm-modal-slot form input:not([type="checkbox"]):not([type="radio"]),
 .hadron-crm-modal-slot form select {
   width: 100% !important;
   min-height: 36px;

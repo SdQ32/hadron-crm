@@ -18,3 +18,8 @@ Guía técnica para implementar cambios, depurar fallos y cerrar versiones en HA
 - Retrocompatibilidad: `#[serde(default)]` en structs Rust nuevos; volcar/hidratar `spell_custom_dict`.
 - Higiene GPL v3.0: cero datos privados hardcodeados; depurar código obsoleto al migrar arquitecturas.
 - SemVer sincronizado (solo al empaquetar): `Cargo.toml`, `tauri.conf.json`, `constants.rs`, `src-web/index.html`, `CHANGELOG.md`.
+
+## Comandos para el desarrollador (cero suposiciones de entorno)
+- **Nunca asumir herramientas instaladas en la PC** (`cargo`, `rustc`, `node`, `npm`, `python`, `java`, `gradle`, etc.) al pedirle al desarrollador que ejecute comandos.
+- **Priorizar GitHub Actions CI** para compilar, correr tests y validar CodeQL en la nube.
+- Si hace falta sugerir un comando local opcional, aclarar que es **opcional**, indicar en qué carpeta correrlo, cómo comprobar si la herramienta está instalada y ofrecer el flujo por GitHub Actions (o cómo instalarla) como alternativa directa.

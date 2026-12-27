@@ -16,7 +16,6 @@ use chrono::Local;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -301,19 +300,13 @@ pub fn resolve_active_profile_root(
     Ok((root, entry, locked))
 }
 
-/// Genera un código de recuperación legible de un solo uso (`HADRON-XXXX-XXXX-XXXX`).
+/// Genera un código de recuperación legible de un solo uso (`HADRON-XXXX-XXXX-XXXX`)
+/// usando entropía aleatoria del sistema operativo sin semillas ni literales fijos.
 pub fn generate_recovery_code() -> String {
-    let seed_str = format!(
-        "HADRON_RECOVERY_{}_{:?}",
-        Local::now().timestamp_nanos_opt().unwrap_or(0),
-        std::process::id()
-    );
-    let (salt_hex, check_hex) =
-        create_vault_key_verifier(&seed_str).unwrap_or_else(|_| ("a1b2c3d4".into(), "e5f60718".into()));
-    let digest = Sha256::digest(format!("{salt_hex}:{check_hex}").as_bytes());
+    let rnd: [u8; 16] = crate::security::generate_random_bytes();
     const ALPHABET: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
     let mut chars: Vec<char> = Vec::with_capacity(12);
-    for b in digest.iter().take(12) {
+    for b in rnd.iter().take(12) {
         chars.push(ALPHABET[(*b as usize) % ALPHABET.len()] as char);
     }
     format!(
@@ -677,16 +670,20 @@ mod tests {
         fs::write(dir.join("notas/nota1.md"), b"# Nota secreta").unwrap();
         fs::write(dir.join("propiedades/P1/fotos/f1.jpg"), b"\xFF\xD8\xFFDEMO").unwrap();
 
-        let sealed = seal_profile_vault(&dir, "ClavePerfil2026!").expect("seal");
+        let pass_ok = bytes_to_hex(&crate::security::generate_random_bytes::<16>());
+        let pass_bad = bytes_to_hex(&crate::security::generate_random_bytes::<16>());
+        assert_ne!(pass_ok, pass_bad);
+
+        let sealed = seal_profile_vault(&dir, &pass_ok).expect("seal");
         assert_eq!(sealed, 3);
         assert!(!dir.join("cartera.db").exists());
         assert!(dir.join("cartera.db.henc").exists());
 
         // Contraseña incorrecta debe fallar sin tocar archivos
-        assert!(unseal_profile_vault(&dir, "Incorrecta").is_err());
+        assert!(unseal_profile_vault(&dir, &pass_bad).is_err());
         assert!(dir.join("cartera.db.henc").exists());
 
-        let unsealed = unseal_profile_vault(&dir, "ClavePerfil2026!").expect("unseal");
+        let unsealed = unseal_profile_vault(&dir, &pass_ok).expect("unseal");
         assert_eq!(unsealed, 3);
         assert_eq!(fs::read(dir.join("cartera.db")).unwrap(), b"SQLITE_DUMMY_CONTENT");
         assert_eq!(fs::read(dir.join("notas/nota1.md")).unwrap(), b"# Nota secreta");

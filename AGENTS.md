@@ -15,6 +15,7 @@
 - **Aislamiento de canales**: Stable (`GestionInmobiliaria_Datos`) vs Nightly (`GestionInmobiliaria_Datos_nightly`) en `constants.rs`.
 - **Desktop intocable (`>= 1024px`)**: todo ajuste móvil va encapsulado bajo `html[data-viewport="mobile"]` en `hadron_mobile.css`.
 - **Rust sin `rustc` local**: revisar `E0597` (guardar `match *.lock()` en `let res = ...; res`), `E0716`, `E0063` (campos de structs) y aridad en `#[cfg(test)]`.
+- **Cero suposiciones de entorno local**: nunca asumir que el desarrollador tiene instalados `cargo`, `node`, `python`, `gradle` u otras herramientas al pedirle ejecutar comandos; priorizar GitHub Actions CI para compilar/testear y aclarar siempre los prerequisitos si se sugiere un comando local opcional.
 
 ## 3. Mapa de Saltos por Módulo (Archivo → Responsabilidad)
 

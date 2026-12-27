@@ -169,7 +169,10 @@ pub fn cmd_profiles_select(
 
     if entry.encrypted {
         if !crate::profiles::is_profile_unlocked_in_ram(&entry.id) {
-            let input_secret = password.unwrap_or_default();
+            let input_secret = password
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "Ingresá la contraseña o el código de recuperación del perfil.".to_string())?;
             let real_pass = crate::profiles::verify_profile_secret(&entry, &input_secret)?;
             crate::profiles::unseal_profile_vault(&prof_root, &real_pass)?;
             crate::profiles::mark_session_unlocked(&entry.id, Some(real_pass));
@@ -313,9 +316,10 @@ pub fn cmd_profiles_set_password(
     if was_encrypted {
         let cur = current_password
             .clone()
-            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
             .or_else(|| crate::profiles::get_unlocked_password_in_ram(target_id))
-            .unwrap_or_default();
+            .ok_or_else(|| "Ingresá la contraseña actual del perfil para continuar.".to_string())?;
         let verified_old = crate::profiles::verify_profile_secret(&reg.profiles[idx], &cur)?;
         if !crate::profiles::is_profile_unlocked_in_ram(target_id) {
             crate::profiles::unseal_profile_vault(&prof_root, &verified_old)?;

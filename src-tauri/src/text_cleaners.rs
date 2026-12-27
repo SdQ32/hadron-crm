@@ -56,7 +56,7 @@ pub fn deconcatenate_real_estate_text(raw: &str) -> String {
     let fixed_phrases = cached_regex(r"(?i)Acondicionador\s+de\s*\|\s*aire")
         .replace_all(&norm, "Acondicionador de aire")
         .to_string();
-    const KEYS_PAT: &str = r"(?:Superficies\s+y\s+medidas|Superficie\s+y\s+medidas|Superficies|Superficie\s+total|Superficie\s+cubierta|Superficie\s+semicubierta|Superficie\s+descubierta|Superficie\s+terreno|Superficie\s+del\s+terreno|Superficie\s+del\s+lote|Superficie\s+exclusiva|Superficie\s+com[uú]n|Sup\.\s*total|Sup\.\s*cubierta|Sup\.\s*semicubierta|Sup\.\s*descubierta|Sup\.\s*terreno|Sup\.\s*lote|Medidas\s+del\s+terreno|Medida\s+del\s+terreno|Medidas\s+del\s+lote|Fondo\s+libre|Frente\s+y\s+fondo|Dormitorio/s|Dormitorios|Ba[nñ]o/s|Ba[nñ]os|Toilette/s|Toilettes|Ambiente/s|Ambientes|Cochera/s|Cocheras|Antig[uü]edad|Cant\.\s*plantas|Cantidad\s+de\s+plantas|Orientaci[oó]n|Disposici[oó]n|Luminosidad|Apto\s+cr[eé]dito|Apto\s+prof\.?|Apto\s+profesional|Estado\s*:|Agua\s+caliente|Calefacci[oó]n)";
+    const KEYS_PAT: &str = r"(?:Superficies\s+y\s+medidas|Superficie\s+y\s+medidas|Superficies|Superficie\s+total|Superficie\s+cubierta|Superficie\s+semicubierta|Superficie\s+descubierta|Superficie\s+terreno|Superficie\s+del\s+terreno|Superficie\s+del\s+lote|Superficie\s+de\s+lote|Superficie\s+exclusiva|Superficie\s+propia|Superficie\s+construida|Superficie\s+edificada|Superficie\s+[uú]til|Superficie\s+com[uú]n|Sup\.\s*total|Sup\.\s*cubierta|Sup\.\s*semicubierta|Sup\.\s*descubierta|Sup\.\s*terreno|Sup\.\s*lote|Medidas\s+del\s+terreno|Medida\s+del\s+terreno|Medidas\s+del\s+lote|Medida\s+frente|Medida\s+fondo|Metros\s+de\s+frente|Metros\s+de\s+fondo|Largo\s+del\s+terreno|Ancho\s+del\s+terreno|Frente\s+del\s+terreno|Fondo\s+del\s+terreno|Fondo\s+libre|Frente\s+y\s+fondo|Frente\s*:|Fondo\s*:|Largo\s*:|Ancho\s*:|Dormitorio/s|Dormitorios|Ba[nñ]o/s|Ba[nñ]os|Toilette/s|Toilettes|Ambiente/s|Ambientes|Cochera/s|Cocheras|Antig[uü]edad|Cant\.\s*plantas|Cantidad\s+de\s+plantas|Orientaci[oó]n|Disposici[oó]n|Luminosidad|Apto\s+cr[eé]dito|Acepta\s+permuta|Permuta\s*:|Apto\s+prof\.?|Apto\s+profesional|Estado\s*:|Agua\s+caliente|Calefacci[oó]n)";
     static RE1: OnceLock<Regex> = OnceLock::new();
     static RE2: OnceLock<Regex> = OnceLock::new();
     static RE3: OnceLock<Regex> = OnceLock::new();
@@ -89,6 +89,8 @@ fn is_surface_header(low: &str) -> bool {
             | "superficie y medidas"
             | "medidas"
             | "dimensiones"
+            | "medidas del terreno"
+            | "medidas del lote"
     )
 }
 
@@ -109,20 +111,169 @@ fn is_non_surface_header(low: &str) -> bool {
 }
 
 fn is_surface_measurement_line(low: &str) -> bool {
-    low.starts_with("sup.")
+    if low.starts_with("sup.")
         || low.starts_with("sup ")
         || low.starts_with("superficie")
         || low.starts_with("fondo libre")
+        || low.starts_with("fondo del terreno")
+        || low.starts_with("frente del terreno")
+        || low.starts_with("largo del terreno")
+        || low.starts_with("ancho del terreno")
         || low.starts_with("medida del terreno")
         || low.starts_with("medidas del terreno")
         || low.starts_with("medidas del lote")
         || low.starts_with("medida del lote")
+        || low.starts_with("medida frente")
+        || low.starts_with("medida fondo")
+        || low.starts_with("metros de frente")
+        || low.starts_with("metros de fondo")
         || low.starts_with("frente:")
         || low.starts_with("frente ")
         || low.starts_with("fondo:")
+        || low.starts_with("fondo ")
+        || low.starts_with("largo:")
+        || low.starts_with("largo ")
+        || low.starts_with("ancho:")
+        || low.starts_with("ancho ")
         || low.starts_with("terreno:")
         || low.starts_with("lote:")
         || low.starts_with("dimensiones:")
+        || low.starts_with("medidas:")
+    {
+        return true;
+    }
+    if cached_regex(r"(?i)\b\d+(?:[.,]\d+)?\s*(?:m²|m2|ha|hect[aá]reas?)\b").is_match(low) {
+        return true;
+    }
+    if cached_regex(r"(?i)\b\d+(?:[.,]\d+)?\s*(?:m|mts?|metros?)?\s*[x×]\s*\d+(?:[.,]\d+)?\s*(?:m|mts?|metros?)?\b").is_match(low)
+        && (low.contains("terreno") || low.contains("lote") || low.contains("frente") || low.contains("fondo") || low.contains("medida") || low.contains("m") || low.len() <= 28)
+    {
+        return true;
+    }
+    false
+}
+
+/// Enriquecimiento inteligente de superficies y medidas desde la descripción.
+/// - Detecta medidas lineales explícitas (frente/ancho, fondo/largo, `X x Y m`).
+/// - Detecta superficies etiquetadas (total, cubierta, semicubierta, descubierta, terreno/lote).
+/// - Si la descripción menciona una superficie numérica (ej. `300m2` / `300 m²`) sin especificar tipo
+///   o que no coincide con los valores ya cargados, la agrega advertida con `??` para verificación.
+pub fn enrich_surfaces_with_description_measurements(current_surfaces: &str, description: &str) -> String {
+    let desc_norm = normalize_m2_breaks(description);
+    if desc_norm.trim().is_empty() {
+        return current_surfaces.to_string();
+    }
+    let mut out: Vec<String> = current_surfaces
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    let mut existing_nums: HashSet<String> = HashSet::new();
+    let num_re = cached_regex(r"\d+(?:[.,]\d+)?");
+    for ln in &out {
+        for m in num_re.find_iter(ln) {
+            existing_nums.insert(m.as_str().replace(',', "."));
+        }
+    }
+    let existing_low = out.join("\n").to_lowercase();
+    let mut added_keys: HashSet<String> = HashSet::new();
+
+    // 1. Medidas de terreno `X x Y` en la descripción (ej. "lote de 10 x 30 m", "terreno 8,66 x 25")
+    let has_dims = existing_low.contains(" x ")
+        || existing_low.contains("×")
+        || (existing_low.contains("frente") && existing_low.contains("fondo"))
+        || (existing_low.contains("ancho") && existing_low.contains("largo"));
+    if !has_dims {
+        let dim_re = cached_regex(
+            r"(?i)(?:terreno|lote|medidas?|frente\s*(?:y|x)\s*fondo|mide|de)\s*(?:de\s+)?(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)?\s*[x×]\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)?\b",
+        );
+        if let Some(cap) = dim_re.captures(&desc_norm) {
+            let a = cap[1].trim();
+            let b = cap[2].trim();
+            let av = a.replace(',', ".").parse::<f64>().unwrap_or(0.0);
+            let bv = b.replace(',', ".").parse::<f64>().unwrap_or(0.0);
+            if av >= 3.0 && bv >= 4.0 && av <= 500.0 && bv <= 500.0 {
+                let line = format!("Medidas del terreno: {a} x {b} m");
+                if added_keys.insert(line.to_lowercase()) {
+                    out.push(line);
+                }
+                existing_nums.insert(a.replace(',', "."));
+                existing_nums.insert(b.replace(',', "."));
+            }
+        }
+    }
+
+    // 2. Frente / Ancho y Fondo / Largo explícitos en descripción
+    if !existing_low.contains("frente") && !existing_low.contains("ancho") {
+        let frente_re = cached_regex(
+            r"(?i)(?:(?:frente|ancho)(?:\s+de|\s*[:=])\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)\b|\b(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)\s+de\s+(?:frente|ancho)\b)",
+        );
+        if let Some(cap) = frente_re.captures(&desc_norm) {
+            if let Some(m) = cap.get(1).or_else(|| cap.get(2)) {
+                let val = m.as_str().trim();
+                let line = format!("Frente / Ancho: {val} m");
+                if added_keys.insert(line.to_lowercase()) {
+                    out.push(line);
+                }
+            }
+        }
+    }
+    if !existing_low.contains("fondo") && !existing_low.contains("largo") {
+        let fondo_re = cached_regex(
+            r"(?i)(?:(?:fondo|largo)(?:\s+de|\s*[:=])\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)\b|\b(\d{1,3}(?:[.,]\d{1,2})?)\s*(?:m|mts?|metros?)\s+de\s+(?:fondo|largo)\b)",
+        );
+        if let Some(cap) = fondo_re.captures(&desc_norm) {
+            if let Some(m) = cap.get(1).or_else(|| cap.get(2)) {
+                let val = m.as_str().trim();
+                let line = format!("Fondo / Largo: {val} m");
+                if added_keys.insert(line.to_lowercase()) {
+                    out.push(line);
+                }
+            }
+        }
+    }
+
+    // 3. Superficies en m² mencionadas en la descripción (etiquetadas o dudosas marcadas con `??`)
+    let m2_re = cached_regex(r"(?i)([^\n.;,]{0,42})\b(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:m²|m2|metros?\s+cuadrados?)\b([^\n.;,]{0,32})");
+    for cap in m2_re.captures_iter(&desc_norm) {
+        let before = cap.get(1).map(|m| m.as_str()).unwrap_or("").to_lowercase();
+        let num_raw = cap.get(2).map(|m| m.as_str()).unwrap_or("").trim();
+        let after = cap.get(3).map(|m| m.as_str()).unwrap_or("").to_lowercase();
+        let norm_num = num_raw.replace(',', ".");
+        let parsed_val = norm_num.parse::<f64>().unwrap_or(0.0);
+        if parsed_val < 8.0 || parsed_val > 50_000.0 {
+            continue;
+        }
+        if existing_nums.contains(&norm_num) {
+            continue;
+        }
+        let ctx = format!("{before} {after}");
+        let label_opt = if ctx.contains("semicub") || ctx.contains("semi cub") {
+            Some("Sup. semicubierta")
+        } else if ctx.contains("descub") {
+            Some("Sup. descubierta")
+        } else if ctx.contains("cubiert") || ctx.contains("edificad") || ctx.contains("construid") {
+            Some("Sup. cubierta")
+        } else if ctx.contains("terreno") || ctx.contains("lote") || ctx.contains("parcela") {
+            Some("Sup. terreno")
+        } else if ctx.contains("total") {
+            Some("Sup. total")
+        } else if ctx.contains("exclusiv") || ctx.contains("propi") {
+            Some("Sup. exclusiva")
+        } else {
+            None
+        };
+        let line = match label_opt {
+            Some(lbl) => format!("{lbl}: {num_raw} m² (desde descripción ??)"),
+            None => format!("Sup. en descripción: {num_raw} m² ?? (verificar si es total/cubierta/terreno)"),
+        };
+        if added_keys.insert(line.to_lowercase()) {
+            out.push(line);
+            existing_nums.insert(norm_num);
+        }
+    }
+
+    out.join("\n")
 }
 
 /// Desconcatena y separa `Características` y `Superficies y medidas`:
@@ -356,8 +507,6 @@ pub fn sanitize_property_description(raw: &str) -> String {
         "nota importante:",
         "adinco ©",
         "openstreetmap",
-        "estado de la propiedad:",
-        "superficie total:",
         "código aviso:",
         "codigo aviso:",
         "contactar por whatsapp",
@@ -375,7 +524,7 @@ pub fn sanitize_property_description(raw: &str) -> String {
     let phone_or_email_re =
         cached_regex(r"(?i)^(?:\+?\d[\d\s\-]{7,}|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})$");
     let map_ctrl_re = cached_regex(r"^\+\s*[−\-]$");
-    let broker_license_re = cached_regex(r"(?i)\b(?:cci|cucicba|cmcpsi)\s*mat\.?\s*\d+");
+    let broker_license_re = cached_regex(r"(?i)\b(?:cci|cucicba|cmcpsi|cpi)\s*(?:mat\.?|matr[ií]cula)?\s*n?°?\s*\d+");
 
     let mut seen: HashSet<String> = HashSet::new();
     let mut kept: Vec<String> = Vec::new();
@@ -389,17 +538,43 @@ pub fn sanitize_property_description(raw: &str) -> String {
             || low == "ubicacion en el mapa"
             || low == "compartir"
             || low == "imprimir"
+            || map_ctrl_re.is_match(trimmed)
         {
             if !kept.is_empty() {
                 break;
             }
             continue;
         }
-        if map_ctrl_re.is_match(trimmed)
-            || stop_markers.iter().any(|m| low.contains(m))
-            || broker_license_re.is_match(trimmed)
-            || low.contains("servicios inmobiliarios")
-        {
+        // Si un marcador legal o matrícula aparece dentro de un párrafo largo (ej. ZonaProp en 1 bloque),
+        // conservar todo el texto válido anterior al marcador y recortar solo el pie legal.
+        let mut earliest_cut: Option<usize> = None;
+        for m in &stop_markers {
+            if let Some(pos) = low.find(m) {
+                earliest_cut = Some(earliest_cut.map_or(pos, |cur| cur.min(pos)));
+            }
+        }
+        if let Some(m) = broker_license_re.find(trimmed) {
+            let pos = m.start();
+            earliest_cut = Some(earliest_cut.map_or(pos, |cur| cur.min(pos)));
+        }
+        if let Some(pos) = low.find("servicios inmobiliarios") {
+            earliest_cut = Some(earliest_cut.map_or(pos, |cur| cur.min(pos)));
+        }
+        if let Some(cut_idx) = earliest_cut {
+            let prefix: String = trimmed
+                .chars()
+                .take(low[..cut_idx].chars().count())
+                .collect();
+            let prefix_clean = prefix
+                .trim()
+                .trim_end_matches(|c: char| c == '-' || c == '·' || c == '|' || c == ':')
+                .trim();
+            if prefix_clean.len() >= 18 {
+                let pk = prefix_clean.to_lowercase();
+                if seen.insert(pk) {
+                    kept.push(prefix_clean.to_string());
+                }
+            }
             if !kept.is_empty() {
                 break;
             }
@@ -635,11 +810,51 @@ pub fn resolve_specific_locality(raw_location: &str, address: &str, description:
     clean_loc.to_string()
 }
 
-/// Infiere el barrio o zona a partir de menciones explícitas o calles emblemáticas de Rosario / Gran Rosario.
+/// Infiere el barrio o zona de forma estructural (sin depender solo de listas fijas):
+/// 1) Etiqueta explícita `Barrio:` / `Zona:` o `Barrio <Nombre>` / `B° <Nombre>`
+/// 2) Segmento intermedio en ubicación (`Matheu, Rosario, Santa Fe`)
+/// 3) Catálogo ampliado de barrios de Rosario / Gran Rosario y heurística de Centro.
 pub fn infer_neighborhood(address: &str, location: &str, description: &str, features: &str) -> String {
-    let combined = format!("{address} {location} {description} {features}");
+    let combined = format!("{address}\n{location}\n{features}\n{description}");
+
+    // 1. Etiqueta explícita estructurada (ej. "Barrio: Matheu", "Zona: Pichincha", "B° Echesortu")
+    let explicit_re = cached_regex(
+        r"(?i)(?:^|[\n\|·,;])\s*(?:barrio|zona|subzona|b°)\s*[:=]\s*([A-Za-zÁÉÍÓÚÑáéíóúñ0-9][A-Za-zÁÉÍÓÚÑáéíóúñ0-9\s\.\-]{2,34})",
+    );
+    if let Some(cap) = explicit_re.captures(&combined) {
+        let cand = cap[1].trim().trim_end_matches('.').trim();
+        let low = fold_spanish_accents(cand);
+        if !cand.is_empty()
+            && !matches!(low.as_str(), "rosario" | "santa fe" | "argentina" | "buenos aires" | "cordoba" | "norte" | "sur" | "este" | "oeste" | "no" | "si" | "sin especificar")
+        {
+            return cand.to_string();
+        }
+    }
+
+    // 2. Ubicación segmentada tipo "Matheu, Rosario, Santa Fe" o "Pichincha, Rosario"
+    let loc_parts: Vec<&str> = location
+        .split(',')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if loc_parts.len() >= 2 {
+        let first = loc_parts[0];
+        let first_low = fold_spanish_accents(first);
+        let is_city_or_prov = matches!(
+            first_low.as_str(),
+            "rosario" | "santa fe" | "argentina" | "funes" | "roldan" | "perez" | "baigorria"
+                | "granadero baigorria" | "villa gobernador galvez" | "san lorenzo" | "arroyo seco"
+                | "pueblo esther" | "ibarlucea" | "alvarez" | "alvear" | "casilda" | "rafaela"
+                | "buenos aires" | "capital federal" | "caba" | "cordoba" | "mendoza"
+        );
+        let looks_like_street = cached_regex(r"\b\d{2,5}\b").is_match(first);
+        if !is_city_or_prov && !looks_like_street && first.len() >= 3 && first.len() <= 36 {
+            return first.to_string();
+        }
+    }
+
     let norm = fold_spanish_accents(&combined);
-    let barrios: [(&[&str], &str); 32] = [
+    let barrios: [(&[&str], &str); 47] = [
         (&["puerto norte", "ciudad ribera", "condominios del alto", "dolphins", "forum puerto norte"], "Puerto Norte"),
         (&["pichincha", "alberto olmedo"], "Pichincha"),
         (&["lourdes", "barrio lourdes"], "Lourdes"),
@@ -648,11 +863,22 @@ pub fn infer_neighborhood(address: &str, location: &str, description: &str, feat
         (&["barrio martin", "parque urquiza"], "Barrio Martin"),
         (&["abasto"], "Abasto"),
         (&["republica de la sexta", "la sexta", "siberia"], "República de la Sexta"),
-        (&["fisherton", "aldrea", "palos verdes", "san eduardo"], "Fisherton"),
+        (&["fisherton", "aldrea", "aldea", "palos verdes", "san eduardo", "hostal del sol"], "Fisherton"),
         (&["la florida", "costa alta"], "La Florida"),
-        (&["alberdi"], "Alberdi"),
-        (&["arroyito"], "Arroyito"),
+        (&["alberdi", "nuevo alberdi"], "Alberdi"),
+        (&["arroyito", "lisandro de la torre"], "Arroyito"),
         (&["refineria"], "Refinería"),
+        (&["domingo matheu", "barrio matheu", "matheu"], "Matheu"),
+        (&["tiro suizo"], "Tiro Suizo"),
+        (&["roque saenz pena"], "Roque Sáenz Peña"),
+        (&["san martin", "barrio san martin"], "San Martín"),
+        (&["luduena"], "Ludueña"),
+        (&["empalme graneros"], "Empalme Graneros"),
+        (&["parque casado"], "Parque Casado"),
+        (&["parque field"], "Parque Field"),
+        (&["barrio rucci", "jose ignacio rucci"], "Barrio Rucci"),
+        (&["triangulo", "barrio triangulo"], "Triángulo"),
+        (&["san francisquito"], "San Francisquito"),
         (&["bella vista"], "Bella Vista"),
         (&["cinco esquinas", "5 esquinas"], "Cinco Esquinas"),
         (&["azcuenaga"], "Azcuénaga"),
@@ -660,15 +886,19 @@ pub fn infer_neighborhood(address: &str, location: &str, description: &str, feat
         (&["parque espana"], "Parque España"),
         (&["parque independencia"], "Parque Independencia"),
         (&["espana y hospitales", "barrio hospitales"], "Hospitales"),
-        (&["tablada"], "Tablada"),
+        (&["tablada", "la tablada"], "Tablada"),
         (&["saladillo"], "Saladillo"),
         (&["las delicias"], "Las Delicias"),
+        (&["las flores"], "Las Flores"),
+        (&["barrio sarmiento"], "Sarmiento"),
+        (&["la guardia"], "La Guardia"),
         (&["remedios de escalada"], "Remedios de Escalada"),
         (&["funes hills", "miraflores", "cadaques", "san marino"], "Funes Hills"),
         (&["funes town"], "Funes Town"),
         (&["kentucky"], "Kentucky"),
         (&["tierra de suenos"], "Tierra de Sueños"),
         (&["san sebastian"], "San Sebastián"),
+        (&["barrio alvear"], "Alvear"),
         (&["zona norte"], "Zona Norte"),
         (&["zona sur"], "Zona Sur"),
         (&["zona oeste"], "Zona Oeste"),
@@ -678,7 +908,22 @@ pub fn infer_neighborhood(address: &str, location: &str, description: &str, feat
             return canonical.to_string();
         }
     }
-    // Heurística por dirección clásica del Centro de Rosario
+
+    // 3. Mención libre "Barrio <Nombre>" o "B° <Nombre>" en descripción (sirve para cualquier ciudad)
+    let free_nb_re = cached_regex(
+        r"(?i)\b(?:barrio|b°)\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+(?:de\s+la\s+|del\s+|de\s+)?[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){0,2})",
+    );
+    if let Some(cap) = free_nb_re.captures(&combined) {
+        let cand = cap[1].trim();
+        let low = fold_spanish_accents(cand);
+        if cand.len() >= 3
+            && !matches!(low.as_str(), "privado" | "cerrado" | "abierto" | "residencial" | "tranquilo" | "seguro" | "nuevo" | "hermoso" | "lindo" | "exclusivo" | "consolidado")
+        {
+            return cand.to_string();
+        }
+    }
+
+    // 4. Heurística por dirección clásica del Centro de Rosario
     let addr_norm = fold_spanish_accents(address);
     if (addr_norm.contains("bv. orono") || addr_norm.contains("bulevar orono") || addr_norm.contains("orono ")
         || addr_norm.contains("cordoba ") || addr_norm.contains("santa fe ") || addr_norm.contains("san lorenzo ")
@@ -721,13 +966,13 @@ pub fn detect_apt_credit(text: &str) -> bool {
 pub fn detect_accepts_swap(text: &str) -> bool {
     let norm = fold_spanish_accents(text);
     let neg_re = cached_regex(
-        r"(?i)(?:\bno\s+(?:acepta\s+|admite\s+|es\s+apto\s+|recibe\s+)?permuta\b|\b(?:acepta\s+|apto\s+)?permuta\s*[:=\-]?\s*no\b|\bsin\s+permuta\b)",
+        r"(?i)(?:\bno\s+(?:acepta\s+|admite\s+|es\s+apto\s+|recibe\s+|toma\s+|evalua\s+)?permuta\b|\b(?:acepta\s+|admite\s+|apto\s+)?permuta\s*[:=\-]?\s*no\b|\bsin\s+permuta\b|\bno\s+(?:recibe|acepta|toma)\s+(?:menor|propiedad|vehiculo|auto|parte\s+de\s+pago)\b)",
     );
     if neg_re.is_match(&norm) {
         return false;
     }
     let pos_re = cached_regex(
-        r"(?i)(?:\b(?:acepta|admite|recibe|apto)\s+(?:en\s+)?permuta\b|\bpermuta\s*[:=\-]?\s*si\b|\bpermuta\b)",
+        r"(?i)(?:\b(?:acepta|admite|recibe|toma|evalua|escucha|considera|apto|posibilidad\s+de)\s+(?:en\s+)?permuta\b|\bpermuta\s*[:=\-]?\s*si\b|\bpermuta\b|\b(?:recibe|acepta|toma)\s+(?:propiedad|depto|departamento|casa|lote|terreno|vehiculo|auto|camioneta|menor|inmueble)\s+(?:en\s+)?parte\s+de\s+pago\b|\b(?:recibe|toma|acepta)\s+menor\b|\ben\s+parte\s+de\s+pago\b|\bacepta\s+canje\b)",
     );
     pos_re.is_match(&norm)
 }
@@ -1243,5 +1488,55 @@ mod tests {
         let raw_desc = "CASA 2 DORMITORIOS\nUBICACIÓN\nSUIPACHA Y RUEDA\nDESCRIPCIÓN\nPatio con jardín y terraza.";
         let cleaned = sanitize_property_description(raw_desc);
         assert!(cleaned.contains("Patio con jardín y terraza."), "got: {cleaned}");
+    }
+
+    #[test]
+    fn test_v162_n6_dimensions_and_ambiguous_m2_warning() {
+        // Adinco / portales con Largo y Ancho en características -> deben pasar a superficies
+        let raw_feat = "Dormitorios: 3 | Baños: 2 | Ancho: 10 m | Largo: 30 m | Frente: 10 m | Fondo: 30 m";
+        let (feat, surf) = split_and_clean_features_and_surfaces(raw_feat, "");
+        assert!(feat.contains("Dormitorios: 3"), "feat: {feat}");
+        assert!(surf.contains("Ancho: 10 m"), "surf: {surf}");
+        assert!(surf.contains("Largo: 30 m"), "surf: {surf}");
+
+        // Descripción con 300m2 no declarados en superficies -> advertir con ??
+        let enriched = enrich_surfaces_with_description_measurements(
+            "Sup. cubierta: 120 m²",
+            "Excelente casa desarrollada sobre un terreno de 10 x 30 m con 300m2 totales y jardín.",
+        );
+        assert!(enriched.contains("10 x 30"), "enriched: {enriched}");
+        assert!(enriched.contains("300"), "enriched: {enriched}");
+        assert!(enriched.contains("??"), "expected ?? warning, got: {enriched}");
+
+        // Si 300 m² ya está en superficies, no debe duplicar ni agregar ?? por ese valor
+        let already_known = enrich_surfaces_with_description_measurements(
+            "Sup. total: 300 m²",
+            "Terreno de 300m2 en excelente esquina.",
+        );
+        assert!(!already_known.contains("??"), "unexpected ?? warning: {already_known}");
+    }
+
+    #[test]
+    fn test_v162_n6_zonaprop_single_paragraph_desc_swap_and_neighborhood() {
+        // Descripción en un solo párrafo con pie legal/matrícula al final no debe perderse
+        let raw_zp = "Casa amplia en dos plantas con patio, quincho y pileta climatizada. Living comedor luminoso y cocina separada. Corredor Responsable: Juan Pérez CCI Mat. 1234. Todas las medidas son aproximadas.";
+        let cleaned = sanitize_property_description(raw_zp);
+        assert!(cleaned.contains("patio, quincho y pileta"), "got: {cleaned}");
+        assert!(!cleaned.contains("CCI Mat. 1234"), "got: {cleaned}");
+
+        // Permuta en frases locales argentinas + respeto a negaciones
+        assert!(detect_accepts_swap("Propietario recibe menor valor en Rosario o vehículo en parte de pago."));
+        assert!(detect_accepts_swap("Permuta: Sí"));
+        assert!(!detect_accepts_swap("No recibe menor valor ni acepta permuta."));
+
+        // Barrios por estructura de ubicación o mención explícita
+        assert_eq!(
+            infer_neighborhood("Italia 4100", "Matheu, Rosario, Santa Fe", "", ""),
+            "Matheu"
+        );
+        assert_eq!(
+            infer_neighborhood("San Martín 5200", "Rosario, Santa Fe", "Casa en Barrio Tiro Suizo", ""),
+            "Tiro Suizo"
+        );
     }
 }

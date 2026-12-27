@@ -1,3 +1,18 @@
+## [1.6.2-nightly.6] - 2026-12-27
+### Reforma integral del Capturador Web, CRM Externo, Desinstalador de carpetas personalizadas y Cola de Descarga visible
+- **Desinstalador Windows (`windows/hooks.nsh`, `storage.rs`, `constants.rs`)**:
+  - Registro automático de todas las carpetas de datos personalizadas usadas por el usuario (`known_workspaces*.txt`) y corrección del recorte de rutas en NSIS (`HADRON_TRIM_EOL` + `HADRON_PURGE_LIST_FILE`) para eliminar limpiamente carpetas fuera de Documentos en modo Parcial y Completo.
+- **Notas → Consultas (`features/notes/notes_md.js`)**:
+  - Al hacer clic en una consulta mencionada desde Notas ahora se abre su **ficha completa** (`openInquiryTab`) en lugar del editor flotante.
+- **CRM Externo sin pantalla negra (`external_crm.rs`)**:
+  - Reemplazada la navegación de sincronización en `document_start` que abortaba la carga inicial de WebView2 por un canal pasivo vía `on_document_title_changed` sin recargar la página, más limpieza automática de estado al abrir una ventana nueva y foco explícito.
+- **Capturador Web y Extracción Verídica (`web_scraper.rs`, `text_cleaners.rs`, `parser_media.rs`)**:
+  - **Dimensiones del terreno y advertencia `??`**: extracción genérica (no hardcodeada) de `Largo`, `Ancho`, `Frente`, `Fondo`, `X x Y m` y superficies desde tablas, listas y datos estructurados (`__NEXT_DATA__`, `__PRELOADED_STATE__`, DOM semántico) en Adinco y todos los portales; las superficies mencionadas solo en la descripción (ej. `300m2`) se agregan marcadas con `??` para verificación manual.
+  - **Descripción completa en ZonaProp y Ficha de Publicación (`postText`)**: corregido el descarte de párrafos completos cuando contenían un pie legal o matrícula al final, y reconstrucción garantizada de `postText` tras fusionar todos los campos extraídos.
+  - **Características, Servicios, Permutas y Barrios**: recolector universal de especificaciones por portal, detección ampliada de permutas argentinas (*recibe menor*, *en parte de pago*, *toma vehículo*) respetando negaciones, y detección estructural de barrios + catálogo ampliado de Rosario y Gran Rosario.
+- **Cola de Descarga Web visible (`features/scraper/scraper_queue.js`, `web_scraper.rs`)**:
+  - Nuevo panel flotante colapsable en la esquina inferior derecha que muestra en tiempo real el estado de cada propiedad capturada (`En pantalla`, `Descargando fotos X/Y`, `✓ Lista (N fotos)`) y permite abrir su ficha con un clic.
+
 ## [1.6.2-nightly.5] - 2026-12-27
 ### Correcciones críticas de Bienvenida/Perfiles, CRM Externo, UI, `API I.A.` y Capturador Web genérico
 - **Bienvenida a HADRON y Selector de Perfiles (`features/profiles/profile_manager.js`)**:

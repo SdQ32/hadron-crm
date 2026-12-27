@@ -84,10 +84,10 @@ mod desktop_impl {
     }
 
     const CLOSE_SENTINEL_HOST: &str = "hadron-close-crm.local";
-    const SYNC_SENTINEL_HOST: &str = "hadron-crm-sync.local";
+    const TITLE_SYNC_PREFIX: &str = "__HADRON_TABS_SYNC__:";
 
     /// Barra superior Cupertino conectada estilo HADRON dentro de la ventana CRM:
-    /// - Estado de pestañas respaldado en Rust (nunca se pierden pestañas al abrir con clic central o cambiar de dominio)
+    /// - Estado de pestañas respaldado en Rust vía `on_document_title_changed` (cero impacto en navegación ni carga)
     /// - Clic con la ruedita central sobre cualquier pestaña la cierra al instante
     /// - Barra de progreso (4px) y botón "Apagar CRM Externo" para liberar 100% RAM
     fn build_crm_tabs_init_script() -> &'static str {
@@ -97,9 +97,9 @@ mod desktop_impl {
   const KEY = '__hadron_crm_tabs_v5';
   const ACTIVE_KEY = '__hadron_crm_active_tab_v5';
   const WIN_PREFIX = '__HADRON_CRM_STATE_V5__::';
+  const TITLE_SYNC_PREFIX = '__HADRON_TABS_SYNC__:';
   const BAR_H = 44;
   const CLOSE_URL = 'https://hadron-close-crm.local/poweroff';
-  const SYNC_URL = 'https://hadron-crm-sync.local/state?s=';
   let tabSeq = 0;
   let isNavigatingAway = false;
   let lastOpenUrl = '';
@@ -122,12 +122,19 @@ mod desktop_impl {
     } catch (_) {}
     return null;
   }
+  let isPulsingTitle = false;
   function pushStateToRust(obj) {
     try {
+      if (!document || typeof document.title !== 'string') return;
       const payload = JSON.stringify({ tabs: (obj.tabs || []).slice(-14), activeId: obj.activeId || '' });
-      // Señal liviana interceptada y cancelada por on_navigation en Rust (sin recargar la página)
-      location.href = SYNC_URL + encodeURIComponent(payload);
-    } catch (_) {}
+      const prev = document.title.startsWith(TITLE_SYNC_PREFIX) ? '' : document.title;
+      isPulsingTitle = true;
+      document.title = TITLE_SYNC_PREFIX + payload;
+      document.title = prev;
+      isPulsingTitle = false;
+    } catch (_) {
+      isPulsingTitle = false;
+    }
   }
   function writeWinState(obj, syncHost) {
     hostMirror = { tabs: (obj.tabs || []).slice(-14), activeId: obj.activeId || '' };
@@ -191,22 +198,22 @@ mod desktop_impl {
     if (tabs.length > 14) tabs.shift();
     activeId = newId;
     activeIdx = tabs.length - 1;
-    setActiveTabId(activeId);
-    saveTabs(tabs);
+    setActiveTabId(activeId, false);
+    saveTabs(tabs, false);
   } else {
     // Actualizar solo la pestaña propia si la URL cambió por navegación/redirección
     if (tabs[activeIdx].url !== curUrl) {
       tabs[activeIdx].url = curUrl;
-      if (document.title && document.title.trim()) {
+      if (document.title && document.title.trim() && !document.title.startsWith(TITLE_SYNC_PREFIX)) {
         tabs[activeIdx].title = shortTitle(curUrl, document.title);
       } else if (!tabs[activeIdx].title) {
         tabs[activeIdx].title = shortTitle(curUrl, '');
       }
       tabs[activeIdx].titleLocked = false;
-      saveTabs(tabs);
+      saveTabs(tabs, false);
     }
     activeId = tabs[activeIdx].id;
-    setActiveTabId(activeId);
+    setActiveTabId(activeId, false);
   }
   const PAGE_TAB_ID = activeId;
 
@@ -379,10 +386,10 @@ mod desktop_impl {
   }
 
   function syncOwnTabTitle() {
-    if (isNavigatingAway) return;
+    if (isNavigatingAway || isPulsingTitle) return;
     if (getActiveTabId() !== PAGE_TAB_ID) return;
     const rawTitle = (document.title || '').trim();
-    if (!rawTitle) return;
+    if (!rawTitle || rawTitle.startsWith(TITLE_SYNC_PREFIX)) return;
     tabs = loadTabs();
     const myIdx = tabs.findIndex(t => t.id === PAGE_TAB_ID);
     if (myIdx === -1) return;
@@ -448,7 +455,7 @@ mod desktop_impl {
     const titleEl = document.querySelector('title');
     if (!titleEl) return;
     window.__hadronTitleObs = new MutationObserver(() => {
-      if (!isNavigatingAway && getActiveTabId() === PAGE_TAB_ID) {
+      if (!isNavigatingAway && !isPulsingTitle && getActiveTabId() === PAGE_TAB_ID) {
         renderTabs(true);
       }
     });
@@ -585,6 +592,7 @@ mod desktop_impl {
         std::fs::create_dir_all(&session_dir)
             .map_err(|e| format!("No se pudo preparar la carpeta de sesión del CRM externo: {e}"))?;
 
+        clear_host_tabs_state();
         let app_for_nav = app.clone();
         let mut builder = WebviewWindowBuilder::new(
             app,
@@ -595,21 +603,20 @@ mod desktop_impl {
         .data_directory(session_dir)
         .disable_drag_drop_handler()
         .initialization_script(build_crm_tabs_init_script())
+        .on_document_title_changed(|_win, new_title| {
+            if let Some(payload) = new_title.strip_prefix(TITLE_SYNC_PREFIX) {
+                let trimmed = payload.trim();
+                if trimmed.starts_with('{') && trimmed.len() <= 32_768 {
+                    set_host_tabs_state(trimmed.to_string());
+                }
+            }
+        })
         .on_navigation(move |nav_url| {
             if nav_url.host_str() == Some(CLOSE_SENTINEL_HOST) {
                 let app_close = app_for_nav.clone();
                 std::thread::spawn(move || {
                     let _ = close_external_crm(&app_close);
                 });
-                return false;
-            }
-            if nav_url.host_str() == Some(SYNC_SENTINEL_HOST) {
-                for (k, v) in nav_url.query_pairs() {
-                    if k == "s" && !v.trim().is_empty() {
-                        set_host_tabs_state(v.into_owned());
-                        break;
-                    }
-                }
                 return false;
             }
             true
@@ -647,6 +654,8 @@ mod desktop_impl {
         let win = builder
             .build()
             .map_err(|e| format!("No se pudo abrir la ventana del CRM externo: {e}"))?;
+        let _ = win.show();
+        let _ = win.set_focus();
 
         let app_ev = app.clone();
         win.on_window_event(move |event| {

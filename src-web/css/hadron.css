@@ -650,6 +650,16 @@ input[type="checkbox"].cu-check-circle:checked::after,
   height: auto !important;
   max-width: 100% !important;
 }
+#clAddRolesWrap input[type="checkbox"],
+#clfRolesWrap input[type="checkbox"] {
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px !important;
+  min-height: 16px !important;
+  flex: 0 0 16px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
 
 
 /* HADRON v1.4.0 — Animación fluida de barras de progreso de Metas Anuales y Salario Promedio */

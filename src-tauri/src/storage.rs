@@ -292,7 +292,21 @@ impl WorkspaceStorage {
         if let Some(ws) = cfg.workspace_dir.as_deref() {
             let trimmed = ws.trim();
             if !trimmed.is_empty() {
-                let _ = fs::write(dir.join(workspace_pointer_file_name()), trimmed.as_bytes());
+                let _ = fs::write(dir.join(workspace_pointer_file_name()), format!("{trimmed}\r\n").as_bytes());
+                // Registrar todas las carpetas de datos creadas/usadas para que el desinstalador
+                // pueda limpiarlas completamente si el usuario elige eliminación Parcial o Total.
+                let known_path = dir.join(crate::constants::known_workspaces_file_name());
+                let mut known: Vec<String> = fs::read_to_string(&known_path)
+                    .unwrap_or_default()
+                    .lines()
+                    .map(|l| l.trim().to_string())
+                    .filter(|l| !l.is_empty())
+                    .collect();
+                if !known.iter().any(|existing| existing.eq_ignore_ascii_case(trimmed)) {
+                    known.push(trimmed.to_string());
+                    let body = format!("{}\r\n", known.join("\r\n"));
+                    let _ = fs::write(&known_path, body.as_bytes());
+                }
                 // Espejar hadron_config.json dentro de la carpeta de datos para evitar
                 // re-solicitar datos empresariales o API Key tras reinstalaciones.
                 let sys_dir = Path::new(trimmed).join("datos_sistema");

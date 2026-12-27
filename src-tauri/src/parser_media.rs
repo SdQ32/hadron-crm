@@ -9,9 +9,9 @@ use crate::constants::{
 pub use crate::text_cleaners::{
     build_featured_sale_title, cached_regex as rx, classify_property_origin,
     clean_services_with_context, detect_accepts_swap, detect_apt_credit,
-    extract_property_factors, infer_property_type_scored, is_auxiliary_asset_path,
-    is_non_property_content, sanitize_property_description,
-    split_and_clean_features_and_surfaces,
+    enrich_surfaces_with_description_measurements, extract_property_factors,
+    infer_property_type_scored, is_auxiliary_asset_path, is_non_property_content,
+    sanitize_property_description, split_and_clean_features_and_surfaces,
 };
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -1067,9 +1067,10 @@ pub fn parse_property_text(
     obj.insert("expensesAmount".into(), json!(exp_amount));
     obj.insert("expensesCurrency".into(), json!(exp_currency));
     obj.insert("expensesAsPrimary".into(), json!(expenses_as_primary));
-    let (features_clean, surfaces_clean) =
+    let (features_clean, surfaces_split) =
         split_and_clean_features_and_surfaces(&features, &surfaces);
     let desc_clean = sanitize_property_description(&description);
+    let surfaces_clean = enrich_surfaces_with_description_measurements(&surfaces_split, &desc_clean);
     let services_clean = clean_services_with_context(&services, &desc_clean, &features_clean);
     obj.insert("surfaces".into(), json!(surfaces_clean));
     obj.insert("features".into(), json!(features_clean));
@@ -1119,7 +1120,12 @@ pub fn parse_property_text(
     if !factors.locality.is_empty() {
         obj.insert("location".into(), json!(factors.locality));
     }
-    obj.insert("neighborhood".into(), json!(factors.neighborhood));
+    let final_neighborhood = hints
+        .get("neighborhood")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| factors.neighborhood.clone());
+    obj.insert("neighborhood".into(), json!(final_neighborhood));
     obj.insert("condition".into(), json!(factors.condition));
     obj.insert("antiquity".into(), json!(factors.antiquity));
     obj.insert("orientation".into(), json!(factors.orientation));
@@ -1131,7 +1137,7 @@ pub fn parse_property_text(
         &services_clean,
         &surfaces_clean,
         &desc_clean,
-        &factors.neighborhood,
+        &final_neighborhood,
         effective_loc,
         final_apt_credit,
         accepts_swap,
@@ -2440,6 +2446,9 @@ pub fn ingest_scraped_property(
     if !location.is_empty() {
         hints.insert("location".into(), location.clone());
     }
+    if !neighborhood.is_empty() {
+        hints.insert("neighborhood".into(), neighborhood.clone());
+    }
     if !property_type.is_empty() {
         hints.insert("type".into(), property_type.clone());
     }
@@ -2512,6 +2521,16 @@ pub fn ingest_scraped_property(
     }
 
     // Reforzar campos de alta confianza extraídos por el extractor específico del portal
+    // manteniendo la separación limpia de características/superficies y reconstruyendo postText al final.
+    let clean_consumer_email = |s: &str| -> String {
+        let re = regex::Regex::new(r"(?i)consultas@consumidor\.gob\.ar").ok();
+        let out = match re {
+            Some(r) => r.replace_all(s, "").to_string(),
+            None => s.to_string(),
+        };
+        out.trim().to_string()
+    };
+
     if let Some(obj) = prop_val.as_object_mut() {
         if !url.is_empty() {
             obj.insert("url".into(), json!(url));
@@ -2521,7 +2540,10 @@ pub fn ingest_scraped_property(
             obj.insert("address".into(), json!(address));
         }
         if !location.is_empty() {
-            obj.insert("location".into(), json!(location));
+            let cur_loc = obj.get("location").and_then(|v| v.as_str()).unwrap_or("");
+            if cur_loc.is_empty() || cur_loc == "Santa Fe, Argentina" {
+                obj.insert("location".into(), json!(location));
+            }
         }
         if !neighborhood.is_empty() {
             obj.insert("neighborhood".into(), json!(neighborhood));
@@ -2533,18 +2555,81 @@ pub fn ingest_scraped_property(
         if !operation_type.is_empty() {
             obj.insert("operationType".into(), json!(operation_type));
         }
-        if !surfaces.is_empty() {
-            obj.insert("surfaces".into(), json!(surfaces));
+
+        // Consolidar descripción completa limpia (nunca perder texto válido de ZonaProp ni otros portales)
+        let parsed_desc = obj
+            .get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let sanitized_portal_desc = sanitize_property_description(&clean_consumer_email(&description));
+        let final_desc = if sanitized_portal_desc.len() >= parsed_desc.len() && !sanitized_portal_desc.is_empty() {
+            sanitized_portal_desc
+        } else if !parsed_desc.is_empty() {
+            parsed_desc
+        } else {
+            clean_consumer_email(&description)
+        };
+        if !final_desc.is_empty() {
+            obj.insert("description".into(), json!(final_desc));
         }
-        if !features.is_empty() {
-            obj.insert("features".into(), json!(features));
+
+        // Consolidar características y superficies/medidas sin pisar la limpieza ni la detección `??`
+        let merged_features_raw = if !features.is_empty() {
+            let cur_f = obj.get("features").and_then(|v| v.as_str()).unwrap_or("");
+            if cur_f.is_empty() || features.len() > cur_f.len() {
+                format!("{cur_f}\n{features}")
+            } else {
+                cur_f.to_string()
+            }
+        } else {
+            obj.get("features").and_then(|v| v.as_str()).unwrap_or("").to_string()
+        };
+        let merged_surfaces_raw = if !surfaces.is_empty() {
+            let cur_s = obj.get("surfaces").and_then(|v| v.as_str()).unwrap_or("");
+            if cur_s.is_empty() {
+                surfaces.clone()
+            } else {
+                format!("{surfaces}\n{cur_s}")
+            }
+        } else {
+            obj.get("surfaces").and_then(|v| v.as_str()).unwrap_or("").to_string()
+        };
+        let (final_feats, split_surfs) =
+            split_and_clean_features_and_surfaces(&merged_features_raw, &merged_surfaces_raw);
+        let desc_for_surfs = obj
+            .get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let final_surfs = enrich_surfaces_with_description_measurements(&split_surfs, &desc_for_surfs);
+        if !final_feats.is_empty() {
+            obj.insert("features".into(), json!(final_feats));
+        }
+        if !final_surfs.is_empty() {
+            obj.insert("surfaces".into(), json!(final_surfs));
         }
         if !services.is_empty() {
-            obj.insert("services".into(), json!(services));
+            let cur_srv = obj.get("services").and_then(|v| v.as_str()).unwrap_or("");
+            let merged_srv = if cur_srv.is_empty() {
+                services.clone()
+            } else {
+                format!("{cur_srv} · {services}")
+            };
+            let cleaned_srv = clean_services_with_context(&merged_srv, &desc_for_surfs, &final_feats);
+            if !cleaned_srv.is_empty() {
+                obj.insert("services".into(), json!(cleaned_srv));
+            }
         }
-        if !description.is_empty() {
-            obj.insert("description".into(), json!(description));
+
+        // Reforzar flags booleanos explícitos (Permuta / Crédito) si el extractor estructurado los detectó
+        if let Some(swap_flag) = payload.get("accepts_swap").and_then(|v| v.as_bool()) {
+            obj.insert("acceptsSwap".into(), json!(swap_flag));
         }
+        if let Some(credit_flag) = payload.get("apt_credit").and_then(|v| v.as_bool()) {
+            obj.insert("aptCredit".into(), json!(credit_flag));
+        }
+
         if price_usd > 0 {
             obj.insert("priceUsd".into(), json!(price_usd));
             obj.insert("price".into(), json!(format!("USD {price_usd}")));
@@ -2565,16 +2650,6 @@ pub fn ingest_scraped_property(
         }
     }
 
-    let clean_consumer_email = |s: &str| -> String {
-        let re = regex::Regex::new(r"(?i)consultas@consumidor\.gob\.ar").ok();
-        let out = match re {
-            Some(r) => r.replace_all(s, "").to_string(),
-            None => s.to_string(),
-        };
-        out.trim().to_string()
-    };
-    let description = clean_consumer_email(&description);
-
     let mut encoded_photos: Vec<(Value, Vec<u8>)> = Vec::new();
     for (idx, (img_name, bytes)) in raw_photos.into_iter().enumerate() {
         if bytes.len() < 2048 {
@@ -2594,17 +2669,17 @@ pub fn ingest_scraped_property(
     let encoded_photos = deduplicate_photos(encoded_photos, IMG_MIN_PHOTOS_TARGET);
     let photos_count = encoded_photos.len();
 
-    // Limpiar también cualquier correo de Defensa del Consumidor que haya quedado en el objeto final
+    // Limpiar correos de Defensa del Consumidor y RECONSTRUIR postText con todos los datos consolidados
+    // (incluyendo la descripción completa, superficies, medidas y características).
     if let Some(obj) = prop_val.as_object_mut() {
-        for k in ["description", "postText", "email", "contactEmail", "notes"] {
+        for k in ["description", "email", "contactEmail", "notes"] {
             if let Some(v) = obj.get(k).and_then(|x| x.as_str()).map(|s| s.to_string()) {
                 let cleaned = clean_consumer_email(&v);
                 obj.insert(k.into(), json!(cleaned));
             }
         }
-        if !description.is_empty() {
-            obj.insert("description".into(), json!(description));
-        }
+        let rebuilt_post = clean_consumer_email(&build_post_text(obj));
+        obj.insert("postText".into(), json!(rebuilt_post));
     }
 
     let final_code = prop_val
