@@ -1,3 +1,9 @@
+## [1.6.2-nightly.4] - 2026-12-26
+### Corrección de compilación Android APK en GitHub Actions (Gradle `:buildSrc`)
+- **Repositorios de Gradle para Android (`.github/workflows/release-multiplatform.yml`)**:
+  - Parcheado `gen/android/buildSrc/settings.gradle.kts` y agregado script de inicialización `~/.gradle/init.d/hadron-repos.gradle` para incluir `mavenCentral()` y `google()` junto a `gradlePluginPortal()` en `pluginManagement.repositories`.
+  - Resuelve el error de configuración en `:buildSrc` donde Gradle no encontraba `org.jetbrains.kotlin:kotlin-stdlib` y `kotlin-gradle-plugins-bom` al buscar únicamente en `plugins.gradle.org/m2/`.
+
 ## [1.6.2-nightly.3] - 2026-12-26
 ### Ajuste en test unitario de SQLite FTS5 (`storage.rs`)
 - Corregida la cadena de prueba de caracteres especiales en `test_fts5_search_and_triggers` (`[1400*]` en lugar de `[2*3]`) para que coincida con la dirección de la propiedad de prueba mientras sigue validando que los operadores de FTS5 nunca rompen la consulta.

@@ -504,6 +504,39 @@ jobs:
                   )
                   kt.write_text(patched, encoding="utf-8")
                   print(f"[OK] {kt} parcheado con WifiManager.MulticastLock, permisos CAMERA/WebChromeClient y FileProvider+ClipData")
+
+          buildsrc_settings = pathlib.Path("gen/android/buildSrc/settings.gradle.kts")
+          if buildsrc_settings.parent.exists():
+              existing_bs = buildsrc_settings.read_text(encoding="utf-8") if buildsrc_settings.exists() else ""
+              if "mavenCentral()" not in existing_bs:
+                  pm_block = (
+                      "pluginManagement {\n"
+                      "    repositories {\n"
+                      "        gradlePluginPortal()\n"
+                      "        mavenCentral()\n"
+                      "        google()\n"
+                      "    }\n"
+                      "}\n"
+                  )
+                  buildsrc_settings.write_text(pm_block + existing_bs, encoding="utf-8")
+                  print(f"[OK] {buildsrc_settings} configurado con gradlePluginPortal + mavenCentral + google")
+
+          init_d = pathlib.Path.home() / ".gradle" / "init.d"
+          init_d.mkdir(parents=True, exist_ok=True)
+          init_script = init_d / "hadron-repos.gradle"
+          init_script.write_text(
+              "beforeSettings { settings ->\n"
+              "    settings.pluginManagement {\n"
+              "        repositories {\n"
+              "            gradlePluginPortal()\n"
+              "            mavenCentral()\n"
+              "            google()\n"
+              "        }\n"
+              "    }\n"
+              "}\n",
+              encoding="utf-8",
+          )
+          print(f"[OK] {init_script} creado para resolver dependencias Kotlin/Gradle en :buildSrc")
           PYEOF
           cargo tauri icon icons/icon.png
           cargo tauri android build --apk
