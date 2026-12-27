@@ -1,8 +1,8 @@
-# SPEC 01 — Criterios de Ingeniería, Hábitos de Trabajo y Arquitectura (`v1.6.1` → `v1.7.0`)
+# SPEC 01 — Criterios de Ingeniería, Hábitos de Trabajo y Arquitectura (`v1.6.1` → `v1.6.2`)
 
 **Proyecto:** HADRON — CRM Inmobiliario Local (Windows + Android)  
 **Estado:** Aprobado para ejecución (`Spec-First`)  
-**Horizonte:** Estabilización `v1.6.1` y evolución arquitectónica `v1.7.0`  
+**Horizonte:** Estabilización `v1.6.1` (completada) y evolución arquitectónica `v1.6.2`  
 **Audiencia:** Equipo humano (sin jerga innecesaria) y agentes de IA (Gemini 4 Neon / Modo Tarea)
 
 ---
@@ -24,7 +24,7 @@ Antes de cerrar cualquier cambio o versión, se debe verificar el cumplimiento e
 | # | Invariante | Qué verificar |
 |---|---|---|
 | 1 | **Título estático de ventana** | `src-tauri/tauri.conf.json` mantiene exactamente `"HADRON — CRM Inmobiliario Local"`. |
-| 2 | **Versionado SemVer sincronizado** | Formato con guion (`1.6.1-nightly.N` o `1.7.0`, nunca `_`) sincronizado en los 5 archivos: `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `src-tauri/src/constants.rs`, `src-web/index.html` (`#appVersionBadge`) y `CHANGELOG.md`. |
+| 2 | **Versionado SemVer sincronizado** | Formato con guion (`1.6.2-nightly.N` o `1.6.2`, nunca `_`) sincronizado en los 5 archivos: `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `src-tauri/src/constants.rs`, `src-web/index.html` (`#appVersionBadge`) y `CHANGELOG.md`. |
 | 3 | **Aislamiento de canales** | La versión estable usa `GestionInmobiliaria_Datos` y la nightly usa `GestionInmobiliaria_Datos_nightly`. Jamás deben mezclar bases ni configuraciones. |
 | 4 | **Separación Escritorio vs. Móvil** | El diseño de escritorio (`>= 1024px`) queda intacto; los estilos de celular viven aislados bajo `html[data-viewport="mobile"]` (`hadron_mobile.css`). |
 | 5 | **PDFs limpios de marca interna** | Ningún PDF exportado (Ficha Comercial, Ficha de Exposición) menciona `"HADRON"` ni el número de versión. |
@@ -52,9 +52,9 @@ Hoy `scripts/audit_hadron.py` (Anillo 1) revisa archivos JS con `os.listdir(JS_D
 
 ---
 
-## 5. Hoja de ruta técnica hacia `v1.7.0`
+## 5. Hoja de ruta técnica hacia `v1.6.2`
 
-### A. Backend Rust — División de `commands.rs` (~3.015 líneas)
+### A. Backend Rust — División de `commands.rs` (~3.200 líneas)
 Dividir `src-tauri/src/commands.rs` en una carpeta `src-tauri/src/commands/` manteniendo el mismo `invoke_handler` en `lib.rs`:
 - `commands/mod.rs` (re-exportaciones limpias)
 - `commands/config.rs` (configuración global, carpetas, diagnóstico)
@@ -64,7 +64,7 @@ Dividir `src-tauri/src/commands.rs` en una carpeta `src-tauri/src/commands/` man
 - `commands/sync_backup.rs` (backups por perfil y P2P)
 - `commands/publishers.rs` (CRMs externos y HUD de Facebook Marketplace)
 
-### B. Búsqueda instantánea con SQLite FTS5 (proyección `v1.7.0`)
+### B. Búsqueda instantánea con SQLite FTS5 (proyección `v1.6.2`)
 - Agregar índice de texto completo (`FTS5`) sobre propiedades, clientes y notas dentro de cada base de datos de perfil para filtrar miles de fichas en milisegundos sin congelar la interfaz.
 - Mantener disparadores (`triggers`) automáticos al insertar, editar o borrar registros para que el índice nunca quede desactualizado.
 

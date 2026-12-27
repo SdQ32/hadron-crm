@@ -1,3 +1,21 @@
+## [1.6.1] - 2026-12-26
+### Lanzamiento estable v1.6.1 — Perfiles cifrados, CRMs externos con pestañas aisladas, Facebook HUD, Gemini 3, Seguridad CodeQL y Frontend Modular
+- **Selector de Perfiles y cifrado local opcional (`profiles.rs`, `security.rs`, `features/profiles/profile_manager.js`)**:
+  - Múltiples perfiles independientes con base SQLite, fotos, notas y sesiones separadas, logos constelación únicos por perfil, contraseña opcional con código de recuperación (`HADRON-XXXX-XXXX-XXXX`), bloqueo rápido (`Ctrl+L` / *Bloquear ahora*) con barra de progreso real y backups cifrados automáticos con historial clickeable.
+  - Asistente inicial guiado con opción de abrir carpeta existente, crear perfil nuevo o **crear directamente desde un backup `.zip`** (incluyendo backups cifrados con precarga verificada de propiedades, clientes, notas, identidad y clave de Gemini).
+- **CRMs Externos integrados y livianos (`external_crm.rs`, `features/publishers/external_crm.js`)**:
+  - Ventana independiente con sesión persistente, 0 MB de RAM hasta abrirla y liberación total al apagarla (`Apagar CRM Externo`), autocompletado de CRMs en Opciones y pestañas aisladas con identidad fija por documento (clic con ruedita en segundo plano, `Ctrl+W`, `Ctrl+Tab`, barra de carga de 4 px).
+- **Asistente de Facebook Marketplace con HUD acoplado (`fb_assistant.rs`, `features/publishers/facebook_assistant.js`)**:
+  - 5 pasos guiados con Deshacer/Rehacer, guía de primer inicio de sesión, sincronización magnética de ventana, arrastre nativo de fotos desde Windows y cierre en 1 clic con recordatorio a 7 días.
+- **Gemini 3 resiliente y sin cuelgues (`core/api_bridge.js`, `core/app.js`)**:
+  - Migración a la familia Gemini 3 (`gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`) con salto automático ante alta demanda (`429`/`503`) y límite de tiempo de 22 s por intento.
+- **Pantallas de carga y Desinstalador Windows 3 modos (`ui/loading_fx.js`, `hooks.nsh`)**:
+  - Botón *Enviar a segundo plano* con píldora flotante en todas las cargas excepto el bloqueo de perfil, y desinstalador NSIS con 3 opciones claras (conservar datos, borrar todo o limpiar cachés).
+- **Seguridad, calidad y compilación limpia (`security.rs`, `p2p_sync.rs`, `parser_media.rs`, `features/scraper/scraper_queue.js`)**:
+  - 14/14 alertas de GitHub CodeQL resueltas (XSS en vista previa de URLs, migración a `hmac` + `pbkdf2` estándar 100 % retrocompatible con `HENC1`, eliminación de valores criptográficos fijos) y **0 warnings** de compilación en Windows y Android.
+- **Arquitectura frontend 100 % modular (`SPEC_03` Fases 0–4 completadas)**:
+  - Reorganización completa de los 42 scripts bajo `core/`, `ui/` y `features/` (0 archivos sueltos en raíz de `src-web/js/` y 0 archivos con prefijo `hadron_v*`), preservando el orden exacto de carga y auditoría `audit_hadron.py` actualizada.
+
 ## [1.6.1-nightly.11] - 2026-12-26
 ### Cierre de Fase 4 (`SPEC_03`) — Arquitectura 100 % modular sin archivos con versión
 - **Cero archivos sueltos en `src-web/js/` y cero prefijos `hadron_v*`**:
