@@ -1,3 +1,7 @@
+## [1.6.1-nightly.7] - 2026-12-26
+### Corrección de compilación Rust (`tauri::Emitter`)
+- **Fix de compilación (`src-tauri/src/commands.rs`)**: agregado `use tauri::Emitter;` en el encabezado para habilitar la emisión de eventos de progreso real (`hadron://profile-lock-progress`) al bloquear perfiles.
+
 ## [1.6.1-nightly.6] - 2026-12-26
 ### Correcciones de estabilidad, CRM Externo, Carga Real y Arranque de Fase 2 (`SPEC_03`)
 - **Onboarding sin bucle + *Crear desde backup* (`profile_manager.js`)**:
