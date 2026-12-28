@@ -439,38 +439,71 @@
   function renderOnboardingWelcomeView() {
     const defDir = (state.onboardingCfg && (state.onboardingCfg.default_workspace_dir || state.onboardingCfg.workspace_dir)) || '';
     return `
-      <div class="cu-card shadow-2xl max-w-2xl w-full p-6 space-y-5 border border-white/15">
-        <div class="flex items-center gap-3 border-b border-white/10 pb-4">
-          ${renderHadronProfileLogo(101, '#38bdf8', '#0f172a', 42, false)}
-          <div>
-            <h2 class="text-base font-semibold text-white">Bienvenido a HADRON</h2>
-            <p class="text-xs text-[#98989d]">Elegí cómo querés empezar tu espacio de trabajo local.</p>
+      <div class="relative w-full max-w-3xl mx-auto">
+        <div class="pointer-events-none absolute -inset-6 rounded-[36px] opacity-60 blur-3xl" style="background: radial-gradient(circle at 20% 15%, rgba(10,132,255,0.28), transparent 55%), radial-gradient(circle at 85% 80%, rgba(191,90,242,0.22), transparent 55%);"></div>
+        <div class="relative cu-card shadow-2xl w-full p-7 sm:p-9 space-y-6 border border-white/15 bg-[#16181f]/95 backdrop-blur-2xl rounded-3xl">
+          <!-- Encabezado tipo inicio de sesión -->
+          <div class="flex flex-col items-center text-center space-y-3 pb-4 border-b border-white/10">
+            <div class="p-2 rounded-2xl bg-white/[0.04] border border-white/10 shadow-lg shadow-blue-500/15">
+              ${renderHadronProfileLogo(101, '#38bdf8', '#0f172a', 58, false)}
+            </div>
+            <div class="space-y-1">
+              <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0a84ff]/15 border border-[#0a84ff]/30 text-[10px] font-bold uppercase tracking-widest text-[#64d2ff]">
+                HADRON · CRM Inmobiliario Local
+              </div>
+              <h2 class="text-2xl font-bold tracking-tight text-white">Bienvenido a HADRON</h2>
+              <p class="text-xs sm:text-sm text-[#aeaeb2] max-w-lg mx-auto leading-relaxed">
+                Tus datos viven 100% en tu computadora. Elegí cómo querés iniciar tu espacio de trabajo:
+              </p>
+            </div>
           </div>
-        </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <button type="button" id="hadronOnbOpenExisting" class="text-left rounded-2xl border border-white/15 bg-white/[0.04] hover:bg-[#0a84ff]/[0.14] hover:border-[#0a84ff]/70 p-4 space-y-2 transition-all cursor-pointer">
-            <div class="text-sm font-semibold text-white">📂 Abrir carpeta existente</div>
-            <p class="text-[11px] text-[#aeaeb2] leading-relaxed">Seleccioná tu carpeta <code class="font-mono-code text-[#64d2ff]">GestionInmobiliaria_Datos</code> para recuperar perfiles y clave de API I.A.</p>
-          </button>
+          <!-- 3 caminos principales de acceso -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <button type="button" id="hadronOnbOpenExisting" class="group text-left rounded-2xl border border-white/12 bg-white/[0.03] hover:bg-[#0a84ff]/[0.12] hover:border-[#0a84ff]/70 p-4.5 flex flex-col justify-between gap-3 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
+              <div class="space-y-2">
+                <div class="w-10 h-10 rounded-xl bg-[#0a84ff]/15 border border-[#0a84ff]/30 flex items-center justify-center text-lg">📂</div>
+                <div class="text-sm font-semibold text-white group-hover:text-[#64d2ff] transition-colors">Abrir carpeta existente</div>
+                <p class="text-[11.5px] text-[#aeaeb2] leading-relaxed">
+                  Vinculá una carpeta ya creada (<code class="font-mono-code text-[#64d2ff]">GestionInmobiliaria_Datos</code>) para entrar directo con tus perfiles, cartera y API I.A.
+                </p>
+              </div>
+              <div class="text-[11px] font-semibold text-[#64d2ff] flex items-center gap-1">Seleccionar carpeta →</div>
+            </button>
 
-          <button type="button" id="hadronOnbCreateNew" class="text-left rounded-2xl border border-white/15 bg-white/[0.04] hover:bg-[#30d158]/[0.14] hover:border-[#30d158]/70 p-4 space-y-2 transition-all cursor-pointer">
-            <div class="text-sm font-semibold text-white">✨ Crear nuevo perfil</div>
-            <p class="text-[11px] text-[#aeaeb2] leading-relaxed">Elegí dónde guardar tus datos y creá tu perfil principal en un minuto.</p>
-          </button>
+            <button type="button" id="hadronOnbCreateNew" class="group text-left rounded-2xl border border-white/12 bg-white/[0.03] hover:bg-[#30d158]/[0.12] hover:border-[#30d158]/70 p-4.5 flex flex-col justify-between gap-3 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
+              <div class="space-y-2">
+                <div class="w-10 h-10 rounded-xl bg-[#30d158]/15 border border-[#30d158]/30 flex items-center justify-center text-lg">✨</div>
+                <div class="text-sm font-semibold text-white group-hover:text-[#30d158] transition-colors">Empezar desde cero</div>
+                <p class="text-[11.5px] text-[#aeaeb2] leading-relaxed">
+                  Elegí en qué carpeta nueva guardar tus datos (o un pendrive) y configurá tu primer perfil.
+                </p>
+              </div>
+              <div class="text-[11px] font-semibold text-[#30d158] flex items-center gap-1">Elegir ubicación nueva →</div>
+            </button>
 
-          <button type="button" id="hadronOnbFromBackup" class="text-left rounded-2xl border border-white/15 bg-white/[0.04] hover:bg-[#bf5af2]/[0.14] hover:border-[#bf5af2]/70 p-4 space-y-2 transition-all cursor-pointer">
-            <div class="text-sm font-semibold text-white">📦 Crear desde backup</div>
-            <p class="text-[11px] text-[#aeaeb2] leading-relaxed">Importá un respaldo <code class="font-mono-code text-[#d8b4fe]">.zip</code> con tu identidad, API I.A. y propiedades.</p>
-          </button>
-        </div>
-
-        ${defDir ? `
-          <div class="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8e8e93]">
-            <span class="truncate font-mono-code min-w-0 flex-1" title="${esc(defDir)}">Carpeta sugerida: ${esc(defDir)}</span>
-            <button type="button" id="hadronOnbUseDefault" class="cu-btn-primary px-3.5 py-1.5 text-[11px] font-semibold shrink-0">Usar Documentos</button>
+            <button type="button" id="hadronOnbFromBackup" class="group text-left rounded-2xl border border-white/12 bg-white/[0.03] hover:bg-[#bf5af2]/[0.12] hover:border-[#bf5af2]/70 p-4.5 flex flex-col justify-between gap-3 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
+              <div class="space-y-2">
+                <div class="w-10 h-10 rounded-xl bg-[#bf5af2]/15 border border-[#bf5af2]/30 flex items-center justify-center text-lg">📦</div>
+                <div class="text-sm font-semibold text-white group-hover:text-[#d8b4fe] transition-colors">Restaurar desde backup</div>
+                <p class="text-[11.5px] text-[#aeaeb2] leading-relaxed">
+                  Elegí dónde crear la carpeta e importá un respaldo <code class="font-mono-code text-[#d8b4fe]">.zip</code> con todas tus propiedades, fotos y notas.
+                </p>
+              </div>
+              <div class="text-[11px] font-semibold text-[#d8b4fe] flex items-center gap-1">Elegir carpeta y .zip →</div>
+            </button>
           </div>
-        ` : ''}
+
+          ${defDir ? `
+            <div class="pt-4 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white/[0.025] px-4 py-3 border border-white/[0.07]">
+              <div class="min-w-0 flex-1 space-y-0.5">
+                <div class="text-[11px] font-semibold text-white">Acceso rápido en Documentos</div>
+                <div class="truncate font-mono-code text-[10.5px] text-[#8e8e93]" title="${esc(defDir)}">${esc(defDir)}</div>
+              </div>
+              <button type="button" id="hadronOnbUseDefault" class="cu-btn-primary px-4 py-2 text-xs font-semibold shrink-0">Usar Documentos →</button>
+            </div>
+          ` : ''}
+        </div>
       </div>
     `;
   }
@@ -582,8 +615,15 @@
         await triggerOnboardingBackupRestore(null, null);
       } else if (mode === 'existing' && (hasIdentity || hasData)) {
         await apiJson('/api/config', 'POST', { first_run_configured: true, profile_configured: true }).catch(() => {});
-        notify('Carpeta vinculada con tus datos y configuración.');
-        window.location.reload();
+        await refreshProfiles();
+        if (state.profiles.length > 1 || state.locked) {
+          notify('Carpeta vinculada. Elegí tu perfil para ingresar.');
+          state.viewMode = 'grid';
+          renderOverlay();
+        } else {
+          notify('Carpeta vinculada con tus datos y configuración.');
+          window.location.reload();
+        }
       } else {
         state.onboardingCfg = cfg;
         state.viewMode = 'onboarding_identity';
@@ -910,12 +950,13 @@
     const onbFromBackup = el.querySelector('#hadronOnbFromBackup');
     if (onbFromBackup) {
       onbFromBackup.addEventListener('click', async () => {
-        const defDir = (state.onboardingCfg && (state.onboardingCfg.default_workspace_dir || state.onboardingCfg.workspace_dir)) || '';
-        if (defDir) {
-          await applySelectedWorkspaceDir(defDir, 'backup');
-        } else {
-          const picked = await apiJson('/api/pick-folder', 'POST', {}).catch(() => null);
-          if (picked && picked.path) await applySelectedWorkspaceDir(picked.path, 'backup');
+        try {
+          const picked = await apiJson('/api/pick-folder', 'POST', {});
+          if (picked && picked.path) {
+            await applySelectedWorkspaceDir(picked.path, 'backup');
+          }
+        } catch (err) {
+          notify(err.message, true);
         }
       });
     }
@@ -1125,6 +1166,13 @@
     }
     setupAutoLockAndShortcuts();
     await refreshProfiles();
+    if (window.__HADRON_PENDING_ONBOARDING__) {
+      const pend = window.__HADRON_PENDING_ONBOARDING__;
+      window.__HADRON_PENDING_ONBOARDING__ = null;
+      state.onboardingCfg = pend.cfg || {};
+      openOverlay(pend.step === 'identity' ? 'onboarding_identity' : 'onboarding_welcome');
+      return;
+    }
     if (state.locked) {
       openOverlay('grid');
     }

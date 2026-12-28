@@ -1,3 +1,16 @@
+## [1.6.2-nightly.8] - 2026-12-27
+### Bienvenida a HADRON como inicio de sesión + Corrección quirúrgica de extracción en los 6 portales reales
+- **Bienvenida a HADRON y flujo inicial (`core/api_bridge.js`, `features/profiles/profile_manager.js`)**:
+  - Eliminada la condición de carrera que mostraba primero el viejo diálogo de carpeta antes que la Bienvenida a HADRON (obligando antes a tocar *Volver* para verla).
+  - Rediseñada visualmente la pantalla de **Bienvenida a HADRON** al estilo inicio de sesión moderno, con 3 caminos claros (*Abrir carpeta existente*, *Empezar desde cero* con ubicación a elección o Documentos, y *Restaurar desde backup `.zip`* eligiendo carpeta destino) y paso fluido hacia el **Selector de Perfiles**.
+- **Capturador Web — Correcciones reales en Adinco, ArgenProp, ZonaProp, MercadoLibre, Propia y webs inmobiliarias (`web_scraper.rs`, `text_cleaners.rs`, `parser_media.rs`)**:
+  - **Adinco y webs basadas en Adinco (`inmobiliariaexcellence.com`)**: descripción enfocada sin mezclar el bloque de ficha/mapa ni alterar el orden de párrafos; recolector universal anclado a títulos de sección (*Características*, *Superficies*, *Servicios*, *Instalaciones*, *Adicionales*) para traer medidas (`9 x 20`), superficies, cocheras, amenities, servicios y flags (*Estado: Muy Bueno*, *Acepta permuta: Sí*, *Apto crédito: No*, *Acepta mascotas: Sí*). Corregido el bug donde `Antigüedad` capturaba `Baño/s:` en lugar de `40 años`.
+  - **ArgenProp**: agregado aviso de re-escaneo tras abrir *Más fotos*; excluidos formularios de contacto, preguntas rápidas (`¿Cuántos m²...?`, `¿Acepta crédito hipotecario?`), sugerencias `@gmail/@hotmail` y botones *Ocultar/Mostrar aviso*; eliminados falsos positivos de *Apto Crédito* y filtrado de correos genéricos de portales (`info@argenprop.com`) en Agente/Contacto.
+  - **ZonaProp**: deduplicación semántica de superficies (`300 m² tot.` + `Sup. total: 300 m²` → una sola línea) y limpieza de pies de inmobiliaria/UI (*CCI MAT*, *Leer menos*, *Favorito*, *API*, *TGI*) en Servicios.
+  - **MercadoLibre**: barra flotante HUD movida automáticamente al `<dialog open>` activo (Top-Layer) + atajo `Alt+R` para que nunca quede bloqueada detrás de *Ver más fotos*; bloqueados textos anti-estafa (*PIN o códigos de verificación*, *nunca te pediremos contraseñas*) y *Desde Mercado Libre* en dirección/localidad/barrio; excluidos menús de categorías (*Celulares*, *Videojuegos*, etc.) en Características.
+  - **Propia**: búsqueda del primer precio numérico real (evitando el *Consultar* falso), emparejamiento automático de pares `Etiqueta | Valor` (*Condición: Muy Bueno*, *Orientación: Oeste*, etc.), descarte de `Identificador` + ID y eliminación de etiquetas de superficie sin número.
+- **Pruebas automáticas (`text_cleaners.rs`)**: agregado `test_v162_n8_portal_noise_dedup_antiquity_and_credit` validando todos los casos reales reportados.
+
 ## [1.6.2-nightly.7] - 2026-12-27
 ### Corrección del instalador/desinstalador Windows (NSIS `hooks.nsh`)
 - **Macros NSIS (`src-tauri/windows/hooks.nsh`)**:

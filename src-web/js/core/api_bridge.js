@@ -1188,19 +1188,29 @@
                 } catch (_) {}
               }
               if (res.config.needs_workspace_setup && !res.config.is_mobile) {
+                window.__HADRON_PENDING_ONBOARDING__ = { cfg: res.config, step: 'welcome' };
                 if (window.HadronProfiles && typeof window.HadronProfiles.openOnboarding === 'function') {
+                  window.__HADRON_PENDING_ONBOARDING__ = null;
                   window.HadronProfiles.openOnboarding(res.config, 'welcome');
                 } else {
-                  showFirstRunWorkspaceModal(res.config.default_workspace_dir || res.config.workspace_dir);
+                  setTimeout(() => {
+                    if (window.__HADRON_PENDING_ONBOARDING__ && window.HadronProfiles && typeof window.HadronProfiles.openOnboarding === 'function') {
+                      const pend = window.__HADRON_PENDING_ONBOARDING__;
+                      window.__HADRON_PENDING_ONBOARDING__ = null;
+                      window.HadronProfiles.openOnboarding(pend.cfg, pend.step);
+                    }
+                  }, 120);
                 }
               } else if (res.config.needs_profile_setup) {
+                window.__HADRON_PENDING_ONBOARDING__ = { cfg: res.config, step: 'identity' };
                 setTimeout(() => {
                   if (window.HadronProfiles && typeof window.HadronProfiles.openOnboarding === 'function') {
+                    window.__HADRON_PENDING_ONBOARDING__ = null;
                     window.HadronProfiles.openOnboarding(res.config, 'identity');
                   } else {
                     showBrokerProfileSetupModal(res.config);
                   }
-                }, 250);
+                }, 150);
               }
             }
 

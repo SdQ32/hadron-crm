@@ -961,7 +961,30 @@ pub fn parse_property_text(
     let email_re = rx(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}");
     let wa_re1 = rx(r"(?i)(\d{9,14})\s*\(Whatsapp\)");
     let wa_re2 = rx(r"(?i)whatsapp[:\s]+(\+?\d[\d\s-]{7,15})");
-    let email = email_re.find(&full).map(|m| m.as_str().to_string()).unwrap_or_default();
+    let email = email_re
+        .find_iter(&full)
+        .map(|m| m.as_str().to_string())
+        .find(|e| {
+            let low = e.to_lowercase();
+            !(low.contains("argenprop.")
+                || low.contains("zonaprop.")
+                || low.contains("mercadolibre.")
+                || low.contains("mercadopago.")
+                || low.contains("propia.com")
+                || low.contains("adinco.")
+                || low.contains("consumidor.gob.ar")
+                || low.contains("noreply")
+                || low.contains("no-reply")
+                || low.starts_with("privacidad@")
+                || low.starts_with("legales@")
+                || low.starts_with("soporte@")
+                || low.starts_with("ayuda@")
+                || low.ends_with("@gmail.com")
+                || low.ends_with("@hotmail.com")
+                || low.ends_with("@outlook.com")
+                || low.ends_with("@yahoo.com.ar"))
+        })
+        .unwrap_or_default();
     let wa = wa_re1
         .captures(&full)
         .or_else(|| wa_re2.captures(&full))

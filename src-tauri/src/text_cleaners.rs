@@ -277,8 +277,64 @@ pub fn enrich_surfaces_with_description_measurements(current_surfaces: &str, des
 }
 
 /// Desconcatena y separa `Características` y `Superficies y medidas`:
-/// extrae toda línea de superficie/medida que haya quedado dentro de `features`
-/// y la mueve limpiamente a `surfaces` sin duplicados.
+/// Normaliza una línea de superficie a una clave semántica `(bucket, valor_numérico)` para
+/// evitar duplicados como `"300 m² tot."` y `"Sup. total: 300 m²"`, o `"119 m² Cubierta"` y `"Sup. Cubierta: 119 m²"`.
+fn canonical_surface_key_and_label(raw: &str) -> Option<(String, String)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('?') || trimmed.contains('¿') {
+        return None;
+    }
+    // Descartar etiquetas sueltas sin ningún dígito (ej. "Sup. Total", "Ancho del terreno")
+    if !trimmed.chars().any(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let low = fold_spanish_accents(&trimmed.to_lowercase());
+    // Medidas "9 x 20" / "10 x 30 m"
+    if let Some(cap) = cached_regex(r"(\d+(?:[.,]\d+)?)\s*(?:m|mts?)?\s*[x×]\s*(\d+(?:[.,]\d+)?)").captures(&low) {
+        let a = cap[1].replace(',', ".");
+        let b = cap[2].replace(',', ".");
+        return Some((format!("dims:{a}x{b}"), trimmed.to_string()));
+    }
+    let num = cached_regex(r"(\d+(?:[.,]\d+)?)")
+        .captures(&low)
+        .map(|c| c[1].replace('.', "").replace(',', "."))
+        .unwrap_or_default();
+    if num.is_empty() {
+        return None;
+    }
+    if low.contains("semicub") {
+        return Some((format!("semicubierta:{num}"), format!("Sup. semicubierta: {num} m²")));
+    }
+    if low.contains("descub") {
+        return Some((format!("descubierta:{num}"), format!("Sup. descubierta: {num} m²")));
+    }
+    if low.contains("cubiert") || low.contains("cub.") || low.ends_with(" cub") {
+        return Some((format!("cubierta:{num}"), format!("Sup. cubierta: {num} m²")));
+    }
+    if low.contains("terreno") || low.contains("lote") {
+        if low.contains("ancho") || low.contains("frente") {
+            return Some((format!("ancho:{num}"), format!("Frente / Ancho: {num} m")));
+        }
+        if low.contains("largo") || low.contains("fondo") {
+            return Some((format!("largo:{num}"), format!("Fondo / Largo: {num} m")));
+        }
+        return Some((format!("terreno:{num}"), format!("Sup. terreno: {num} m²")));
+    }
+    if low.contains("frente") || low.contains("ancho") {
+        return Some((format!("ancho:{num}"), format!("Frente / Ancho: {num} m")));
+    }
+    if low.contains("fondo") || low.contains("largo") {
+        return Some((format!("largo:{num}"), format!("Fondo / Largo: {num} m")));
+    }
+    if low.contains("total") || low.contains("tot.") || low.ends_with(" tot") {
+        return Some((format!("total:{num}"), format!("Sup. total: {num} m²")));
+    }
+    Some((format!("raw:{low}"), trimmed.to_string()))
+}
+
+/// Limpia, separa y deduplica características y superficies/medidas de forma universal.
+/// Filtra ruido de UI/formularios/menús, re-empareja pares `Etiqueta | Valor` separados
+/// (ej. Propia) y deduplica superficies semánticamente (`300 m² tot.` == `Sup. total: 300 m²`).
 pub fn split_and_clean_features_and_surfaces(raw_features: &str, raw_surfaces: &str) -> (String, String) {
     let feat_norm = deconcatenate_real_estate_text(raw_features);
     let surf_norm = deconcatenate_real_estate_text(raw_surfaces);
@@ -288,37 +344,163 @@ pub fn split_and_clean_features_and_surfaces(raw_features: &str, raw_surfaces: &
     let mut seen_feat: HashSet<String> = HashSet::new();
     let mut out_feat: Vec<String> = Vec::new();
 
-    let is_ui_noise = |low: &str| -> bool {
-        low.starts_with("compartir")
+    let is_ui_noise = |low_raw: &str| -> bool {
+        let low = fold_spanish_accents(low_raw);
+        low.contains('?')
+            || low.contains('¿')
+            || low.starts_with('@')
+            || low.contains("@gmail")
+            || low.contains("@hotmail")
+            || low.contains("@yahoo")
+            || low.contains("@outlook")
+            || low.starts_with("compartir")
             || low.starts_with("imprimir")
             || low.contains("whatsapp")
             || low.contains("adinco")
+            || low.contains("argenprop")
+            || low.contains("zonaprop")
+            || low.contains("mercadolibre")
+            || low.contains("mercado libre")
             || low.contains("openstreetmap")
+            || low.contains("ocultar aviso")
+            || low.contains("mostrar aviso")
+            || low.contains("agregar comentario")
+            || low.contains("sigue disponible")
+            || low.contains("nunca te pediremos")
+            || low.contains("codigos de verificacion")
+            || low.starts_with("identificador")
+            || low.starts_with("...")
+            || low.contains("celulares y smartphones")
+            || low.contains("accesorios para celulares")
+            || low.contains("repuestos de celulares")
+            || low.contains("componentes de pc")
+            || low.contains("tablets y accesorios")
+            || low.contains("conectividad y redes")
+            || low.contains("monitores y accesorios")
+            || low.contains("camaras digitales")
+            || low.contains("accesorios para camaras")
+            || low.contains("filmadoras")
+            || low.contains("accesorios para audio")
+            || low.contains("componentes electronicos")
+            || low.contains("drones y accesorios")
+            || low.contains("audio para vehiculos")
+            || low.contains("para playstation")
+            || low.contains("para nintendo")
+            || low == "impresion"
+            || low == "pc"
+            || low == "audio"
+            || low == "televisores"
+            || low == "videojuegos"
+            || low == "venta"
+            || low == "alquiler"
+            || low == "santa fe"
+            || low == "rosario"
+    };
+
+    let push_surface = |candidate: &str, seen_s: &mut HashSet<String>, out_s: &mut Vec<String>| {
+        // Dividir líneas pegadas tipo "Sup. Cubierta: 119 m²: Sup. Total: 300 m²"
+        let split_glued = cached_regex(r"(?i)(?:m²|m2)\s*:\s*(?=sup\.|superficie|frente|fondo|largo|ancho)")
+            .replace_all(candidate, " m²\n")
+            .to_string();
+        for piece in split_glued.lines() {
+            let p = piece.trim();
+            if p.is_empty() {
+                continue;
+            }
+            let low = p.to_lowercase();
+            if is_surface_header(&low) || is_ui_noise(&low) {
+                continue;
+            }
+            if let Some((canon_key, nice_label)) = canonical_surface_key_and_label(p) {
+                if seen_s.insert(canon_key) {
+                    out_s.push(nice_label);
+                }
+            }
+        }
     };
 
     for line in surf_norm.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+        push_surface(line, &mut seen_surf, &mut out_surf);
+    }
+
+    // Recolectar tokens de características y re-emparejar pares separados tipo "Condición | Muy Bueno" (Propia)
+    let raw_tokens: Vec<String> = feat_norm
+        .lines()
+        .flat_map(|ln| ln.split('|'))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let is_standalone_label = |s: &str| -> bool {
+        let low = fold_spanish_accents(&s.trim().trim_end_matches(':').to_lowercase());
+        matches!(
+            low.as_str(),
+            "condicion"
+                | "estado"
+                | "orientacion"
+                | "tipo de construccion"
+                | "tipo de edificacion"
+                | "tipo de piso"
+                | "tipo de techo"
+                | "tipo de garage"
+                | "tipo de unidad"
+                | "tipo de operacion"
+                | "situacion"
+                | "luminosidad"
+                | "antiguedad"
+                | "agua caliente"
+                | "calefaccion"
+                | "plantas"
+                | "cocheras"
+                | "sup. total"
+                | "sup. cubierta"
+                | "sup. del terreno"
+                | "ancho del terreno"
+                | "largo del terreno"
+                | "medidas de terreno"
+                | "medidas del terreno"
+                | "identificador"
+        )
+    };
+
+    let mut paired_tokens: Vec<String> = Vec::with_capacity(raw_tokens.len());
+    let mut i = 0;
+    while i < raw_tokens.len() {
+        let cur = &raw_tokens[i];
+        let cur_low = fold_spanish_accents(&cur.trim().trim_end_matches(':').to_lowercase());
+        if cur_low == "identificador" {
+            // Saltar "Identificador" y su número siguiente (ej. "505139")
+            if i + 1 < raw_tokens.len() && raw_tokens[i + 1].chars().all(|c| c.is_ascii_digit() || c == '-') {
+                i += 2;
+                continue;
+            }
+            i += 1;
             continue;
         }
-        let low = trimmed.to_lowercase();
-        if is_surface_header(&low) || is_ui_noise(&low) {
-            continue;
+        if !cur.contains(':') && is_standalone_label(cur) && i + 1 < raw_tokens.len() {
+            let next = &raw_tokens[i + 1];
+            if !next.contains(':') && !is_standalone_label(next) && next.len() <= 45 {
+                paired_tokens.push(format!("{}: {}", cur.trim_end_matches(':'), next.trim()));
+                i += 2;
+                continue;
+            }
         }
-        if seen_surf.insert(low) {
-            out_surf.push(trimmed.to_string());
-        }
+        paired_tokens.push(cur.clone());
+        i += 1;
     }
 
     let mut in_surface_block = false;
-    for raw_line in feat_norm.lines() {
-      for line in raw_line.split('|') {
-        let trimmed = line.trim();
+    for tok in paired_tokens {
+        let trimmed = tok.trim();
         if trimmed.is_empty() {
             continue;
         }
         let low = trimmed.to_lowercase();
         if is_ui_noise(&low) {
+            continue;
+        }
+        // Descartar valores sueltos sin etiqueta que solo sean un número de ID (5+ dígitos)
+        if trimmed.len() >= 5 && trimmed.chars().all(|c| c.is_ascii_digit()) {
             continue;
         }
         if is_surface_header(&low) {
@@ -330,22 +512,19 @@ pub fn split_and_clean_features_and_surfaces(raw_features: &str, raw_surfaces: &
             continue;
         }
         if in_surface_block || is_surface_measurement_line(&low) {
-            if seen_surf.insert(low) {
-                out_surf.push(trimmed.to_string());
-            }
+            push_surface(trimmed, &mut seen_surf, &mut out_surf);
             continue;
         }
         if seen_feat.insert(low) {
             out_feat.push(trimmed.to_string());
         }
-      }
     }
 
     (out_feat.join(" | "), out_surf.join("\n"))
 }
 
 /// Limpia la lista de servicios eliminando etiquetas `Otros:` (incluso pegadas),
-/// servicios negativos (`Gas natural: No`, `Sin gas`, `✗ Gas`) y duplicados.
+/// servicios negativos (`Gas natural: No`, `Sin gas`, `✗ Gas`), pies legales/inmobiliaria y duplicados.
 pub fn clean_services_text(raw: &str) -> String {
     if raw.trim().is_empty() {
         return String::new();
@@ -378,14 +557,17 @@ pub fn clean_services_text(raw: &str) -> String {
         let stripped_pos = pos_suffix_re.replace(raw_tok, "").to_string();
         let clean = stripped_pos
             .trim()
-            .trim_matches(|c: char| c == '-' || c == ':' || c == '.' || c == '·' || c == '•' || c == '✓' || c == '✔')
+            .trim_matches(|c: char| c == '-' || c == ':' || c == '.' || c == '·' || c == '•' || c == '✓' || c == '✔' || c == ')')
             .trim()
             .to_string();
         let low = clean.to_lowercase();
         let folded = fold_spanish_accents(&low);
+        let uppercase_letters = clean.chars().filter(|c| c.is_uppercase()).count();
+        let is_all_caps_slogan = uppercase_letters >= 10 && clean.split_whitespace().count() >= 2 && clean == clean.to_uppercase();
         let is_portal_junk = clean.len() > 42
             || clean.contains('?')
             || clean.contains('¿')
+            || is_all_caps_slogan
             || folded.contains("publicar aviso")
             || folded.contains("valua tu propiedad")
             || folded.contains("comprar en pozo")
@@ -403,6 +585,21 @@ pub fn clean_services_text(raw: &str) -> String {
             || folded.contains("que necesito")
             || folded.contains("razones para")
             || folded.contains("numeros de")
+            || folded.contains("servicios inmobiliarios")
+            || folded.contains("cci mat")
+            || folded.contains("te brindamos")
+            || folded.contains("expresados")
+            || folded.contains("leer menos")
+            || folded.contains("leer mas")
+            || folded.contains("corroborados")
+            || folded.contains("aproximadas")
+            || folded.contains("contractual")
+            || folded.starts_with("etc")
+            || folded == "favorito"
+            || folded == "otros servicios"
+            || folded == "api"
+            || folded == "tgi"
+            || folded == "aguas"
             || folded == "alquilar"
             || folded == "temporal"
             || folded == "comprar";
@@ -804,7 +1001,16 @@ pub fn resolve_specific_locality(raw_location: &str, address: &str, description:
     }
     let clean_loc = raw_location.trim();
     let low_loc = fold_spanish_accents(clean_loc);
-    if clean_loc.is_empty() || low_loc == "santa fe" || low_loc == "santa fe, argentina" || low_loc == "argentina" {
+    if clean_loc.is_empty()
+        || low_loc == "santa fe"
+        || low_loc == "santa fe, argentina"
+        || low_loc == "argentina"
+        || low_loc.contains("desde mercado libre")
+        || low_loc.contains("pin o codigos")
+        || low_loc.contains("nunca te pediremos")
+        || low_loc.contains("contrasenas")
+        || low_loc.contains("verificacion")
+    {
         return String::new();
     }
     clean_loc.to_string()
@@ -816,15 +1022,25 @@ pub fn resolve_specific_locality(raw_location: &str, address: &str, description:
 /// 3) Catálogo ampliado de barrios de Rosario / Gran Rosario y heurística de Centro.
 pub fn infer_neighborhood(address: &str, location: &str, description: &str, features: &str) -> String {
     let combined = format!("{address}\n{location}\n{features}\n{description}");
+    let is_scam_or_ui_junk = |low: &str| -> bool {
+        low.contains("nunca te pediremos")
+            || low.contains("contrasena")
+            || low.contains("pin o codigo")
+            || low.contains("verificacion")
+            || low.contains("desde mercado libre")
+            || low.contains("whatsapp")
+            || low.contains("sms o email")
+    };
 
     // 1. Etiqueta explícita estructurada (ej. "Barrio: Matheu", "Zona: Pichincha", "B° Echesortu")
     let explicit_re = cached_regex(
-        r"(?i)(?:^|[\n\|·,;])\s*(?:barrio|zona|subzona|b°)\s*[:=]\s*([A-Za-zÁÉÍÓÚÑáéíóúñ0-9][A-Za-zÁÉÍÓÚÑáéíóúñ0-9\s\.\-]{2,34})",
+        r"(?i)(?:^|[\n\|·,;])\s*(?:barrio|zona|subzona|b°)[ \t]*[:=][ \t]*([A-Za-zÁÉÍÓÚÑáéíóúñ0-9][A-Za-zÁÉÍÓÚÑáéíóúñ0-9\s\.\-]{2,34})",
     );
     if let Some(cap) = explicit_re.captures(&combined) {
         let cand = cap[1].trim().trim_end_matches('.').trim();
         let low = fold_spanish_accents(cand);
         if !cand.is_empty()
+            && !is_scam_or_ui_junk(&low)
             && !matches!(low.as_str(), "rosario" | "santa fe" | "argentina" | "buenos aires" | "cordoba" | "norte" | "sur" | "este" | "oeste" | "no" | "si" | "sin especificar")
         {
             return cand.to_string();
@@ -947,24 +1163,38 @@ pub fn infer_neighborhood(address: &str, location: &str, description: &str, feat
     String::new()
 }
 
-/// Detecta si el texto afirma Apto Crédito respetando negaciones explícitas ("Apto crédito: No", "No apto crédito", etc.).
+/// Descarta segmentos interrogativos (como chips de consulta "¿Acepta crédito hipotecario?")
+/// antes de evaluar indicadores booleanos como Apto Crédito o Permuta.
+fn strip_interrogative_segments(text: &str) -> String {
+    text.lines()
+        .flat_map(|ln| ln.split('|'))
+        .filter(|seg| !seg.contains('?') && !seg.contains('¿'))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Detecta si el texto afirma Apto Crédito respetando negaciones explícitas ("Apto crédito: No", "No apto crédito", etc.)
+/// e ignorando preguntas de formularios ("¿Acepta crédito hipotecario?").
 pub fn detect_apt_credit(text: &str) -> bool {
-    let norm = fold_spanish_accents(text);
+    let cleaned = strip_interrogative_segments(text);
+    let norm = fold_spanish_accents(&cleaned);
     let neg_re = cached_regex(
-        r"(?i)(?:\bno\s+(?:es\s+)?apto\s+(?:para\s+)?credito\b|\bapto\s+(?:para\s+)?credito\s*[:=\-]?\s*no\b|\bcredito\s+hipotecario\s*[:=\-]?\s*no\b|\bsin\s+credito\b|\bno\s+acepta\s+credito\b)",
+        r"(?i)(?:\bno\s+(?:es\s+)?apto\s+(?:para\s+)?credito\b|\bapto\s+(?:para\s+)?credito(?:\s+hipotecario)?\s*[:=\-]?\s*no\b|\bcredito\s+hipotecario\s*[:=\-]?\s*no\b|\bsin\s+credito\b|\bno\s+acepta\s+credito\b)",
     );
     if neg_re.is_match(&norm) {
         return false;
     }
     let pos_re = cached_regex(
-        r"(?i)(?:\bapto\s+(?:para\s+)?credito(?:\s*[:=\-]?\s*si)?\b|\bapto\s+banco\b|\bcredito\s+hipotecario\b)",
+        r"(?i)(?:\bapto\s+(?:para\s+)?credito(?:\s+hipotecario)?(?:\s*[:=\-]?\s*si)?\b|\bapto\s+banco\b|\bcredito\s+hipotecario\s*[:=\-]\s*si\b|\bacepta\s+credito\s+hipotecario\b)",
     );
     pos_re.is_match(&norm)
 }
 
-/// Detecta si el texto afirma Apto / Acepta Permuta respetando negaciones explícitas ("Permuta: No", "No acepta permuta", etc.).
+/// Detecta si el texto afirma Apto / Acepta Permuta respetando negaciones explícitas ("Permuta: No", "No acepta permuta", etc.)
+/// e ignorando preguntas de formularios.
 pub fn detect_accepts_swap(text: &str) -> bool {
-    let norm = fold_spanish_accents(text);
+    let cleaned = strip_interrogative_segments(text);
+    let norm = fold_spanish_accents(&cleaned);
     let neg_re = cached_regex(
         r"(?i)(?:\bno\s+(?:acepta\s+|admite\s+|es\s+apto\s+|recibe\s+|toma\s+|evalua\s+)?permuta\b|\b(?:acepta\s+|admite\s+|apto\s+)?permuta\s*[:=\-]?\s*no\b|\bsin\s+permuta\b|\bno\s+(?:recibe|acepta|toma)\s+(?:menor|propiedad|vehiculo|auto|parte\s+de\s+pago)\b)",
     );
@@ -987,32 +1217,78 @@ pub fn extract_property_factors(
     let full = format!("{features}\n{description}");
     let norm = fold_spanish_accents(&full);
 
-    // 1. Apto Crédito (con detección estricta de negaciones "Apto crédito: No")
+    // 1. Apto Crédito (con detección estricta de negaciones "Apto crédito: No" y sin preguntas de formulario)
     let apt_credit = detect_apt_credit(&full);
 
-    // 2. Estado
+    // 2. Estado (soporta "Estado:", "Estado de la propiedad:", "Condición:")
     let condition = if norm.contains("en construccion") || norm.contains("en pozo") {
         "En construcción".to_string()
     } else if norm.contains("a estrenar") {
         "A estrenar".to_string()
     } else if norm.contains("a reciclar") || norm.contains("para reciclar") || norm.contains("a refaccionar") {
         "A reciclar".to_string()
-    } else if norm.contains("estado: excelente") || norm.contains("excelente estado") || norm.contains("impecable estado") {
+    } else if cached_regex(r"(?i)(?:estado(?:\s+de\s+la\s+propiedad)?|condicion)\s*[:=]\s*excelente\b").is_match(&norm)
+        || norm.contains("excelente estado")
+        || norm.contains("impecable estado")
+    {
         "Excelente".to_string()
-    } else if norm.contains("estado: muy bueno") || norm.contains("muy buen estado") {
+    } else if cached_regex(r"(?i)(?:estado(?:\s+de\s+la\s+propiedad)?|condicion)\s*[:=]\s*muy\s+buen[oa]\b").is_match(&norm)
+        || norm.contains("muy buen estado")
+    {
         "Muy bueno".to_string()
-    } else if norm.contains("estado: bueno") || norm.contains("buen estado") {
+    } else if cached_regex(r"(?i)(?:estado(?:\s+de\s+la\s+propiedad)?|condicion)\s*[:=]\s*buen[oa]\b").is_match(&norm)
+        || norm.contains("buen estado")
+    {
         "Bueno".to_string()
-    } else if norm.contains("estado: regular") {
+    } else if cached_regex(r"(?i)(?:estado(?:\s+de\s+la\s+propiedad)?|condicion)\s*[:=]\s*regular\b").is_match(&norm) {
         "Regular".to_string()
     } else {
         String::new()
     };
 
-    // 3. Antigüedad
-    let antiquity = if let Some(cap) = cached_regex(r"(?i)antig[uü]edad\s*:\s*([^\|\n,;]+)").captures(&full) {
-        cap[1].trim().to_string()
+    // 3. Antigüedad (usa solo espacios horizontales tras ':' para jamás capturar la etiqueta de la línea siguiente como "Baño/s:")
+    let is_valid_antiquity = |raw: &str| -> bool {
+        let t = raw.trim();
+        if t.is_empty() || t.ends_with(':') || t.len() > 36 {
+            return false;
+        }
+        let low = fold_spanish_accents(&t.to_lowercase());
+        if low.contains("bano")
+            || low.contains("dormitorio")
+            || low.contains("ambiente")
+            || low.contains("cochera")
+            || low.contains("sup.")
+            || low.contains("superficie")
+            || low.contains("precio")
+            || low.contains("orientacion")
+            || low.contains("estado")
+        {
+            return false;
+        }
+        t.chars().any(|c| c.is_ascii_digit())
+            || low.contains("estrenar")
+            || low.contains("pozo")
+            || low.contains("construccion")
+    };
+    let normalize_antiquity = |raw: &str| -> String {
+        let t = raw.trim();
+        if t.chars().all(|c| c.is_ascii_digit()) {
+            if let Ok(n) = t.parse::<u32>() {
+                if n > 0 && n <= 250 {
+                    return format!("{n} años");
+                }
+            }
+        }
+        t.to_string()
+    };
+    let antiquity = if let Some(cap) = cached_regex(r"(?i)antig[uü]edad[ \t]*:[ \t]*([^\|\n,;]+)")
+        .captures(&full)
+        .filter(|c| is_valid_antiquity(&c[1]))
+    {
+        normalize_antiquity(&cap[1])
     } else if let Some(cap) = cached_regex(r"(?i)\b(\d{1,3})\s*a[nñ]os\s+de\s+antig[uü]edad\b").captures(&full) {
+        format!("{} años", &cap[1])
+    } else if let Some(cap) = cached_regex(r"(?i)(?:^|[\|\n])\s*(\d{1,3})\s*a[nñ]os\s*(?:$|[\|\n])").captures(features) {
         format!("{} años", &cap[1])
     } else if norm.contains("a estrenar") {
         "A estrenar".to_string()
@@ -1537,6 +1813,61 @@ mod tests {
         assert_eq!(
             infer_neighborhood("San Martín 5200", "Rosario, Santa Fe", "Casa en Barrio Tiro Suizo", ""),
             "Tiro Suizo"
+        );
+    }
+
+    #[test]
+    fn test_v162_n8_portal_noise_dedup_antiquity_and_credit() {
+        // 1. Antigüedad nunca debe capturar "Baño/s:" cuando viene vacía en su línea
+        let f = extract_property_factors(
+            "Antigüedad:\nBaño/s:\n2\n40 años",
+            "Con aproximadamente 40 años de antigüedad, orientación oeste.",
+            "Italia al 4100",
+            "Matheu, Rosario",
+        );
+        assert_eq!(f.antiquity, "40 años", "got: {}", f.antiquity);
+        assert!(!f.apt_credit);
+
+        // 2. Preguntas de formularios en ArgenProp NO deben activar Apto Crédito ni entrar en superficies/características
+        assert!(!detect_apt_credit("¿Acepta crédito hipotecario? | ¿Tiene garage o cochera?"));
+        let (feat_ap, surf_ap) = split_and_clean_features_and_surfaces(
+            "Casa | 4 dormitorios | ¿Acepta crédito hipotecario? | @gmail.com | Ocultar aviso Mostrar aviso | Celulares y Smartphones | Videojuegos",
+            "119 m² Cubierta\nSup. Cubierta: 119 m²\nSup. Total: 300 m²\nSup. Cubierta: 119 m²: Sup. Total: 300 m²\n¿Cuántos m² cubiertos y de terreno tiene?",
+        );
+        assert!(!feat_ap.contains("@gmail.com"), "feat: {feat_ap}");
+        assert!(!feat_ap.contains("Celulares"), "feat: {feat_ap}");
+        assert!(!feat_ap.contains("Ocultar aviso"), "feat: {feat_ap}");
+        assert!(!surf_ap.contains("¿Cuántos"), "surf: {surf_ap}");
+        assert_eq!(surf_ap.lines().filter(|l| l.contains("119")).count(), 1, "surf: {surf_ap}");
+        assert_eq!(surf_ap.lines().filter(|l| l.contains("300")).count(), 1, "surf: {surf_ap}");
+
+        // 3. Propia: re-emparejar "Condición | Muy Bueno" y descartar "Identificador | 505139" + etiquetas vacías en superficies
+        let (feat_pr, surf_pr) = split_and_clean_features_and_surfaces(
+            "Identificador | 505139 | Condición | Muy Bueno | Orientación | Oeste | Tipo de techo | Losa",
+            "Sup. Total\nSup. Cubierta\nAncho del terreno\n300 m² tot.\nSup. total: 300 m²",
+        );
+        assert!(!feat_pr.contains("505139"), "feat: {feat_pr}");
+        assert!(feat_pr.contains("Condición: Muy Bueno"), "feat: {feat_pr}");
+        assert!(feat_pr.contains("Orientación: Oeste"), "feat: {feat_pr}");
+        assert_eq!(surf_pr.lines().count(), 1, "surf: {surf_pr}");
+
+        // 4. ZonaProp servicios: filtrar pie de inmobiliaria / Leer menos / Favorito / API / TGI
+        let srv_zp = clean_services_text(
+            "Agua Corriente · Cloacas · Gas · EXCELLENCE SERVICIOS INMOBILIARIOS · MATIAS JESUS RAGUSA CCI MAT1269 · TE BRINDAMOS UN SERVICIO DISTINTO · API · TGI · AGUAS · etc.) expresados · Leer menos · Favorito",
+        );
+        assert!(srv_zp.contains("Agua Corriente"), "srv: {srv_zp}");
+        assert!(!srv_zp.contains("EXCELLENCE"), "srv: {srv_zp}");
+        assert!(!srv_zp.contains("Favorito"), "srv: {srv_zp}");
+        assert!(!srv_zp.contains("Leer menos"), "srv: {srv_zp}");
+
+        // 5. MercadoLibre: rechazar textos anti-estafa en localidad y barrio
+        assert_eq!(
+            resolve_specific_locality("PIN o códigos de verificación a través de WhatsApp, teléfono, SMS o email.", "Desde Mercado Libre", ""),
+            ""
+        );
+        assert_eq!(
+            infer_neighborhood("Desde Mercado Libre", "nunca te pediremos contraseñas", "", ""),
+            ""
         );
     }
 }
