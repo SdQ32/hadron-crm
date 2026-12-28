@@ -1,3 +1,8 @@
+## [1.6.2-nightly.9] - 2026-12-28
+### Corrección de tests automáticos en `text_cleaners.rs`
+- **Expresión regular compatible con Rust (`src-tauri/src/text_cleaners.rs`)**:
+  - Reemplazado el look-ahead `(?=...)` (no soportado por el motor `regex` de Rust) al dividir superficies pegadas por un grupo de captura estándar, y preservadas las etiquetas originales con `:` al deduplicar superficies semánticamente.
+
 ## [1.6.2-nightly.8] - 2026-12-27
 ### Bienvenida a HADRON como inicio de sesión + Corrección quirúrgica de extracción en los 6 portales reales
 - **Bienvenida a HADRON y flujo inicial (`core/api_bridge.js`, `features/profiles/profile_manager.js`)**:

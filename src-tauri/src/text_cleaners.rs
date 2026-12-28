@@ -289,6 +289,7 @@ fn canonical_surface_key_and_label(raw: &str) -> Option<(String, String)> {
         return None;
     }
     let low = fold_spanish_accents(&trimmed.to_lowercase());
+    let has_label_colon = trimmed.contains(':');
     // Medidas "9 x 20" / "10 x 30 m"
     if let Some(cap) = cached_regex(r"(\d+(?:[.,]\d+)?)\s*(?:m|mts?)?\s*[x×]\s*(\d+(?:[.,]\d+)?)").captures(&low) {
         let a = cap[1].replace(',', ".");
@@ -302,32 +303,35 @@ fn canonical_surface_key_and_label(raw: &str) -> Option<(String, String)> {
     if num.is_empty() {
         return None;
     }
+    let pick_label = |fallback: String| -> String {
+        if has_label_colon { trimmed.to_string() } else { fallback }
+    };
     if low.contains("semicub") {
-        return Some((format!("semicubierta:{num}"), format!("Sup. semicubierta: {num} m²")));
+        return Some((format!("semicubierta:{num}"), pick_label(format!("Sup. semicubierta: {num} m²"))));
     }
     if low.contains("descub") {
-        return Some((format!("descubierta:{num}"), format!("Sup. descubierta: {num} m²")));
+        return Some((format!("descubierta:{num}"), pick_label(format!("Sup. descubierta: {num} m²"))));
     }
     if low.contains("cubiert") || low.contains("cub.") || low.ends_with(" cub") {
-        return Some((format!("cubierta:{num}"), format!("Sup. cubierta: {num} m²")));
+        return Some((format!("cubierta:{num}"), pick_label(format!("Sup. cubierta: {num} m²"))));
     }
     if low.contains("terreno") || low.contains("lote") {
         if low.contains("ancho") || low.contains("frente") {
-            return Some((format!("ancho:{num}"), format!("Frente / Ancho: {num} m")));
+            return Some((format!("ancho:{num}"), pick_label(format!("Frente / Ancho: {num} m"))));
         }
         if low.contains("largo") || low.contains("fondo") {
-            return Some((format!("largo:{num}"), format!("Fondo / Largo: {num} m")));
+            return Some((format!("largo:{num}"), pick_label(format!("Fondo / Largo: {num} m"))));
         }
-        return Some((format!("terreno:{num}"), format!("Sup. terreno: {num} m²")));
+        return Some((format!("terreno:{num}"), pick_label(format!("Sup. terreno: {num} m²"))));
     }
     if low.contains("frente") || low.contains("ancho") {
-        return Some((format!("ancho:{num}"), format!("Frente / Ancho: {num} m")));
+        return Some((format!("ancho:{num}"), pick_label(format!("Frente / Ancho: {num} m"))));
     }
     if low.contains("fondo") || low.contains("largo") {
-        return Some((format!("largo:{num}"), format!("Fondo / Largo: {num} m")));
+        return Some((format!("largo:{num}"), pick_label(format!("Fondo / Largo: {num} m"))));
     }
     if low.contains("total") || low.contains("tot.") || low.ends_with(" tot") {
-        return Some((format!("total:{num}"), format!("Sup. total: {num} m²")));
+        return Some((format!("total:{num}"), pick_label(format!("Sup. total: {num} m²"))));
     }
     Some((format!("raw:{low}"), trimmed.to_string()))
 }
@@ -398,9 +402,9 @@ pub fn split_and_clean_features_and_surfaces(raw_features: &str, raw_surfaces: &
     };
 
     let push_surface = |candidate: &str, seen_s: &mut HashSet<String>, out_s: &mut Vec<String>| {
-        // Dividir líneas pegadas tipo "Sup. Cubierta: 119 m²: Sup. Total: 300 m²"
-        let split_glued = cached_regex(r"(?i)(?:m²|m2)\s*:\s*(?=sup\.|superficie|frente|fondo|largo|ancho)")
-            .replace_all(candidate, " m²\n")
+        // Dividir líneas pegadas tipo "Sup. Cubierta: 119 m²: Sup. Total: 300 m²" sin look-ahead (compatible con regex Rust)
+        let split_glued = cached_regex(r"(?i)(?:m²|m2)\s*:\s*(sup\.|superficie|frente|fondo|largo|ancho)")
+            .replace_all(candidate, " m²\n$1")
             .to_string();
         for piece in split_glued.lines() {
             let p = piece.trim();
