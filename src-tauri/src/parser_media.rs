@@ -3214,7 +3214,7 @@ mod tests {
             "https://www.inmobiliariaejemplo.example/ragusa-2301",
             &web_hints,
         );
-        assert_eq!(ag.get("code").and_then(|v| v.as_str()), Some("EJEMPLO-RAGUSA-2301"));
+        assert_eq!(ag.get("code").and_then(|v| v.as_str()), Some("EJEMPLO-2301"));
     }
 
     #[test]

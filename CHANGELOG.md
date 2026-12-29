@@ -1,3 +1,8 @@
+## [1.6.2-nightly.11] - 2026-12-29
+### Corrección de prueba automática en generación de códigos web
+- **Pruebas unitarias (`src-tauri/src/parser_media.rs`)**:
+  - Ajustada la expectativa del test `test_universal_unique_web_codes_prevent_adinco_captura_collision` al formato limpio `EJEMPLO-2301` generado para URLs de sitios inmobiliarios con ID numérico al final.
+
 ## [1.6.2-nightly.10] - 2026-12-29
 ### Reorganización de Ficha de Datos, Motor de Captura Web Completo, Códigos Únicos, PDF Compartido y UI
 - **Ficha de Datos, Servicios y Papeles reorganizada (`index.html`, `sig_map.js`)**:
