@@ -1,3 +1,18 @@
+## [1.6.2-nightly.10] - 2026-12-29
+### Reorganización de Ficha de Datos, Motor de Captura Web Completo, Códigos Únicos, PDF Compartido y UI
+- **Ficha de Datos, Servicios y Papeles reorganizada (`index.html`, `sig_map.js`)**:
+  - Reordenamiento visual en 7 bloques lógicos: *Identificación, Tipología y Valores*; *Ubicación, Barrio y Georreferenciación (Mapa SIG)* (moviendo **Barrio / Zona** junto a Dirección, Entre calles, Localidad y el Mapa); *Superficies, Medidas y Características*; *Condiciones Clave y Estado* (Apto Crédito, Permuta, Estado, Antigüedad, Orientación); *Servicios, Instalaciones y Amenities*; *Checklist de Papeles y Documentación*; y *Origen, Contacto, Descripción y Tasación*.
+- **Motor de Extracción Web y Publicación Fidedigna (`web_scraper.rs`, `text_cleaners.rs`, `parser_media.rs`)**:
+  - **Códigos únicos universales + campo editable en barra de captura**: eliminada la colisión `ADINCO-CAPTURA` al capturar múltiples avisos; extracción automática de códigos por portal/ID/dominio con respaldo por hash único, escudo anti-colisión en base de datos (`-2`, `-3`) y campo `Cód.:` editable en la barra flotante antes de capturar.
+  - **Descripción íntegra, superficies en dos líneas y características limpias**: prioridad a la descripción enfocada (sin menú de navegación ni texto invertido), rescate de pares `Sup. total:\n150 m²` y `Sup. cubierta:\n110 m²`, y filtrado de encabezados basura (*Datos básicos*, *Instalaciones*, *Características de la propiedad*, *Código aviso*).
+  - **Georreferenciación, localidades de Santa Fe/Rosario, agente y amenities**: captura ampliada de coordenadas (`lat`/`lng`) desde JSON-LD, `__NEXT_DATA__`, atributos DOM, Google Maps/OpenStreetMap y scripts; catálogo ampliado de 42 localidades de Santa Fe y Gran Rosario; detección de *Entre calles*, *Expensas*, *Agente/Inmobiliaria/WhatsApp* y *Servicios + Amenities de edificios* (SUM, pileta, gimnasio, seguridad 24hs, ascensor, aberturas DVH, etc.) respetando negaciones.
+  - **Título de venta (`saleTitle`) y Texto de publicación (`postText`)**: reconstrucción final sobre el 100% de los datos consolidados (valor con expensas, ubicación con entre calles y barrio, condiciones clave, superficies, características, servicios/amenities y descripción completa) listo para Facebook Marketplace y portales propios.
+- **PDF Compartido (`pdf_export.rs`)**:
+  - Corregido el encimado de palabras (`2 DORMITORIOSCONTERRAZA`, `equipadocon`) emitiendo cada línea en un único bloque tipográfico nativo PDF (`PageCanvas::text_runs`) y ajustando el cálculo de ancho de mayúsculas.
+- **Interfaz y Estabilidad (`profile_manager.js`, `index.html`, `hadron.css`)**:
+  - Centrado el logo y alineadas las 3 tarjetas de la pantalla de **Bienvenida a HADRON**.
+  - Eliminado el bloque negro que cubría la pantalla al achicar el tamaño de la ventana (alineación de breakpoints de panel lateral a `1024px`).
+
 ## [1.6.2-nightly.9] - 2026-12-28
 ### Corrección de tests automáticos en `text_cleaners.rs`
 - **Expresión regular compatible con Rust (`src-tauri/src/text_cleaners.rs`)**:

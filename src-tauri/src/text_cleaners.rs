@@ -397,8 +397,40 @@ pub fn split_and_clean_features_and_surfaces(raw_features: &str, raw_surfaces: &
             || low == "videojuegos"
             || low == "venta"
             || low == "alquiler"
+            || low == "en venta"
+            || low == "en alquiler"
             || low == "santa fe"
             || low == "rosario"
+            || low == "datos basicos"
+            || low == "instalaciones"
+            || low == "caracteristicas"
+            || low == "caracteristicas de la propiedad"
+            || low == "caracteristicas generales"
+            || low == "detalles"
+            || low == "detalles de la propiedad"
+            || low == "informacion basica"
+            || low == "informacion general"
+            || low == "ficha tecnica"
+            || low == "ambientes"
+            || low == "servicios"
+            || low == "descripcion"
+            || low == "ubicacion"
+            || low == "inicio"
+            || low == "propiedades"
+            || low == "emprendimientos"
+            || low == "tasaciones"
+            || low == "la empresa"
+            || low == "contacto"
+            || low.starts_with("codigo aviso")
+            || low.starts_with("codigo de aviso")
+            || low.starts_with("codigo:")
+            || low.starts_with("cod.:")
+            || low.starts_with("cod:")
+            || low.starts_with("ref.:")
+            || low.starts_with("ref:")
+            || low.starts_with("id aviso")
+            || cached_regex(r"^(?:casa(?:\s+de\s+pasillo)?|departamento|depto|ph|terreno|lote|local|oficina|galpon|cochera|campo|quinta|duplex|triplex)\s+en\s+(?:venta|alquiler)\b")
+                .is_match(&low)
     };
 
     let push_surface = |candidate: &str, seen_s: &mut HashSet<String>, out_s: &mut Vec<String>| {
@@ -423,7 +455,27 @@ pub fn split_and_clean_features_and_surfaces(raw_features: &str, raw_surfaces: &
         }
     };
 
-    for line in surf_norm.lines() {
+    // Re-emparejar superficies cuando la etiqueta y el valor vienen en líneas separadas (ej. "Sup. total:\n150 m²")
+    let surf_raw_lines: Vec<&str> = surf_norm.lines().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+    let mut surf_stitched: Vec<String> = Vec::with_capacity(surf_raw_lines.len());
+    let mut si = 0usize;
+    while si < surf_raw_lines.len() {
+        let cur = surf_raw_lines[si];
+        let cur_low = fold_spanish_accents(&cur.trim_end_matches(':').to_lowercase());
+        let looks_surf_lbl = (cur.ends_with(':') || matches!(cur_low.as_str(), "sup. total" | "sup. cubierta" | "sup. semicubierta" | "sup. descubierta" | "sup. terreno" | "sup. del terreno" | "superficie total" | "superficie cubierta" | "superficie semicubierta" | "superficie descubierta" | "superficie terreno" | "superficie del terreno" | "frente" | "fondo" | "largo" | "ancho"))
+            && !cur.chars().any(|c| c.is_ascii_digit());
+        if looks_surf_lbl && si + 1 < surf_raw_lines.len() {
+            let nxt = surf_raw_lines[si + 1];
+            if nxt.chars().any(|c| c.is_ascii_digit()) && nxt.len() <= 28 && !nxt.contains(':') {
+                surf_stitched.push(format!("{}: {}", cur.trim_end_matches(':').trim(), nxt));
+                si += 2;
+                continue;
+            }
+        }
+        surf_stitched.push(cur.to_string());
+        si += 1;
+    }
+    for line in &surf_stitched {
         push_surface(line, &mut seen_surf, &mut out_surf);
     }
 
@@ -649,6 +701,54 @@ pub fn clean_services_with_context(raw_services: &str, description: &str, featur
     cleaned
 }
 
+/// Detecta servicios básicos, instalaciones y amenities de edificio mencionados explícitamente
+/// en la descripción o características (respetando negaciones como "sin gas" o "sin ascensor").
+pub fn extract_services_and_amenities_from_text(description: &str, features: &str) -> String {
+    let ctx = format!("{features}\n{description}");
+    let norm = fold_spanish_accents(&ctx);
+    let mut found: Vec<&'static str> = Vec::new();
+
+    let rules: [(&'static str, &[&str], &[&str]); 26] = [
+        ("Agua corriente", &["agua corriente", "agua potable", "agua de red"], &["sin agua"]),
+        ("Gas natural", &["gas natural", "gas de red", "con gas"], &["sin gas", "no tiene gas", "no posee gas", "100% electric", "todo electric", "edificio electrico"]),
+        ("Cloacas", &["cloaca", "cloacas", "desague cloacal"], &["sin cloaca", "sin cloacas"]),
+        ("Electricidad", &["electricidad", "energia electrica", "luz electrica"], &["sin luz", "sin electricidad"]),
+        ("Pavimento", &["pavimento", "calle pavimentada", "asfalto", "calle asfaltada"], &["sin pavimento", "sin asfalto"]),
+        ("Internet / WiFi", &["internet", "wi-fi", "wifi", "fibra optica"], &["sin internet"]),
+        ("Ascensor", &["ascensor", "ascensores"], &["sin ascensor", "por escalera"]),
+        ("SUM", &["salon de usos multiples", "s.u.m", " sum ", " sum,", " sum.", "y sum"], &["sin sum"]),
+        ("Pileta / Piscina", &["pileta", "piscina"], &["sin pileta", "sin piscina"]),
+        ("Gimnasio", &["gimnasio", "gym"], &["sin gimnasio"]),
+        ("Solárium", &["solarium"], &["sin solarium"]),
+        ("Seguridad 24hs", &["seguridad 24", "vigilancia 24", "guardia 24", "seguridad las 24", "porteria 24"], &["sin seguridad"]),
+        ("Control de acceso / Cámaras", &["control de acceso", "camaras de seguridad", "monitoreo", "cerradura electronica"], &[]),
+        ("Parrillero / Quincho", &["quincho", "parrillero", "parrilla"], &["sin parrilla", "sin parrillero", "sin quincho"]),
+        ("Hidromasaje / Jacuzzi", &["hidromasaje", "hidromasajes", "jacuzzi"], &[]),
+        ("Aire acondicionado", &["aire acondicionado", "equipos split", "preinstalacion de aire", "aire frio/calor", "aire frio calor"], &[]),
+        ("Calefacción / Radiadores", &["calefaccion", "radiadores", "losa radiante", "piso radiante", "caldera dual", "caldera individual"], &[]),
+        ("Lavadero", &["lavadero", "laundry"], &["sin lavadero"]),
+        ("Baulera", &["baulera"], &["sin baulera"]),
+        ("Balcón", &["balcon", "balcones"], &["sin balcon"]),
+        ("Patio / Jardín", &["patio", "jardin", "parque propio"], &["sin patio"]),
+        ("Terraza", &["terraza"], &["sin terraza"]),
+        ("Portón automático", &["porton automatico", "porton electrico", "porton levadizo"], &[]),
+        ("Grupo electrógeno", &["grupo electrogeno"], &[]),
+        ("Aberturas DVH", &["aberturas dvh", "vidrio doble", "doble vidrio", "dvh"], &[]),
+        ("Coworking / Bicicletero", &["coworking", "bicicletero"], &[]),
+    ];
+
+    let padded = format!(" {norm} ");
+    for (label, positives, negatives) in rules {
+        if negatives.iter().any(|n| padded.contains(n)) {
+            continue;
+        }
+        if positives.iter().any(|p| padded.contains(p)) {
+            found.push(label);
+        }
+    }
+    found.join(" · ")
+}
+
 /// Depura el bloque de características evitando duplicar líneas ya presentes en `surfaces`.
 pub fn clean_specs_text(raw: &str, surfaces: &str) -> String {
     if raw.trim().is_empty() {
@@ -739,9 +839,19 @@ pub fn sanitize_property_description(raw: &str) -> String {
             || low == "ubicacion en el mapa"
             || low == "compartir"
             || low == "imprimir"
+            || low == "inicio"
+            || low == "propiedades"
+            || low == "emprendimientos"
+            || low == "tasaciones"
+            || low == "la empresa"
+            || low == "en venta"
+            || low == "en alquiler"
+            || low == "contacto"
+            || low == "descripción"
+            || low == "descripcion"
             || map_ctrl_re.is_match(trimmed)
         {
-            if !kept.is_empty() {
+            if !kept.is_empty() && (low == "ubicación en el mapa" || low == "ubicacion en el mapa" || low == "compartir" || low == "imprimir") {
                 break;
             }
             continue;
@@ -972,7 +1082,7 @@ pub struct PropertyFactors {
 pub fn resolve_specific_locality(raw_location: &str, address: &str, description: &str) -> String {
     let combined = format!("{raw_location} {address} {description}");
     let norm = fold_spanish_accents(&combined);
-    let cities: [(&[&str], &str); 24] = [
+    let cities: [(&[&str], &str); 42] = [
         (&["granadero baigorria", "baigorria"], "Granadero Baigorria, Santa Fe"),
         (&["capitan bermudez", "bermudez"], "Capitán Bermúdez, Santa Fe"),
         (&["fray luis beltran"], "Fray Luis Beltrán, Santa Fe"),
@@ -980,23 +1090,41 @@ pub fn resolve_specific_locality(raw_location: &str, address: &str, description:
         (&["villa gobernador galvez", "v.g.g", "vgg"], "Villa Gobernador Gálvez, Santa Fe"),
         (&["san lorenzo"], "San Lorenzo, Santa Fe"),
         (&["carcarana"], "Carcarañá, Santa Fe"),
+        (&["san jeronimo sud"], "San Jerónimo Sud, Santa Fe"),
+        (&["ricardone"], "Ricardone, Santa Fe"),
+        (&["timbues"], "Timbúes, Santa Fe"),
+        (&["oliveros"], "Oliveros, Santa Fe"),
         (&["funes"], "Funes, Santa Fe"),
         (&["roldan"], "Roldán, Santa Fe"),
         (&["pueblo esther"], "Pueblo Esther, Santa Fe"),
+        (&["general lagos"], "General Lagos, Santa Fe"),
         (&["arroyo seco"], "Arroyo Seco, Santa Fe"),
+        (&["fighiera"], "Fighiera, Santa Fe"),
         (&["ibarlucea"], "Ibarlucea, Santa Fe"),
         (&["soldini"], "Soldini, Santa Fe"),
+        (&["pinero"], "Piñero, Santa Fe"),
+        (&["villa amelia"], "Villa Amelia, Santa Fe"),
+        (&["acebal"], "Acebal, Santa Fe"),
+        (&["alvarez"], "Álvarez, Santa Fe"),
         (&["zavalla"], "Zavalla, Santa Fe"),
         (&["alvear"], "Alvear, Santa Fe"),
         (&["perez"], "Pérez, Santa Fe"),
         (&["casilda"], "Casilda, Santa Fe"),
+        (&["correa"], "Correa, Santa Fe"),
         (&["canada de gomez"], "Cañada de Gómez, Santa Fe"),
+        (&["las parejas"], "Las Parejas, Santa Fe"),
+        (&["armstrong"], "Armstrong, Santa Fe"),
+        (&["totoras"], "Totoras, Santa Fe"),
         (&["villa constitucion"], "Villa Constitución, Santa Fe"),
         (&["venado tuerto"], "Venado Tuerto, Santa Fe"),
+        (&["firmat"], "Firmat, Santa Fe"),
+        (&["santo tome"], "Santo Tomé, Santa Fe"),
+        (&["sauce viejo"], "Sauce Viejo, Santa Fe"),
+        (&["esperanza"], "Esperanza, Santa Fe"),
         (&["rafaela"], "Rafaela, Santa Fe"),
         (&["reconquista"], "Reconquista, Santa Fe"),
         (&["santa fe capital", "ciudad de santa fe"], "Santa Fe Capital, Santa Fe"),
-        (&["rosario", "saladillo", "echesortu", "pichincha", "abasto", "fisherton", "arroyito", "alberdi", "las delicias", "roque saenz pena", "parque regional sur", "puerto norte", "la florida", "bella vista", "azcuenaga", "luduena", "matheu", "refineria"], "Rosario, Santa Fe"),
+        (&["rosario", "saladillo", "echesortu", "pichincha", "abasto", "fisherton", "arroyito", "alberdi", "las delicias", "roque saenz pena", "parque regional sur", "puerto norte", "la florida", "bella vista", "azcuenaga", "luduena", "matheu", "refineria", "republica de la sexta", "tiro suizo", "barrio martin", "lourdes"], "Rosario, Santa Fe"),
     ];
     for (patterns, canonical) in cities {
         if patterns.iter().any(|p| norm.contains(p)) {
@@ -1440,6 +1568,11 @@ pub fn build_featured_sale_title(
         r"(?i)(?:\bsin\s+cochera\b|\bcocheras?\s*[:=\-]?\s*(?:0|no)\b|\bgarages?\s*[:=\-]?\s*(?:0|no)\b|\bno\s+(?:tiene|posee|incluye)\s+cochera\b)",
     ).is_match(&ctx);
 
+    if is_land_type {
+        if let Some(cap) = cached_regex(r"(?i)(\d{2,5}(?:[.,]\d+)?)\s*m(?:2|²)").captures(surfaces) {
+            scored.push((98, format!("{} M²", &cap[1])));
+        }
+    }
     if (accepts_swap || detect_accepts_swap(&ctx)) && !ctx_neg_swap {
         scored.push((92, "APTO PERMUTA".into()));
     }
@@ -1456,7 +1589,7 @@ pub fn build_featured_sale_title(
     {
         scored.push((80, "CON COCHERA".into()));
     }
-    if ctx.contains("terraza") && ctx.contains("parrilla") {
+    if ctx.contains("terraza") && (ctx.contains("parrilla") || ctx.contains("parrillero")) {
         scored.push((78, "TERRAZA Y PARRILLA".into()));
     } else if ctx.contains("quincho") {
         scored.push((76, "CON QUINCHO".into()));
@@ -1472,6 +1605,9 @@ pub fn build_featured_sale_title(
         scored.push((65, "A ESTRENAR".into()));
     } else if ctx.contains("reciclad") {
         scored.push((62, "RECICLADA".into()));
+    }
+    if ctx.contains("seguridad 24") || ctx.contains("vigilancia 24") {
+        scored.push((58, "SEGURIDAD 24HS".into()));
     }
     if ctx.contains("balcon") {
         scored.push((50, "CON BALCÓN".into()));
@@ -1873,5 +2009,35 @@ mod tests {
             infer_neighborhood("Desde Mercado Libre", "nunca te pediremos contraseñas", "", ""),
             ""
         );
+    }
+
+    #[test]
+    fn test_v162_n10_section_headers_noise_and_two_line_surfaces() {
+        let (feat, surf) = split_and_clean_features_and_surfaces(
+            "Casa en Venta, Abasto | Datos básicos | Instalaciones | Características de la propiedad | Código aviso: 1549 | Dormitorios: 2 | Baños: 1",
+            "Sup. total:\n150 m²\nSup. cubierta:\n110 m²",
+        );
+        assert!(feat.contains("Dormitorios: 2"), "feat: {feat}");
+        assert!(feat.contains("Baños: 1"), "feat: {feat}");
+        assert!(!feat.contains("Datos básicos"), "feat: {feat}");
+        assert!(!feat.contains("Instalaciones"), "feat: {feat}");
+        assert!(!feat.contains("Características de la propiedad"), "feat: {feat}");
+        assert!(!feat.contains("Código aviso"), "feat: {feat}");
+        assert!(!feat.contains("Casa en Venta"), "feat: {feat}");
+        assert!(surf.contains("150"), "surf: {surf}");
+        assert!(surf.contains("110"), "surf: {surf}");
+    }
+
+    #[test]
+    fn test_v162_n10_extract_services_and_amenities_respects_negations() {
+        let desc = "Edificio moderno 100% eléctrico, sin gas, con ascensor, SUM, pileta, seguridad 24hs, aberturas DVH y balcón.";
+        let svcs = extract_services_and_amenities_from_text(desc, "Lavadero | Baulera");
+        assert!(svcs.contains("Ascensor"), "svcs: {svcs}");
+        assert!(svcs.contains("SUM"), "svcs: {svcs}");
+        assert!(svcs.contains("Pileta / Piscina"), "svcs: {svcs}");
+        assert!(svcs.contains("Seguridad 24hs"), "svcs: {svcs}");
+        assert!(svcs.contains("Aberturas DVH"), "svcs: {svcs}");
+        assert!(!svcs.contains("Gas natural"), "no debe sumar gas si es sin gas: {svcs}");
+        assert_eq!(resolve_specific_locality("Santa Fe", "Av. Luján 2400, Santo Tomé", ""), "Santo Tomé, Santa Fe");
     }
 }

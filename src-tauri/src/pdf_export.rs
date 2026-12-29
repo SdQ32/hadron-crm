@@ -869,6 +869,25 @@ impl PageCanvas {
         );
     }
 
+    /// Dibuja una línea con múltiples estilos (Regular/Bold/Italic) dentro de un único bloque `BT ... ET`
+    /// para que el motor nativo de PDF avance el cursor con el ancho real de cada glifo (sin solapamientos).
+    fn text_runs(&mut self, x: f32, y_top: f32, size: f32, runs: &[(&str, Rgb, String)]) {
+        if runs.is_empty() {
+            return;
+        }
+        let y = pdf_y(y_top + size * 0.82);
+        let _ = write!(self.buf, "BT 1 0 0 1 {:.2} {:.2} Tm", x, y);
+        for (font, color, txt) in runs {
+            let lit = pdf_winansi_literal(txt);
+            let _ = write!(
+                self.buf,
+                " /{font} {size:.2} Tf {:.3} {:.3} {:.3} rg {lit} Tj",
+                color.r, color.g, color.b
+            );
+        }
+        let _ = writeln!(self.buf, " ET");
+    }
+
     fn text_right(&mut self, right_x: f32, y_top: f32, text: &str, font: &str, size: f32, color: Rgb) {
         let w = estimate_text_width(text, size, font == "F2");
         self.text((right_x - w).max(MARGIN), y_top, text, font, size, color);
@@ -922,15 +941,16 @@ impl PageCanvas {
 }
 
 fn estimate_text_width(text: &str, size: f32, bold: bool) -> f32 {
-    let mult = if bold { 0.56 } else { 0.52 };
+    let mult = if bold { 0.58 } else { 0.54 };
     let mut w = 0.0f32;
     for ch in text.chars() {
         let factor = match ch {
-            'i' | 'l' | 'I' | '!' | '|' | '.' | ',' | ':' | ';' | '\'' => 0.30,
-            'f' | 'j' | 'r' | 't' | '(' | ')' | '[' | ']' | '-' => 0.38,
+            'i' | 'l' | 'I' | '!' | '|' | '.' | ',' | ':' | ';' | '\'' => 0.28,
+            'f' | 'j' | 'r' | 't' | '(' | ')' | '[' | ']' | '-' => 0.36,
             ' ' => 0.28,
-            'm' | 'w' | 'M' | 'W' | '%' | '@' | '—' => 0.84,
-            c if c.is_uppercase() => 0.66,
+            'm' | 'w' | 'M' | 'W' | '%' | '@' | '—' => 0.86,
+            'O' | 'Q' | 'G' | 'C' | 'D' | 'U' | 'N' | 'H' | 'R' => 0.74,
+            c if c.is_uppercase() => 0.69,
             _ => mult,
         };
         w += factor * size;
@@ -1244,7 +1264,6 @@ fn draw_styled_lines(
 ) -> (f32, usize) {
     let mut y = y_start;
     let mut consumed = 0usize;
-    let space_w = estimate_text_width(" ", font_size, false);
 
     for item in lines {
         let step_h = match item {
@@ -1269,22 +1288,36 @@ fn draw_styled_lines(
                 first_bullet_line,
                 words,
             } => {
-                let mut cx = if *bullet { x + 12.0 } else { x };
+                let start_x = if *bullet { x + 12.0 } else { x };
                 if *bullet && *first_bullet_line {
                     canvas.fill_circle(x + 4.0, y + font_size * 0.52, 2.0, pal.emerald);
                 }
+                // Agrupar palabras consecutivas del mismo estilo y emitir toda la línea en un único BT...ET
+                // para preservar el espaciado y kerning nativo de Helvetica sin estimación manual por palabra.
+                let mut runs: Vec<(&str, Rgb, String)> = Vec::new();
                 for (wi, w) in words.iter().enumerate() {
-                    if wi > 0 {
-                        cx += space_w;
-                    }
                     let (font, col) = match w.style {
                         SpanStyle::Regular => ("F1", pal.text),
                         SpanStyle::Bold => ("F2", pal.primary),
                         SpanStyle::Italic => ("F3", pal.muted),
                     };
-                    canvas.text(cx, y, &w.text, font, font_size, col);
-                    cx += estimate_text_width(&w.text, font_size, w.style == SpanStyle::Bold);
+                    if let Some(last) = runs.last_mut() {
+                        if last.0 == font {
+                            last.2.push(' ');
+                            last.2.push_str(&w.text);
+                        } else {
+                            let mut seg = String::with_capacity(w.text.len() + 1);
+                            if wi > 0 {
+                                seg.push(' ');
+                            }
+                            seg.push_str(&w.text);
+                            runs.push((font, col, seg));
+                        }
+                    } else {
+                        runs.push((font, col, w.text.clone()));
+                    }
                 }
+                canvas.text_runs(start_x, y, font_size, &runs);
             }
         }
         y += step_h;

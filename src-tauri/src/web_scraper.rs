@@ -1082,7 +1082,7 @@ mod desktop_impl {
     if (/(?:m²|m2|superficie|\bsup\.?\b|\bfrente\b|\bfondo\b|\blargo\b|\bancho\b|medidas?\s+de(?:l)?\s+(?:terreno|lote)|dimensiones|hect[aá]rea|\b\d+(?:[.,]\d+)?\s*(?:m|mts?)?\s*[x×]\s*\d+(?:[.,]\d+)?)/i.test(low)) {
       return 'surface';
     }
-    if (/(?:agua\s+corriente|agua\s+potable|gas\s+natural|gas\s+envasado|^gas$|luz|electricidad|energ[ií]a\s+el[eé]ctrica|cloaca|desag[uü]e|pavimento|asfalto|internet|wi-?fi|cable|tel[eé]fono|calefacci[oó]n|calef[oó]n|aire\s+acondicionado|extractor\s+de?\s*aire|seguridad|vigilancia|ascensor|pileta|piscina|parrilla|quincho|solarium|gimnasio|\bsum\b|lavadero|baulera|balc[oó]n|patio|jard[ií]n|parque|terraza|cocina\s+equipada|vivienda\s+multifamiliar)/i.test(low) && !/:\s*no$/i.test(low)) {
+    if (/(?:agua\s+corriente|agua\s+potable|agua\s+caliente|gas\s+natural|gas\s+envasado|^gas$|luz|electricidad|energ[ií]a\s+el[eé]ctrica|cloaca|desag[uü]e|pavimento|asfalto|internet|wi-?fi|fibra\s+[oó]ptica|cable|videocable|tel[eé]fono|calefacci[oó]n|caldera|losa\s+radiante|radiadores|termotanque|calef[oó]n|aire\s+acondicionado|split|extractor\s+de?\s*aire|seguridad|vigilancia|c[aá]maras|control\s+de\s+acceso|porter[ií]a|encargado|port[oó]n\s+autom[aá]tico|grupo\s+electr[oó]geno|ascensor|pileta|piscina|parrilla|parrillero|quincho|sol[aá]rium|gimnasio|\bsum\b|sal[oó]n\s+de\s+usos\s+m[uú]ltiples|sauna|jacuzzi|hidromasaje|laundry|coworking|bicicletero|lavadero|baulera|balc[oó]n|patio|jard[ií]n|parque|terraza|galer[ií]a|deck|fog[oó]n|vestidor|placard|aberturas\s+dvh|vidrio\s+doble|alarma|cerco\s+el[eé]ctrico|riego|cocina\s+equipada|vivienda\s+multifamiliar)/i.test(low) && !/:\s*no$/i.test(low)) {
       return 'service';
     }
     return 'feature';
@@ -1635,6 +1635,31 @@ mod desktop_impl {
     }
 
     let lat = null, lng = null;
+    let agentParts = [];
+    const isValidArgCoord = (la, lo) => Number.isFinite(la) && Number.isFinite(lo) && la <= -20 && la >= -57 && lo <= -52 && lo >= -75;
+    const setCoordsIfValid = (la, lo) => {
+      if (lat !== null && lng !== null) return;
+      const fla = parseFloat(la), flo = parseFloat(lo);
+      if (isValidArgCoord(fla, flo)) { lat = fla; lng = flo; }
+    };
+
+    if (nextProp) {
+      setCoordsIfValid(nextProp.latitude || nextProp.lat, nextProp.longitude || nextProp.lng || nextProp.lon);
+      if (nextProp.geo) setCoordsIfValid(nextProp.geo.latitude || nextProp.geo.lat, nextProp.geo.longitude || nextProp.geo.lng);
+      if (nextProp.location && typeof nextProp.location === 'object') {
+        setCoordsIfValid(nextProp.location.latitude || nextProp.location.lat, nextProp.location.longitude || nextProp.location.lng);
+      }
+      if (nextProp.map && typeof nextProp.map === 'object') {
+        setCoordsIfValid(nextProp.map.latitude || nextProp.map.lat, nextProp.map.longitude || nextProp.map.lng);
+      }
+      const agObj = nextProp.agency || nextProp.broker || nextProp.publisher || nextProp.seller || nextProp.branch;
+      if (typeof agObj === 'string' && agObj.trim()) agentParts.push(cleanText(agObj));
+      else if (agObj && typeof agObj === 'object') {
+        if (agObj.name || agObj.title) agentParts.push(cleanText(agObj.name || agObj.title));
+        if (agObj.whatsapp || agObj.phone || agObj.telephone) agentParts.push(cleanText(agObj.whatsapp || agObj.phone || agObj.telephone));
+      }
+    }
+
     for (const ld of ldList) {
       if (typeof ld.description === 'string' && ld.description.length > 40) {
         const ldDesc = cleanMultilineText(ld.description);
@@ -1664,15 +1689,97 @@ mod desktop_impl {
         res.price_raw = (ld.offers.priceCurrency || 'USD') + ' ' + ld.offers.price;
       }
       if (ld.geo && ld.geo.latitude && ld.geo.longitude) {
-        lat = parseFloat(ld.geo.latitude);
-        lng = parseFloat(ld.geo.longitude);
+        setCoordsIfValid(ld.geo.latitude, ld.geo.longitude);
+      }
+      const ldSeller = ld.seller || ld.provider || ld.author || (ld.offers && ld.offers.seller);
+      if (ldSeller && typeof ldSeller === 'object') {
+        if (ldSeller.name) agentParts.push(cleanText(ldSeller.name));
+        if (ldSeller.telephone) agentParts.push(cleanText(ldSeller.telephone));
       }
     }
 
+    // Rescate universal de coordenadas desde atributos DOM, iframes/enlaces de Google Maps / OSM y scripts
+    if (lat === null || lng === null) {
+      document.querySelectorAll('[data-lat][data-lng], [data-latitude][data-longitude], [data-lat][data-lon]').forEach((el) => {
+        if (lat !== null) return;
+        setCoordsIfValid(
+          el.getAttribute('data-lat') || el.getAttribute('data-latitude'),
+          el.getAttribute('data-lng') || el.getAttribute('data-longitude') || el.getAttribute('data-lon')
+        );
+      });
+    }
+    if (lat === null || lng === null) {
+      const mapNodes = document.querySelectorAll('iframe[src*="map"], a[href*="google.com/maps"], a[href*="maps.google"], a[href*="openstreetmap.org"]');
+      mapNodes.forEach((el) => {
+        if (lat !== null) return;
+        const rawUrl = el.getAttribute('src') || el.getAttribute('href') || '';
+        let m = rawUrl.match(/(?:q=|@|ll=|center=)(-?\d{2}\.\d{3,8}),\s*(-?\d{2}\.\d{3,8})/);
+        if (m) { setCoordsIfValid(m[1], m[2]); return; }
+        const mlat = rawUrl.match(/mlat=(-?\d{2}\.\d{3,8})/); const mlon = rawUrl.match(/mlon=(-?\d{2}\.\d{3,8})/);
+        if (mlat && mlon) setCoordsIfValid(mlat[1], mlon[1]);
+      });
+    }
+    if (lat === null || lng === null) {
+      const scNodes = document.querySelectorAll('script');
+      for (const sc of scNodes) {
+        const t = sc.textContent || '';
+        if (t.length < 30 || t.length > 450000) continue;
+        let m = t.match(/["']?lat(?:itude)?["']?\s*[:=]\s*["']?(-3\d\.\d{3,8}|-2\d\.\d{3,8}|-4\d\.\d{3,8})["']?[^\n\r]{0,80}?["']?(?:lng|lon|longitude)["']?\s*[:=]\s*["']?(-[567]\d\.\d{3,8})["']?/i);
+        if (m) { setCoordsIfValid(m[1], m[2]); if (lat !== null) break; }
+        m = t.match(/LatLng\s*\(\s*(-[234]\d\.\d{3,8})\s*,\s*(-[567]\d\.\d{3,8})\s*\)/);
+        if (m) { setCoordsIfValid(m[1], m[2]); if (lat !== null) break; }
+      }
+    }
+
+    // Rescate de contacto / inmobiliaria / WhatsApp si aún no está completo
+    const waLink = document.querySelector('a[href*="wa.me/"], a[href*="whatsapp.com/send"]');
+    if (waLink) {
+      const href = waLink.getAttribute('href') || '';
+      const pm = href.match(/(?:wa\.me\/|phone=)(\+?\d{8,15})/i);
+      if (pm) agentParts.push('WhatsApp ' + pm[1]);
+    }
+    const telLink = document.querySelector('a[href^="tel:"]');
+    if (telLink) {
+      const tel = cleanText((telLink.getAttribute('href') || '').replace(/^tel:/i, ''));
+      if (tel.replace(/[^\d]/g, '').length >= 7) agentParts.push(tel);
+    }
+    const pubNode = document.querySelector('[class*="publisher"] h2, [class*="publisher"] h3, [class*="inmobiliaria"] h2, [class*="inmobiliaria"] h3, [class*="agency"] [class*="name"], [data-qa="POSTING_PUBLISHER_NAME"]');
+    if (pubNode && !isInsideRecommendedSection(pubNode)) {
+      const pn = cleanText(pubNode.textContent);
+      if (pn && pn.length >= 2 && pn.length <= 65) agentParts.unshift(pn);
+    }
     const stripBoilerplate = (txt) => String(txt || '').replace(/consultas@consumidor\.gob\.ar/gi, '').trim();
+    const agentSeen = new Set();
+    const agentFinal = agentParts
+      .map((x) => stripBoilerplate(x))
+      .filter((x) => x && x.length >= 3 && !agentSeen.has(x.toLowerCase()) && (agentSeen.add(x.toLowerCase()), true))
+      .slice(0, 3)
+      .join(' · ');
+
     const bodyText = stripBoilerplate(cleanMultilineText((document.body && document.body.innerText) || '').slice(0, 26000));
     const parsedPrice = parsePriceNumbers(res.price_raw || res.title || bodyText.slice(0, 1500));
     const photoUrls = collectPhotoUrls(portal, ldList, nextProp);
+
+    // Rescate universal de Expensas si el extractor del portal no las capturó
+    let expensesAmount = res.expenses_amount || 0;
+    let expensesCurrency = res.expenses_currency || 'ARS';
+    if (!expensesAmount) {
+      const expSearch = [res.features, res.surfaces, bodyText.slice(0, 4500)].join('\n');
+      const em = expSearch.match(/expensas\s*[:\-]?\s*(u\$s|u\$d|usd|\$)?\s*([\d.]{3,10})/i);
+      if (em) {
+        const num = parseInt(em[2].replace(/\./g, ''), 10);
+        if (Number.isFinite(num) && num >= 50 && num <= 50000000) {
+          expensesAmount = num;
+          expensesCurrency = (em[1] && /u\$|usd/i.test(em[1])) ? 'USD' : 'ARS';
+        }
+      }
+    }
+
+    // Rescate universal de Entre calles
+    let betweenStreets = '';
+    const bwSrc = [res.address, res.features, res.description, bodyText.slice(0, 3000)].join('\n');
+    const bwm = bwSrc.match(/(?:entre\s+calles\s*[:\-]?\s*|\bentre\s+)([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ0-9.\s]{2,28}\s+y\s+[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ0-9.\s]{2,28})/);
+    if (bwm) betweenStreets = cleanText(bwm[1]).replace(/[.,;]+$/, '');
 
     if (!res.location && /rosario/i.test(res.description || location.pathname)) {
       res.location = 'Rosario, Santa Fe';
@@ -1683,16 +1790,18 @@ mod desktop_impl {
       portal,
       title: res.title || document.title || '',
       address: addressFinal,
+      between_streets: betweenStreets,
       location: res.location || '',
       neighborhood: res.neighborhood || '',
       price_text: parsedPrice.price_text || res.price_raw || '',
       price_usd: parsedPrice.price_usd,
       price_ars: parsedPrice.price_ars,
-      expenses_amount: res.expenses_amount || 0,
-      expenses_currency: res.expenses_currency || 'ARS',
+      expenses_amount: expensesAmount,
+      expenses_currency: expensesCurrency,
       surfaces: res.surfaces || '',
       features: res.features || '',
       services: res.services || '',
+      agent: agentFinal,
       description: stripBoilerplate(res.description || ''),
       raw_text: bodyText,
       lat,
@@ -1774,6 +1883,10 @@ mod desktop_impl {
         .btn-sec:hover { background: rgba(255,255,255,0.18); }
         .btn-pri { background: #30d158; color:#0b1911; }
         .btn-pri:hover { background: #3ee066; }
+        .code-box { display:flex; align-items:center; gap:5px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.14); border-radius:9px; padding:3px 7px; }
+        .code-box label { font-size:10.5px; color:#aeaeb2; font-weight:600; white-space:nowrap; }
+        .code-box input { width:126px; background:transparent; border:none; outline:none; color:#64d2ff; font-family:ui-monospace,Consolas,monospace; font-size:11.5px; font-weight:700; text-transform:uppercase; }
+        .code-box input::placeholder { color:#6e6e73; font-weight:500; }
         .status-msg { width:100%; font-size:11px; color:#aeaeb2; display:none; padding-top:2px; }
       </style>
       <div class="bar">
@@ -1787,6 +1900,10 @@ mod desktop_impl {
           <span class="item"><span id="dotPrice" class="dot warn"></span>Precio</span>
           <span class="item"><span id="dotPhotos" class="dot warn"></span>Fotos (<span id="cntPhotos">0</span>)</span>
           <span class="item"><span id="dotDesc" class="dot warn"></span>Descripción</span>
+        </div>
+        <div class="code-box" title="Código detectado automáticamente. Podés escribir el código que quieras antes de capturar.">
+          <label for="hsCodeInput">Cód.:</label>
+          <input id="hsCodeInput" type="text" maxlength="24" placeholder="Auto" spellcheck="false" />
         </div>
         <div class="actions">
           <button id="btnRescan" type="button" class="btn-sec">Re-escanear</button>
@@ -1804,10 +1921,47 @@ mod desktop_impl {
     const dotPhotos = shadow.getElementById('dotPhotos');
     const cntPhotos = shadow.getElementById('cntPhotos');
     const dotDesc = shadow.getElementById('dotDesc');
+    const codeInput = shadow.getElementById('hsCodeInput');
     const btnRescan = shadow.getElementById('btnRescan');
     const btnSkip = shadow.getElementById('btnSkip');
     const btnCapture = shadow.getElementById('btnCapture');
     const elMsg = shadow.getElementById('hsMsg');
+
+    if (codeInput) {
+      codeInput.addEventListener('input', () => {
+        codeInput.dataset.userEdited = codeInput.value.trim() ? '1' : '';
+      });
+    }
+
+    function suggestCodeFromUrl(urlStr, portalName) {
+      const raw = String(urlStr || '').trim();
+      const low = raw.toLowerCase();
+      const pLow = String(portalName || '').toLowerCase();
+      let pref = 'WEB';
+      if (low.includes('zonaprop') || pLow.includes('zonaprop')) pref = 'ZONAPROP';
+      else if (low.includes('argenprop') || pLow.includes('argenprop')) pref = 'ARGEN';
+      else if (low.includes('propia') || pLow.includes('propia')) pref = 'PROPIA';
+      else if (low.includes('adinco') || pLow.includes('adinco')) pref = 'ADINCO';
+      else if (low.includes('mercadolibre') || pLow.includes('mercadolibre')) pref = 'ML';
+      else if (low.includes('remax') || pLow.includes('remax')) pref = 'REMAX';
+      else {
+        try {
+          const host = new URL(raw).hostname.replace(/^(?:www|m|mobile|propiedades|casa|casas|inmuebles|portal|app)\./i, '');
+          const seg = (host.split('.')[0] || 'web').replace(/^inmobiliaria(?=.{3,})/i, '').replace(/[^a-z0-9]/gi, '').slice(0, 10);
+          if (seg.length >= 2) pref = seg.toUpperCase();
+        } catch (_) {}
+      }
+      const ml = raw.match(/\bMLA-?(\d{6,14})\b/i);
+      if (ml) return (pref + '-' + ml[1]).slice(0, 24);
+      const num = low.match(/(?:--|-|\/)(\d{4,12})(?:\.html|\/|\?|#|$)/);
+      if (num) return (pref + '-' + num[1]).slice(0, 24);
+      const qm = raw.match(/[?&](?:id|cod|codigo|aviso|propiedad|ref)=([a-z0-9_-]{3,16})/i);
+      if (qm) return (pref + '-' + qm[1].toUpperCase()).slice(0, 24);
+      const segLast = low.split('?')[0].replace(/\/+$/, '').split('/').pop() || '';
+      const slugNum = segLast.match(/([a-z0-9]+-\d{2,10})$/i);
+      if (slugNum) return (pref + '-' + slugNum[1].toUpperCase()).slice(0, 24);
+      return '';
+    }
 
     let latestData = null;
     let queueMeta = { current_index: 0, total: 1 };
@@ -1825,6 +1979,10 @@ mod desktop_impl {
     function refreshScan() {
       latestData = extractCurrentPage();
       elPortal.textContent = latestData.portal;
+      if (codeInput && !codeInput.dataset.userEdited) {
+        const suggested = suggestCodeFromUrl(latestData.url, latestData.portal);
+        if (suggested) codeInput.value = suggested;
+      }
       setDot(dotAddr, latestData.address && latestData.address.length >= 4 ? 'ok' : 'err');
       setDot(dotPrice, (latestData.price_usd > 0 || latestData.price_ars > 0 || latestData.price_text) ? 'ok' : 'warn');
       const pCount = (latestData.photo_urls || []).length;
@@ -1913,7 +2071,8 @@ mod desktop_impl {
       refreshScan();
       showMsg('Guardando ficha y encolando descarga de fotos en segundo plano...', '#30d158');
       try {
-        const payload = Object.assign({}, latestData, { photos_base64: [] });
+        const manualCode = (codeInput && codeInput.dataset.userEdited === '1') ? codeInput.value.trim() : '';
+        const payload = Object.assign({}, latestData, { photos_base64: [], custom_code: manualCode });
         const resp = await fetch(API_BASE + '/capture', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Hadron-Nonce': NONCE },

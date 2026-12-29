@@ -418,119 +418,64 @@
       });
     }
 
-    // 2. Condiciones clave + Factores técnicos (Estado, Antigüedad, Orientación, Barrio/Zona) en pestaña Datos (#tabData)
-    const tabData = document.getElementById('tabDatos') || document.getElementById('tabData');
-    if (tabData && !document.getElementById('hadronRelevanciaFlags')) {
-      const flagsBox = document.createElement('div');
-      flagsBox.id = 'hadronRelevanciaFlags';
-      flagsBox.className = 'cu-elevated p-3 rounded-xl space-y-2.5 border border-white/10';
-      flagsBox.innerHTML = `
-        <div class="flex flex-wrap items-center gap-4">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-[#98989d]">Condiciones clave:</span>
-          <label class="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
-            <input id="fAptCredit" type="checkbox" class="accent-[#30d158] w-4 h-4" />
-            <span>🏦 Apto Crédito</span>
-          </label>
-          <label class="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
-            <input id="fAcceptsSwap" type="checkbox" class="accent-[#0a84ff] w-4 h-4" />
-            <span>🔄 Acepta Permuta</span>
-          </label>
-          <span id="fSourcePortalBadge" class="ml-auto text-[10px] font-mono-code px-2 py-0.5 rounded bg-white/10 text-[#64d2ff]"></span>
-        </div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-white/5">
-          <div>
-            <label for="fCondition" class="block text-[10px] text-[#98989d] mb-0.5">Estado</label>
-            <select id="fCondition" class="cu-input w-full px-2 py-1 text-xs">
-              <option value="">Sin especificar</option>
-              <option value="A estrenar">A estrenar</option>
-              <option value="En construcción">En construcción</option>
-              <option value="Excelente">Excelente</option>
-              <option value="Muy bueno">Muy bueno</option>
-              <option value="Bueno">Bueno</option>
-              <option value="A reciclar">A reciclar</option>
-              <option value="Regular">Regular</option>
-            </select>
-          </div>
-          <div>
-            <label for="fAntiquity" class="block text-[10px] text-[#98989d] mb-0.5">Antigüedad</label>
-            <input id="fAntiquity" type="text" placeholder="Ej. 10 años, A estrenar" class="cu-input w-full px-2 py-1 text-xs" />
-          </div>
-          <div>
-            <label for="fOrientation" class="block text-[10px] text-[#98989d] mb-0.5">Orientación</label>
-            <select id="fOrientation" class="cu-input w-full px-2 py-1 text-xs">
-              <option value="">Sin especificar</option>
-              <option value="Norte">Norte</option>
-              <option value="Sur">Sur</option>
-              <option value="Este">Este</option>
-              <option value="Oeste">Oeste</option>
-              <option value="Noreste">Noreste</option>
-              <option value="Noroeste">Noroeste</option>
-              <option value="Sureste">Sureste</option>
-              <option value="Suroeste">Suroeste</option>
-              <option value="Frente">Frente</option>
-              <option value="Contrafrente">Contrafrente</option>
-            </select>
-          </div>
-          <div>
-            <label for="fNeighborhood" class="block text-[10px] text-[#98989d] mb-0.5">Barrio / Zona</label>
-            <div class="flex items-center gap-1">
-              <input id="fNeighborhood" type="text" placeholder="Ej. Pichincha, Centro..." class="cu-input w-full px-2 py-1 text-xs" />
-              <button id="btnInferNeighborhood" type="button" class="cu-btn-secondary px-1.5 py-1 text-[11px] shrink-0" title="Detectar barrio/zona desde la dirección y descripción">🔍</button>
-            </div>
-          </div>
-        </div>
-      `;
-      const surfEl = document.getElementById('fSurfaces') || document.getElementById('fFeatures');
-      const surfRow = surfEl ? surfEl.closest('.grid') : null;
-      if (surfRow && surfRow.parentElement === tabData) {
-        surfRow.insertAdjacentElement('afterend', flagsBox);
-      } else {
-        const srvEl = document.getElementById('fServices');
-        const srvWrap = srvEl ? srvEl.parentElement : null;
-        if (srvWrap && srvWrap.parentElement === tabData) {
-          tabData.insertBefore(flagsBox, srvWrap);
-        } else {
-          tabData.appendChild(flagsBox);
-        }
-      }
-
-      document.getElementById('fAptCredit').addEventListener('change', (e) => {
+    // 2. Condiciones clave + Factores técnicos (Estado, Antigüedad, Orientación) y Barrio/Zona en pestaña Datos (#tabDatos)
+    const flagsBox = document.getElementById('hadronRelevanciaFlags');
+    if (flagsBox && !flagsBox.dataset.hadronBound) {
+      flagsBox.dataset.hadronBound = '1';
+      const bindChange = (id, fn) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', fn);
+      };
+      const bindInput = (id, fn) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', fn);
+      };
+      bindChange('fAptCredit', (e) => {
         const p = getSelectedProp();
         if (!p) return;
         p.aptCredit = Boolean(e.target.checked);
         markDirtyAndSave(false);
       });
-      document.getElementById('fAcceptsSwap').addEventListener('change', (e) => {
+      bindChange('fAcceptsSwap', (e) => {
         const p = getSelectedProp();
         if (!p) return;
         p.acceptsSwap = Boolean(e.target.checked);
         markDirtyAndSave(false);
       });
-      document.getElementById('fCondition').addEventListener('change', (e) => {
+      bindChange('fCondition', (e) => {
         const p = getSelectedProp();
         if (!p) return;
         p.condition = e.target.value;
         markDirtyAndSave(false);
       });
-      document.getElementById('fAntiquity').addEventListener('input', (e) => {
+      bindInput('fAntiquity', (e) => {
         const p = getSelectedProp();
         if (!p) return;
         p.antiquity = e.target.value;
         markDirtyAndSave(false);
       });
-      document.getElementById('fOrientation').addEventListener('change', (e) => {
+      bindChange('fOrientation', (e) => {
         const p = getSelectedProp();
         if (!p) return;
         p.orientation = e.target.value;
         markDirtyAndSave(false);
       });
-      document.getElementById('fNeighborhood').addEventListener('input', (e) => {
+    }
+
+    const barrioEl = document.getElementById('fNeighborhood');
+    if (barrioEl && !barrioEl.dataset.hadronBound) {
+      barrioEl.dataset.hadronBound = '1';
+      barrioEl.addEventListener('input', (e) => {
         const p = getSelectedProp();
         if (!p) return;
         p.neighborhood = e.target.value;
         markDirtyAndSave(false);
       });
-      document.getElementById('btnInferNeighborhood').addEventListener('click', () => {
+    }
+    const inferBarrioBtn = document.getElementById('btnInferNeighborhood');
+    if (inferBarrioBtn && !inferBarrioBtn.dataset.hadronBound) {
+      inferBarrioBtn.dataset.hadronBound = '1';
+      inferBarrioBtn.addEventListener('click', () => {
         const p = getSelectedProp();
         if (!p) return;
         const found = inferNeighborhoodFromProp(p);
@@ -548,50 +493,10 @@
       });
     }
 
-    // 3. Bloque SIG Mapa integrado en pestaña Datos (#tabDatos) justo debajo de Dirección y Localidad
-    const tabMapHost = document.getElementById('tabDatos') || document.getElementById('tabMarketplace');
-    if (tabMapHost && !document.getElementById('hadronSigMapBox')) {
-      const mapBox = document.createElement('div');
-      mapBox.id = 'hadronSigMapBox';
-      mapBox.className = 'cu-elevated p-3.5 rounded-xl space-y-2.5 border border-white/10';
-      mapBox.innerHTML = `
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2 min-w-0">
-            <button id="btnToggleSigMap" type="button" class="w-6 h-6 rounded-lg bg-white/5 hover:bg-white/15 text-[#d1d1d6] flex items-center justify-center text-xs transition shrink-0" title="Expandir o contraer Mapa SIG">▾</button>
-            <div class="min-w-0">
-              <div class="text-xs font-bold text-white">🗺️ Mapa SIG y Georreferenciación</div>
-              <div class="text-[11px] text-[#98989d] truncate">Arrastrá el marcador o hacé clic en el mapa para corregir la ubicación exacta.</div>
-            </div>
-          </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <button id="btnSigGeocode" type="button" class="cu-btn-secondary px-2.5 py-1 text-[11px] font-semibold">📍 Ubicar por dirección</button>
-            <button id="btnSigSaveCoords" type="button" class="cu-btn-green px-2.5 py-1 text-[11px] font-semibold">💾 Guardar ubicación</button>
-          </div>
-        </div>
-        <div id="hadronSigMapBody" class="space-y-2.5">
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div>
-              <label class="block text-[10px] text-[#98989d] mb-0.5">Latitud</label>
-              <input id="fLat" type="number" step="0.000001" placeholder="-32.947716" class="cu-input w-full px-2 py-1 text-xs font-mono-code" />
-            </div>
-            <div>
-              <label class="block text-[10px] text-[#98989d] mb-0.5">Longitud</label>
-              <input id="fLng" type="number" step="0.000001" placeholder="-60.640858" class="cu-input w-full px-2 py-1 text-xs font-mono-code" />
-            </div>
-            <div class="col-span-2 flex items-end">
-              <span id="sigStatusText" class="text-[11px] text-[#64d2ff] truncate">Sin coordenadas asignadas</span>
-            </div>
-          </div>
-          <div id="hadronLeafletMap" style="height:240px;width:100%;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,0.12);background:#141416;z-index:1;"></div>
-        </div>
-      `;
-      const addrInput = document.getElementById('fAddress');
-      const addrRow = addrInput ? addrInput.closest('.grid') : null;
-      if (addrRow && addrRow.parentElement === tabMapHost) {
-        addrRow.insertAdjacentElement('afterend', mapBox);
-      } else {
-        tabMapHost.appendChild(mapBox);
-      }
+    // 3. Bloque SIG Mapa integrado en el bloque de Ubicación de #tabDatos
+    const mapBox = document.getElementById('hadronSigMapBox');
+    if (mapBox && !mapBox.dataset.hadronBound) {
+      mapBox.dataset.hadronBound = '1';
       const toggleBtn = document.getElementById('btnToggleSigMap');
       const mapBody = document.getElementById('hadronSigMapBody');
       if (toggleBtn && mapBody) {
@@ -606,7 +511,7 @@
       const lngInp = document.getElementById('fLng');
       const syncManualCoords = () => {
         const p = getSelectedProp();
-        if (!p) return;
+        if (!p || !latInp || !lngInp) return;
         const lat = parseFloat(latInp.value);
         const lng = parseFloat(lngInp.value);
         if (Number.isFinite(lat) && Number.isFinite(lng)) {
@@ -617,33 +522,39 @@
           updateLeafletPosition(lat, lng, true);
         }
       };
-      latInp.addEventListener('change', syncManualCoords);
-      lngInp.addEventListener('change', syncManualCoords);
+      if (latInp) latInp.addEventListener('change', syncManualCoords);
+      if (lngInp) lngInp.addEventListener('change', syncManualCoords);
 
-      document.getElementById('btnSigSaveCoords').addEventListener('click', () => {
-        const p = getSelectedProp();
-        if (!p) return;
-        const lat = parseFloat(latInp.value);
-        const lng = parseFloat(lngInp.value);
-        if (Number.isFinite(lat) && Number.isFinite(lng)) {
-          p.latitude = lat;
-          p.longitude = lng;
-          p.geoPrecision = 'manual';
-        }
-        markDirtyAndSave(true);
-        const st = document.getElementById('sigStatusText');
-        if (st && Number.isFinite(p.latitude) && Number.isFinite(p.longitude)) {
-          st.textContent = `Ubicación guardada: ${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)}`;
-        }
-      });
+      const saveBtn = document.getElementById('btnSigSaveCoords');
+      if (saveBtn) {
+        saveBtn.addEventListener('click', () => {
+          const p = getSelectedProp();
+          if (!p) return;
+          const lat = latInp ? parseFloat(latInp.value) : NaN;
+          const lng = lngInp ? parseFloat(lngInp.value) : NaN;
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            p.latitude = lat;
+            p.longitude = lng;
+            p.geoPrecision = 'manual';
+          }
+          markDirtyAndSave(true);
+          const st = document.getElementById('sigStatusText');
+          if (st && Number.isFinite(p.latitude) && Number.isFinite(p.longitude)) {
+            st.textContent = `Ubicación guardada: ${p.latitude.toFixed(6)}, ${p.longitude.toFixed(6)}`;
+          }
+        });
+      }
 
-      document.getElementById('btnSigGeocode').addEventListener('click', async () => {
-        const p = getSelectedProp();
-        if (!p) return;
-        buildGeocodeQueries(p).forEach((q) => geocodeCache.delete(q.toLowerCase()));
-        lastGeoSigByProp.delete(p.id);
-        await geocodePropertyByAddress(p, false);
-      });
+      const geoBtn = document.getElementById('btnSigGeocode');
+      if (geoBtn) {
+        geoBtn.addEventListener('click', async () => {
+          const p = getSelectedProp();
+          if (!p) return;
+          buildGeocodeQueries(p).forEach((q) => geocodeCache.delete(q.toLowerCase()));
+          lastGeoSigByProp.delete(p.id);
+          await geocodePropertyByAddress(p, false);
+        });
+      }
     }
   }
 

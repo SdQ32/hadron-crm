@@ -444,8 +444,25 @@
         <div class="relative cu-card shadow-2xl w-full p-7 sm:p-9 space-y-6 border border-white/15 bg-[#16181f]/95 backdrop-blur-2xl rounded-3xl">
           <!-- Encabezado tipo inicio de sesión -->
           <div class="flex flex-col items-center text-center space-y-3 pb-4 border-b border-white/10">
-            <div class="p-2 rounded-2xl bg-white/[0.04] border border-white/10 shadow-lg shadow-blue-500/15">
-              ${renderHadronProfileLogo(101, '#38bdf8', '#0f172a', 58, false)}
+            <div class="w-16 h-16 rounded-2xl flex items-center justify-center border border-white/15 shadow-lg shadow-blue-500/20 shrink-0" style="background: radial-gradient(circle at 50% 45%, rgba(56,189,248,0.28), #0f172a 72%);">
+              <svg width="40" height="40" viewBox="0 0 32 32" fill="none" class="block" aria-hidden="true">
+                <line x1="16" y1="16" x2="27" y2="16" stroke="rgba(255,255,255,0.78)" stroke-width="1.5"/>
+                <line x1="16" y1="16" x2="24" y2="7" stroke="rgba(255,255,255,0.78)" stroke-width="1.5"/>
+                <line x1="16" y1="16" x2="15" y2="5" stroke="rgba(255,255,255,0.78)" stroke-width="1.5"/>
+                <line x1="16" y1="16" x2="6" y2="10" stroke="rgba(255,255,255,0.78)" stroke-width="1.5"/>
+                <line x1="16" y1="16" x2="5" y2="21" stroke="rgba(255,255,255,0.78)" stroke-width="1.5"/>
+                <line x1="16" y1="16" x2="14" y2="27" stroke="rgba(255,255,255,0.78)" stroke-width="1.5"/>
+                <line x1="16" y1="16" x2="25" y2="24" stroke="rgba(255,255,255,0.78)" stroke-width="1.5"/>
+                <circle cx="27" cy="16" r="2.2" fill="#64d2ff"/>
+                <circle cx="24" cy="7" r="1.9" fill="#ffffff"/>
+                <circle cx="15" cy="5" r="2.1" fill="#30d158"/>
+                <circle cx="6" cy="10" r="1.9" fill="#d8b4fe"/>
+                <circle cx="5" cy="21" r="2.1" fill="#64d2ff"/>
+                <circle cx="14" cy="27" r="1.9" fill="#fbbf24"/>
+                <circle cx="25" cy="24" r="2.1" fill="#30d158"/>
+                <circle cx="16" cy="16" r="4.3" fill="#ffffff"/>
+                <circle cx="16" cy="16" r="2.0" fill="#38bdf8"/>
+              </svg>
             </div>
             <div class="space-y-1">
               <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0a84ff]/15 border border-[#0a84ff]/30 text-[10px] font-bold uppercase tracking-widest text-[#64d2ff]">
@@ -459,43 +476,43 @@
           </div>
 
           <!-- 3 caminos principales de acceso -->
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            <button type="button" id="hadronOnbOpenExisting" class="group text-left rounded-2xl border border-white/12 bg-white/[0.03] hover:bg-[#0a84ff]/[0.12] hover:border-[#0a84ff]/70 p-4.5 flex flex-col justify-between gap-3 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
-              <div class="space-y-2">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <button type="button" id="hadronOnbOpenExisting" class="group text-left rounded-2xl border border-white/15 bg-white/[0.03] hover:bg-[#0a84ff]/[0.12] hover:border-[#0a84ff]/70 p-5 flex flex-col justify-between gap-4 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
+              <div class="space-y-2.5">
                 <div class="w-10 h-10 rounded-xl bg-[#0a84ff]/15 border border-[#0a84ff]/30 flex items-center justify-center text-lg">📂</div>
                 <div class="text-sm font-semibold text-white group-hover:text-[#64d2ff] transition-colors">Abrir carpeta existente</div>
                 <p class="text-[11.5px] text-[#aeaeb2] leading-relaxed">
                   Vinculá una carpeta ya creada (<code class="font-mono-code text-[#64d2ff]">GestionInmobiliaria_Datos</code>) para entrar directo con tus perfiles, cartera y API I.A.
                 </p>
               </div>
-              <div class="text-[11px] font-semibold text-[#64d2ff] flex items-center gap-1">Seleccionar carpeta →</div>
+              <div class="text-[11px] font-semibold text-[#64d2ff] flex items-center gap-1 pt-1">Seleccionar carpeta →</div>
             </button>
 
-            <button type="button" id="hadronOnbCreateNew" class="group text-left rounded-2xl border border-white/12 bg-white/[0.03] hover:bg-[#30d158]/[0.12] hover:border-[#30d158]/70 p-4.5 flex flex-col justify-between gap-3 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
-              <div class="space-y-2">
+            <button type="button" id="hadronOnbCreateNew" class="group text-left rounded-2xl border border-white/15 bg-white/[0.03] hover:bg-[#30d158]/[0.12] hover:border-[#30d158]/70 p-5 flex flex-col justify-between gap-4 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
+              <div class="space-y-2.5">
                 <div class="w-10 h-10 rounded-xl bg-[#30d158]/15 border border-[#30d158]/30 flex items-center justify-center text-lg">✨</div>
                 <div class="text-sm font-semibold text-white group-hover:text-[#30d158] transition-colors">Empezar desde cero</div>
                 <p class="text-[11.5px] text-[#aeaeb2] leading-relaxed">
                   Elegí en qué carpeta nueva guardar tus datos (o un pendrive) y configurá tu primer perfil.
                 </p>
               </div>
-              <div class="text-[11px] font-semibold text-[#30d158] flex items-center gap-1">Elegir ubicación nueva →</div>
+              <div class="text-[11px] font-semibold text-[#30d158] flex items-center gap-1 pt-1">Elegir ubicación nueva →</div>
             </button>
 
-            <button type="button" id="hadronOnbFromBackup" class="group text-left rounded-2xl border border-white/12 bg-white/[0.03] hover:bg-[#bf5af2]/[0.12] hover:border-[#bf5af2]/70 p-4.5 flex flex-col justify-between gap-3 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
-              <div class="space-y-2">
+            <button type="button" id="hadronOnbFromBackup" class="group text-left rounded-2xl border border-white/15 bg-white/[0.03] hover:bg-[#bf5af2]/[0.12] hover:border-[#bf5af2]/70 p-5 flex flex-col justify-between gap-4 transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
+              <div class="space-y-2.5">
                 <div class="w-10 h-10 rounded-xl bg-[#bf5af2]/15 border border-[#bf5af2]/30 flex items-center justify-center text-lg">📦</div>
                 <div class="text-sm font-semibold text-white group-hover:text-[#d8b4fe] transition-colors">Restaurar desde backup</div>
                 <p class="text-[11.5px] text-[#aeaeb2] leading-relaxed">
                   Elegí dónde crear la carpeta e importá un respaldo <code class="font-mono-code text-[#d8b4fe]">.zip</code> con todas tus propiedades, fotos y notas.
                 </p>
               </div>
-              <div class="text-[11px] font-semibold text-[#d8b4fe] flex items-center gap-1">Elegir carpeta y .zip →</div>
+              <div class="text-[11px] font-semibold text-[#d8b4fe] flex items-center gap-1 pt-1">Elegir carpeta y .zip →</div>
             </button>
           </div>
 
           ${defDir ? `
-            <div class="pt-4 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white/[0.025] px-4 py-3 border border-white/[0.07]">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white/[0.03] px-4 py-3.5 border border-white/10">
               <div class="min-w-0 flex-1 space-y-0.5">
                 <div class="text-[11px] font-semibold text-white">Acceso rápido en Documentos</div>
                 <div class="truncate font-mono-code text-[10.5px] text-[#8e8e93]" title="${esc(defDir)}">${esc(defDir)}</div>

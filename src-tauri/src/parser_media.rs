@@ -10,8 +10,9 @@ pub use crate::text_cleaners::{
     build_featured_sale_title, cached_regex as rx, classify_property_origin,
     clean_services_with_context, detect_accepts_swap, detect_apt_credit,
     enrich_surfaces_with_description_measurements, extract_property_factors,
-    infer_property_type_scored, is_auxiliary_asset_path, is_non_property_content,
-    sanitize_property_description, split_and_clean_features_and_surfaces,
+    extract_services_and_amenities_from_text, infer_property_type_scored,
+    is_auxiliary_asset_path, is_non_property_content, sanitize_property_description,
+    split_and_clean_features_and_surfaces,
 };
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -535,49 +536,112 @@ fn build_post_text(prop: &Map<String, Value>) -> String {
         let t = s("type");
         if t.is_empty() { "Propiedad".to_string() } else { t }
     };
+    let op_type = s("operationType");
     let headline = if !sale_title.is_empty() {
         sale_title
+    } else if !op_type.is_empty() && !clean_addr.is_empty() {
+        format!("{} EN {} — {}", ptype.to_uppercase(), op_type.to_uppercase(), clean_addr.to_uppercase())
     } else {
         format!("{} — {}", ptype.to_uppercase(), clean_addr.to_uppercase())
     };
     let mut lines = vec![headline];
-    if !clean_addr.is_empty() {
-        let loc = s("location");
-        let nb = s("neighborhood");
-        let loc_display = if !nb.is_empty() && !loc.to_lowercase().contains(&nb.to_lowercase()) {
-            format!("{clean_addr} · {nb}, {loc}")
+
+    let loc = s("location");
+    let nb = s("neighborhood");
+    let between = s("betweenStreets");
+    if !clean_addr.is_empty() || !nb.is_empty() || !loc.is_empty() {
+        let mut loc_parts: Vec<String> = Vec::new();
+        if !clean_addr.is_empty() {
+            loc_parts.push(clean_addr.clone());
+        }
+        if !between.is_empty() {
+            loc_parts.push(format!("(entre {between})"));
+        }
+        let zone = if !nb.is_empty() && !loc.is_empty() && !loc.to_lowercase().contains(&nb.to_lowercase()) {
+            format!("{nb}, {loc}")
         } else if !loc.is_empty() {
-            format!("{clean_addr} · {loc}")
+            loc.clone()
         } else {
-            clean_addr.clone()
+            nb.clone()
         };
-        lines.push(format!("Ubicación: {loc_display}"));
-    }
-    if !s("price").is_empty() {
-        lines.push(format!("Valor: {}", s("price")));
+        if !zone.is_empty() {
+            loc_parts.push(zone);
+        }
+        lines.push(format!("Ubicación: {}", loc_parts.join(" · ")));
     }
 
-    let mut tech_lines: Vec<String> = Vec::new();
+    let price_usd = prop.get("priceUsd").and_then(|v| v.as_u64()).unwrap_or(0);
+    let price_ars = prop.get("priceArs").and_then(|v| v.as_u64()).unwrap_or(0);
+    let price_display = if price_usd > 0 {
+        format!("USD {}", format_thousands(price_usd))
+    } else if price_ars > 0 {
+        format!("ARS $ {}", format_thousands(price_ars))
+    } else {
+        s("price")
+    };
+    let exp_amt = prop.get("expensesAmount").and_then(|v| v.as_u64()).unwrap_or(0);
+    let exp_cur = { let c = s("expensesCurrency"); if c.is_empty() { "ARS".to_string() } else { c } };
+    if !price_display.is_empty() {
+        if exp_amt > 0 {
+            let exp_fmt = if exp_cur.eq_ignore_ascii_case("USD") {
+                format!("USD {}", format_thousands(exp_amt))
+            } else {
+                format!("$ {}", format_thousands(exp_amt))
+            };
+            lines.push(format!("Valor: {price_display} · Expensas: {exp_fmt}"));
+        } else {
+            lines.push(format!("Valor: {price_display}"));
+        }
+    }
+
+    let mut cond_items: Vec<String> = Vec::new();
+    if prop.get("aptCredit").and_then(|v| v.as_bool()).unwrap_or(false) {
+        cond_items.push("Apto crédito hipotecario".to_string());
+    }
+    if prop.get("acceptsSwap").and_then(|v| v.as_bool()).unwrap_or(false) {
+        cond_items.push("Acepta permuta".to_string());
+    }
+    if !s("condition").is_empty() {
+        cond_items.push(format!("Estado: {}", s("condition")));
+    }
+    if !s("antiquity").is_empty() {
+        cond_items.push(format!("Antigüedad: {}", s("antiquity")));
+    }
+    if !s("orientation").is_empty() {
+        cond_items.push(format!("Orientación: {}", s("orientation")));
+    }
+    if !cond_items.is_empty() {
+        lines.push(format!("Condiciones: {}", cond_items.join(" · ")));
+    }
+
+    let mut surf_lines: Vec<String> = Vec::new();
     if !s("surfaces").is_empty() {
         for ln in s("surfaces").lines() {
             let t = ln.trim();
             if !t.is_empty() {
-                tech_lines.push(format!("• {t}"));
+                surf_lines.push(format!("• {t}"));
             }
         }
     }
+    if !surf_lines.is_empty() {
+        lines.push(String::new());
+        lines.push("Superficies y medidas:".to_string());
+        lines.extend(surf_lines);
+    }
+
+    let mut feat_lines: Vec<String> = Vec::new();
     if !s("features").is_empty() {
         for tok in s("features").split(|c| c == '|' || c == '\n') {
             let t = tok.trim();
             if !t.is_empty() {
-                tech_lines.push(format!("• {t}"));
+                feat_lines.push(format!("• {t}"));
             }
         }
     }
-    if !tech_lines.is_empty() {
+    if !feat_lines.is_empty() {
         lines.push(String::new());
-        lines.push("Detalles principales:".to_string());
-        lines.extend(tech_lines);
+        lines.push("Características principales:".to_string());
+        lines.extend(feat_lines);
     }
 
     let raw_svcs = s("services");
@@ -588,7 +652,8 @@ fn build_post_text(prop: &Map<String, Value>) -> String {
             .filter(|x| !x.is_empty())
             .collect();
         if !svcs.is_empty() {
-            lines.push(format!("Servicios: {}", svcs.join(" · ")));
+            lines.push(String::new());
+            lines.push(format!("Servicios y amenities: {}", svcs.join(" · ")));
         }
     }
 
@@ -607,8 +672,7 @@ fn build_post_text(prop: &Map<String, Value>) -> String {
         lines.push(String::new());
         lines.push(format!("Ficha web: {}", s("url")));
     }
-    lines.join("
-").trim().to_string()
+    lines.join("\n").trim().to_string()
 }
 
 fn grab_section(lines: &[String], starts: &[&str], stops: &[&str]) -> String {
@@ -760,13 +824,20 @@ pub fn parse_property_text(
     let full = lines.join("\n");
 
     let code_re = rx(r"(?i)\b([A-ZÁÉÍÓÚÑ]{2,20}-\d{2,8})\b");
-    let mut code = String::new();
     let bad_code_re = rx(r"(?i)^(DURATION|UTF|ISO|SHA|MD|CSS|JS|HTTP|HTTPS|FONT|ICON|BORDER|MARGIN|PADDING|WIDTH|HEIGHT|COLOR|SIZE|MAX|MIN|GRID|FLEX|COL|ROW|GAP|ZINDEX|OPACITY|SCALE|ROTATE|TRANSITION|ANIMATION|LINEAR|RADIAL|RGBA|HSL|ERROR|STATUS|CODE|VERSION|BUILD|CHROME|SAFARI|MOZILLA|WEBKIT|ARIA|DATA|TEST)-\d+$");
+    let is_synthetic_capture_stem = |s: &str| -> bool {
+        let up = s.trim().to_uppercase();
+        up.ends_with("_CAPTURA") || up.ends_with("-CAPTURA") || up == "CAPTURA" || up == "WEB-CAPTURA"
+    };
+    let mut code = String::new();
     for src in [explicit_url, full.as_str(), stem.as_str()] {
+        if src == stem.as_str() && is_synthetic_capture_stem(src) {
+            continue;
+        }
         for cap in code_re.captures_iter(src) {
             if let Some(m) = cap.get(1) {
                 let cand = m.as_str().to_uppercase();
-                if !bad_code_re.is_match(&cand) {
+                if !bad_code_re.is_match(&cand) && !is_synthetic_capture_stem(&cand) {
                     code = cand;
                     break;
                 }
@@ -776,46 +847,120 @@ pub fn parse_property_text(
             break;
         }
     }
-    if code.is_empty() {
-        code = sanitize_slug(if stem.is_empty() { "PROP" } else { &stem }, 24).to_uppercase();
-    }
-    let mut code = normalize_code(&code);
-    // v1.3.5: Si la propiedad proviene de un portal externo y tiene código genérico, asignar prefijo del portal
-    {
-        let u_low = explicit_url.trim().to_lowercase();
-        let p_low = hints.get("sourcePortal").cloned().unwrap_or_default().to_lowercase();
-        let portal_prefix = if u_low.contains("zonaprop") || p_low.contains("zonaprop") {
-            Some("ZONAPROP")
-        } else if u_low.contains("argenprop") || p_low.contains("argenprop") {
-            Some("ARGEN")
-        } else if u_low.contains("propia") || p_low.contains("propia") {
-            Some("PROPIA")
-        } else if u_low.contains("adinco") || p_low.contains("adinco") {
-            Some("ADINCO")
-        } else if u_low.contains("mercadolibre") || p_low.contains("mercadolibre") {
-            Some("ML")
-        } else if u_low.contains("remax") || p_low.contains("remax") {
-            Some("REMAX")
-        } else {
-            None
-        };
-        if let Some(ppref) = portal_prefix {
-            let code_up = code.to_uppercase();
-            if !code_up.starts_with(&format!("{ppref}-")) {
-                let url_id = rx(r"-(\d{5,10})(?:\.html|\?|$)")
-                    .captures(&u_low)
-                    .and_then(|c| c.get(1))
-                    .map(|m| m.as_str().to_string());
-                let cur_num = rx(r"(\d{3,10})$")
-                    .captures(&code_up)
-                    .and_then(|c| c.get(1))
-                    .map(|m| m.as_str().to_string());
-                if let Some(num) = url_id.or(cur_num) {
-                    code = format!("{ppref}-{num}");
+
+    // Extracción universal de código único para portales e inmobiliarias:
+    // evita colisiones como ADINCO-CAPTURA cuando el aviso usa doble guion (--ID) o slug sin número.
+    let u_trim = explicit_url.trim();
+    let u_low = u_trim.to_lowercase();
+    let p_low = hints.get("sourcePortal").cloned().unwrap_or_default().to_lowercase();
+    let portal_prefix: Option<String> = if u_low.contains("zonaprop") || p_low.contains("zonaprop") {
+        Some("ZONAPROP".into())
+    } else if u_low.contains("argenprop") || p_low.contains("argenprop") {
+        Some("ARGEN".into())
+    } else if u_low.contains("propia") || p_low.contains("propia") {
+        Some("PROPIA".into())
+    } else if u_low.contains("adinco") || p_low.contains("adinco") {
+        Some("ADINCO".into())
+    } else if u_low.contains("mercadolibre") || p_low.contains("mercadolibre") {
+        Some("ML".into())
+    } else if u_low.contains("remax") || p_low.contains("remax") {
+        Some("REMAX".into())
+    } else if !u_low.is_empty() {
+        rx(r"^https?://([^/?#]+)")
+            .captures(&u_low)
+            .and_then(|c| c.get(1))
+            .map(|m| {
+                let stripped = rx(r"^(?:www|m|mobile|propiedades|casa|casas|departamento|departamentos|inmuebles|portal|app)\.")
+                    .replace(m.as_str(), "")
+                    .to_string();
+                let label = stripped.split('.').next().unwrap_or("web");
+                let trimmed = label
+                    .strip_prefix("inmobiliaria")
+                    .filter(|rest| rest.len() >= 3)
+                    .unwrap_or(label);
+                let clean: String = trimmed
+                    .chars()
+                    .filter(|ch| ch.is_ascii_alphanumeric())
+                    .take(10)
+                    .collect();
+                if clean.len() >= 2 {
+                    clean.to_uppercase()
+                } else {
+                    "WEB".into()
                 }
+            })
+    } else {
+        None
+    };
+
+    if let Some(ref ppref) = portal_prefix {
+        let ml_id = rx(r"(?i)\bMLA-?(\d{6,14})\b")
+            .captures(u_trim)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().to_string());
+        let url_num_id = rx(r"(?:--|-|/)(\d{4,12})(?:\.html|/|\?|#|$)")
+            .captures(&u_low)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().to_string());
+        let query_id = rx(r"(?i)[?&](?:id|cod|codigo|aviso|propiedad|ref)=([a-z0-9_-]{3,16})")
+            .captures(u_trim)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().to_uppercase());
+        let path_slug_num = u_low
+            .split('?')
+            .next()
+            .unwrap_or("")
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .and_then(|seg| {
+                rx(r"([a-z0-9]+-\d{2,10})$")
+                    .captures(seg)
+                    .and_then(|c| c.get(1))
+                    .map(|m| m.as_str().to_uppercase())
+            })
+            .filter(|s| !bad_code_re.is_match(s) && !s.ends_with("-CAPTURA"));
+        let text_labeled_id = rx(r"(?i)(?:c[óo]d(?:igo)?\.?|ref(?:erencia)?\.?|id\s+(?:de\s+)?(?:aviso|propiedad|inmueble))\s*[:#]?\s*([A-Z0-9][A-Z0-9_-]{2,14})")
+            .captures(&full)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().to_uppercase())
+            .filter(|s| {
+                s.chars().any(|ch| ch.is_ascii_digit())
+                    && !bad_code_re.is_match(s)
+                    && !is_synthetic_capture_stem(s)
+            });
+
+        let extracted_unique = ml_id
+            .or(url_num_id)
+            .or(query_id)
+            .or(path_slug_num)
+            .or(text_labeled_id);
+
+        if let Some(uniq) = extracted_unique {
+            let uniq_clean = uniq.trim_start_matches(&format!("{ppref}-"));
+            let combined = format!("{ppref}-{uniq_clean}");
+            code = combined.chars().take(24).collect();
+        } else if code.is_empty() || is_synthetic_capture_stem(&code) {
+            // Hash determinista FNV-1a de la URL normalizada: único por publicación y estable al recapturar
+            let norm_for_hash = u_low.trim_end_matches('/');
+            let mut h: u32 = 0x811c_9dc5;
+            for b in norm_for_hash.as_bytes() {
+                h ^= u32::from(*b);
+                h = h.wrapping_mul(0x0100_0193);
             }
+            code = format!("{ppref}-{:06X}", h & 0x00FF_FFFF);
         }
     }
+
+    if code.is_empty() || is_synthetic_capture_stem(&code) {
+        let fallback = if !stem.is_empty() && !is_synthetic_capture_stem(&stem) {
+            stem.as_str()
+        } else {
+            "PROP"
+        };
+        code = sanitize_slug(fallback, 24).to_uppercase();
+    }
+    let code = normalize_code(&code);
 
     let price_re = rx(r"(?i)(?:U\$D|USD|US\$|\$)\s?[\d.,]+");
     let mut price = hints
@@ -922,28 +1067,35 @@ pub fn parse_property_text(
             )
         });
 
-    let sec_desc = grab_section(
-        &lines,
-        &["Descripción", "Descripcion", "Descripción de la propiedad", "Detalle", "Observaciones"],
-        &[
-            "Nota importante",
-            "Agente Responsable",
-            "Propiedades similares",
-            "Propiedades relacionadas",
-            "Consultá por esta propiedad",
-            "Consulta por esta propiedad",
-            "Ubicación en el mapa",
-            "Mapa de ubicación",
-            "Compartir en",
-            "Formulario de contacto",
-            "Aviso legal",
-        ],
-    );
     let hint_desc = hints.get("description").cloned().unwrap_or_default();
-    let mut description = if sec_desc.len() > hint_desc.len() {
-        sec_desc
-    } else {
+    // Si el extractor estructurado ya entregó una descripción enfocada (>= 40 caracteres),
+    // respetarla tal cual: nunca dejar que grab_section sobre combined_text matchee un subtítulo
+    // interno como "DESCRIPCIÓN DE LA PROPIEDAD" y arrastre el menú/encabezado de raw_text.
+    let mut description = if hint_desc.trim().len() >= 40 {
         hint_desc
+    } else {
+        let sec_desc = grab_section(
+            &lines,
+            &["Descripción", "Descripcion", "Descripción de la propiedad", "Detalle", "Observaciones"],
+            &[
+                "Nota importante",
+                "Agente Responsable",
+                "Propiedades similares",
+                "Propiedades relacionadas",
+                "Consultá por esta propiedad",
+                "Consulta por esta propiedad",
+                "Ubicación en el mapa",
+                "Mapa de ubicación",
+                "Compartir en",
+                "Formulario de contacto",
+                "Aviso legal",
+            ],
+        );
+        if sec_desc.len() > hint_desc.len() {
+            sec_desc
+        } else {
+            hint_desc
+        }
     };
     if description.len() < 30 {
         let legal_re = rx(r"(?i)nota importante:|toda la información y medidas provistas|cookies|derechos reservados|copyright");
@@ -2450,6 +2602,8 @@ pub fn ingest_scraped_property(
     let surfaces = get_str("surfaces");
     let features = get_str("features");
     let services = get_str("services");
+    let agent_scraped = get_str("agent");
+    let between_scraped = get_str("between_streets");
     let description = get_str("description");
     let raw_text = get_str("raw_text");
 
@@ -2524,9 +2678,21 @@ pub fn ingest_scraped_property(
 
     let mut db = st.load_database()?;
 
-    // Deduplicación por URL: si ya existe una ficha con la misma URL normalizada, reutilizamos su código para fusionar
+    // 1) Código manual elegido por el usuario desde la barra de captura (si lo editó)
+    let custom_code_raw = get_str("custom_code");
+    if !custom_code_raw.is_empty() {
+        let clean_custom = normalize_code(&custom_code_raw);
+        if !clean_custom.is_empty() {
+            if let Some(obj) = prop_val.as_object_mut() {
+                obj.insert("code".into(), json!(clean_custom));
+            }
+        }
+    }
+
+    // 2) Deduplicación por URL: solo si ya existe una ficha con la MISMA URL normalizada reutilizamos su código
     let norm_url = url.trim().trim_end_matches('/').to_lowercase();
-    if !norm_url.is_empty() {
+    let mut matched_same_url = false;
+    if !norm_url.is_empty() && custom_code_raw.is_empty() {
         if let Some(arr) = db.get("properties").and_then(|v| v.as_array()) {
             if let Some(existing) = arr.iter().find(|p| {
                 p.get("url")
@@ -2537,7 +2703,46 @@ pub fn ingest_scraped_property(
                 if let Some(ex_code) = existing.get("code").and_then(|v| v.as_str()) {
                     if let Some(obj) = prop_val.as_object_mut() {
                         obj.insert("code".into(), json!(ex_code));
+                        matched_same_url = true;
                     }
+                }
+            }
+        }
+    }
+
+    // 3) Escudo anti-colisión: si es una URL distinta y el código ya pertenece a otra propiedad, desambiguar
+    if !matched_same_url {
+        if let Some(arr) = db.get("properties").and_then(|v| v.as_array()) {
+            let base_code = prop_val
+                .get("code")
+                .and_then(|v| v.as_str())
+                .unwrap_or("PROP")
+                .to_string();
+            let collides_with_other = |cand: &str| -> bool {
+                arr.iter().any(|p| {
+                    let p_code = p.get("code").and_then(|v| v.as_str()).unwrap_or("");
+                    if !p_code.eq_ignore_ascii_case(cand) {
+                        return false;
+                    }
+                    let p_url = p
+                        .get("url")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .trim_end_matches('/')
+                        .to_lowercase();
+                    norm_url.is_empty() || p_url != norm_url
+                })
+            };
+            if collides_with_other(&base_code) {
+                let mut suffix = 2u32;
+                let mut unique_code = format!("{base_code}-{suffix}");
+                while collides_with_other(&unique_code) && suffix < 9999 {
+                    suffix += 1;
+                    unique_code = format!("{base_code}-{suffix}");
+                }
+                if let Some(obj) = prop_val.as_object_mut() {
+                    obj.insert("code".into(), json!(unique_code));
                 }
             }
         }
@@ -2579,14 +2784,15 @@ pub fn ingest_scraped_property(
             obj.insert("operationType".into(), json!(operation_type));
         }
 
-        // Consolidar descripción completa limpia (nunca perder texto válido de ZonaProp ni otros portales)
+        // Consolidar descripción completa limpia: priorizar siempre la descripción enfocada del portal/web
+        // para que nunca sea pisada por un volcado crudo de página con menú de navegación.
         let parsed_desc = obj
             .get("description")
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string();
         let sanitized_portal_desc = sanitize_property_description(&clean_consumer_email(&description));
-        let final_desc = if sanitized_portal_desc.len() >= parsed_desc.len() && !sanitized_portal_desc.is_empty() {
+        let final_desc = if !sanitized_portal_desc.is_empty() {
             sanitized_portal_desc
         } else if !parsed_desc.is_empty() {
             parsed_desc
@@ -2595,6 +2801,32 @@ pub fn ingest_scraped_property(
         };
         if !final_desc.is_empty() {
             obj.insert("description".into(), json!(final_desc));
+        }
+
+        // Rescatar superficies en formato etiqueta/valor en dos líneas desde raw_text (ej. "Sup. total:\n150 m²")
+        let mut raw_text_surfaces: Vec<String> = Vec::new();
+        if !raw_text.is_empty() {
+            let rt_lines: Vec<&str> = raw_text.lines().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+            let surf_pair_lbl_re = rx(r"(?i)^(?:sup\.?\s*(?:total|cubierta|semicubierta|descubierta|terreno|del\s+terreno)|superficie\s*(?:total|cubierta|semicubierta|descubierta|terreno|del\s+terreno)|frente|fondo|largo(?:\s+del\s+terreno)?|ancho(?:\s+del\s+terreno)?|medidas?\s+de(?:l)?\s+terreno)\s*:?$");
+            let surf_inline_re = rx(r"(?i)^(?:sup\.?\s*(?:total|cubierta|semicubierta|descubierta|terreno|del\s+terreno)|superficie\s*(?:total|cubierta|semicubierta|descubierta|terreno|del\s+terreno)|frente|fondo|largo|ancho)\s*[:\-]\s*\d[\d.,]*(?:\s*[xX×]\s*\d[\d.,]*)?\s*(?:m²|m2|m\b|mts?\b)?");
+            let mut ri = 0usize;
+            while ri < rt_lines.len() {
+                let cur = rt_lines[ri];
+                if surf_inline_re.is_match(cur) {
+                    raw_text_surfaces.push(cur.to_string());
+                    ri += 1;
+                    continue;
+                }
+                if surf_pair_lbl_re.is_match(cur) && ri + 1 < rt_lines.len() {
+                    let nxt = rt_lines[ri + 1];
+                    if nxt.chars().any(|c| c.is_ascii_digit()) && nxt.len() <= 28 && !nxt.contains(':') {
+                        raw_text_surfaces.push(format!("{}: {}", cur.trim_end_matches(':').trim(), nxt));
+                        ri += 2;
+                        continue;
+                    }
+                }
+                ri += 1;
+            }
         }
 
         // Consolidar características y superficies/medidas sin pisar la limpieza ni la detección `??`
@@ -2608,16 +2840,18 @@ pub fn ingest_scraped_property(
         } else {
             obj.get("features").and_then(|v| v.as_str()).unwrap_or("").to_string()
         };
-        let merged_surfaces_raw = if !surfaces.is_empty() {
-            let cur_s = obj.get("surfaces").and_then(|v| v.as_str()).unwrap_or("");
-            if cur_s.is_empty() {
-                surfaces.clone()
-            } else {
-                format!("{surfaces}\n{cur_s}")
-            }
-        } else {
-            obj.get("surfaces").and_then(|v| v.as_str()).unwrap_or("").to_string()
-        };
+        let mut surf_blocks: Vec<String> = Vec::new();
+        if !surfaces.is_empty() {
+            surf_blocks.push(surfaces.clone());
+        }
+        let cur_s = obj.get("surfaces").and_then(|v| v.as_str()).unwrap_or("");
+        if !cur_s.is_empty() {
+            surf_blocks.push(cur_s.to_string());
+        }
+        if !raw_text_surfaces.is_empty() {
+            surf_blocks.push(raw_text_surfaces.join("\n"));
+        }
+        let merged_surfaces_raw = surf_blocks.join("\n");
         let (final_feats, split_surfs) =
             split_and_clean_features_and_surfaces(&merged_features_raw, &merged_surfaces_raw);
         let desc_for_surfs = obj
@@ -2632,17 +2866,51 @@ pub fn ingest_scraped_property(
         if !final_surfs.is_empty() {
             obj.insert("surfaces".into(), json!(final_surfs));
         }
-        if !services.is_empty() {
-            let cur_srv = obj.get("services").and_then(|v| v.as_str()).unwrap_or("");
-            let merged_srv = if cur_srv.is_empty() {
-                services.clone()
-            } else {
-                format!("{cur_srv} · {services}")
-            };
-            let cleaned_srv = clean_services_with_context(&merged_srv, &desc_for_surfs, &final_feats);
+        if !agent_scraped.is_empty() {
+            let cur_ag = obj.get("agent").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if cur_ag.is_empty() || agent_scraped.len() > cur_ag.len() {
+                obj.insert("agent".into(), json!(clean_consumer_email(&agent_scraped)));
+            }
+        }
+        if !between_scraped.is_empty() {
+            let cur_bw = obj.get("betweenStreets").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if cur_bw.is_empty() {
+                obj.insert("betweenStreets".into(), json!(between_scraped));
+            }
+        }
+        // Consolidar servicios y amenities desde portal + descripción + características (respetando negaciones)
+        let inferred_svcs = extract_services_and_amenities_from_text(&desc_for_surfs, &final_feats);
+        let mut srv_parts: Vec<String> = Vec::new();
+        let cur_srv = obj.get("services").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        if !cur_srv.is_empty() { srv_parts.push(cur_srv); }
+        if !services.is_empty() { srv_parts.push(services.clone()); }
+        if !inferred_svcs.is_empty() { srv_parts.push(inferred_svcs); }
+        if !srv_parts.is_empty() {
+            let cleaned_srv = clean_services_with_context(&srv_parts.join(" · "), &desc_for_surfs, &final_feats);
             if !cleaned_srv.is_empty() {
                 obj.insert("services".into(), json!(cleaned_srv));
             }
+        }
+
+        // Recalcular factores técnicos sobre los datos YA consolidados y limpios (Estado, Antigüedad, Orientación, Barrio, Localidad)
+        let eff_addr = obj.get("address").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let eff_loc = obj.get("location").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let recon_factors = extract_property_factors(&final_feats, &desc_for_surfs, &eff_addr, &eff_loc);
+        if !recon_factors.condition.is_empty() {
+            obj.insert("condition".into(), json!(recon_factors.condition));
+        }
+        if !recon_factors.antiquity.is_empty() {
+            obj.insert("antiquity".into(), json!(recon_factors.antiquity));
+        }
+        if !recon_factors.orientation.is_empty() {
+            obj.insert("orientation".into(), json!(recon_factors.orientation));
+        }
+        if !recon_factors.locality.is_empty() {
+            obj.insert("location".into(), json!(recon_factors.locality));
+        }
+        let cur_nb = obj.get("neighborhood").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        if cur_nb.is_empty() && !recon_factors.neighborhood.is_empty() {
+            obj.insert("neighborhood".into(), json!(recon_factors.neighborhood));
         }
 
         // Reforzar flags booleanos explícitos (Permuta / Crédito) si el extractor estructurado los detectó
@@ -2651,14 +2919,19 @@ pub fn ingest_scraped_property(
         }
         if let Some(credit_flag) = payload.get("apt_credit").and_then(|v| v.as_bool()) {
             obj.insert("aptCredit".into(), json!(credit_flag));
+        } else if recon_factors.apt_credit {
+            let pt_low = obj.get("type").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+            if !pt_low.contains("terreno") && !pt_low.contains("lote") && !pt_low.contains("cochera") {
+                obj.insert("aptCredit".into(), json!(true));
+            }
         }
 
         if price_usd > 0 {
             obj.insert("priceUsd".into(), json!(price_usd));
-            obj.insert("price".into(), json!(format!("USD {price_usd}")));
+            obj.insert("price".into(), json!(format!("USD {}", format_thousands(price_usd))));
         } else if price_ars > 0 {
             obj.insert("priceArs".into(), json!(price_ars));
-            obj.insert("price".into(), json!(format!("ARS $ {price_ars}")));
+            obj.insert("price".into(), json!(format!("ARS $ {}", format_thousands(price_ars))));
         } else if !price_text.is_empty() {
             let cur_price = obj.get("price").and_then(|v| v.as_str()).unwrap_or("");
             if cur_price.is_empty() || cur_price.eq_ignore_ascii_case("Consultar") {
@@ -2670,6 +2943,24 @@ pub fn ingest_scraped_property(
             if !expenses_currency.is_empty() {
                 obj.insert("expensesCurrency".into(), json!(expenses_currency));
             }
+        }
+
+        // Recalcular título de venta (saleTitle) y título de publicación (mpTitle) con 100% de los datos consolidados
+        let rebuilt_title = build_featured_sale_title(
+            obj.get("type").and_then(|v| v.as_str()).unwrap_or(""),
+            obj.get("operationType").and_then(|v| v.as_str()).unwrap_or("Venta"),
+            obj.get("features").and_then(|v| v.as_str()).unwrap_or(""),
+            obj.get("services").and_then(|v| v.as_str()).unwrap_or(""),
+            obj.get("surfaces").and_then(|v| v.as_str()).unwrap_or(""),
+            obj.get("description").and_then(|v| v.as_str()).unwrap_or(""),
+            obj.get("neighborhood").and_then(|v| v.as_str()).unwrap_or(""),
+            obj.get("location").and_then(|v| v.as_str()).unwrap_or(""),
+            obj.get("aptCredit").and_then(|v| v.as_bool()).unwrap_or(false),
+            obj.get("acceptsSwap").and_then(|v| v.as_bool()).unwrap_or(false),
+        );
+        if !rebuilt_title.is_empty() {
+            obj.insert("saleTitle".into(), json!(rebuilt_title.clone()));
+            obj.insert("mpTitle".into(), json!(rebuilt_title));
         }
     }
 
@@ -2864,5 +3155,97 @@ mod tests {
         assert!(features.contains("2 dormitorios"), "expected bedrooms in features, got: {features}");
         assert!(features.contains("35000"), "expected expenses in features, got: {features}");
         assert!(services.to_lowercase().contains("agua corriente"), "expected service, got: {services}");
+    }
+
+    #[test]
+    fn test_universal_unique_web_codes_prevent_adinco_captura_collision() {
+        let mut hints = HashMap::new();
+        hints.insert("sourcePortal".into(), "Adinco".into());
+        let p1 = parse_property_text(
+            "Casa en venta",
+            "adinco_captura.html",
+            "WEB",
+            "",
+            "https://adinco.example/aviso/casa-demo-1--100001",
+            &hints,
+        );
+        let p2 = parse_property_text(
+            "Casa en venta",
+            "adinco_captura.html",
+            "WEB",
+            "",
+            "https://adinco.example/aviso/casa-demo-2--100002",
+            &hints,
+        );
+        assert_eq!(p1.get("code").and_then(|v| v.as_str()), Some("ADINCO-100001"));
+        assert_eq!(p2.get("code").and_then(|v| v.as_str()), Some("ADINCO-100002"));
+
+        let mut propia_hints = HashMap::new();
+        propia_hints.insert("sourcePortal".into(), "Propia".into());
+        let pr1 = parse_property_text(
+            "Casa",
+            "propia_captura.html",
+            "WEB",
+            "",
+            "https://propia.example/propiedad/casa-demo-a",
+            &propia_hints,
+        );
+        let pr2 = parse_property_text(
+            "Casa",
+            "propia_captura.html",
+            "WEB",
+            "",
+            "https://propia.example/propiedad/depto-demo-b",
+            &propia_hints,
+        );
+        let c1 = pr1.get("code").and_then(|v| v.as_str()).unwrap_or("");
+        let c2 = pr2.get("code").and_then(|v| v.as_str()).unwrap_or("");
+        assert!(c1.starts_with("PROPIA-") && !c1.contains("CAPTURA"), "got {c1}");
+        assert!(c2.starts_with("PROPIA-") && !c2.contains("CAPTURA"), "got {c2}");
+        assert_ne!(c1, c2, "different Propia URLs must generate distinct codes");
+
+        let mut web_hints = HashMap::new();
+        web_hints.insert("sourcePortal".into(), "Web".into());
+        let ag = parse_property_text(
+            "Casa en venta",
+            "web_captura.html",
+            "WEB",
+            "",
+            "https://www.inmobiliariaejemplo.example/ragusa-2301",
+            &web_hints,
+        );
+        assert_eq!(ag.get("code").and_then(|v| v.as_str()), Some("EJEMPLO-RAGUSA-2301"));
+    }
+
+    #[test]
+    fn test_v162_n10_faithful_post_text_includes_conditions_expenses_and_full_description() {
+        let mut m = Map::new();
+        m.insert("saleTitle".into(), json!("DEPARTAMENTO EN VENTA · 2 DORMITORIOS + APTO CRÉDITO · PICHINCHA, ROSARIO"));
+        m.insert("type".into(), json!("Departamento"));
+        m.insert("operationType".into(), json!("Venta"));
+        m.insert("address".into(), json!("Güemes 2400"));
+        m.insert("betweenStreets".into(), json!("Alvear y Santiago"));
+        m.insert("neighborhood".into(), json!("Pichincha"));
+        m.insert("location".into(), json!("Rosario, Santa Fe"));
+        m.insert("priceUsd".into(), json!(135000u64));
+        m.insert("expensesAmount".into(), json!(65000u64));
+        m.insert("expensesCurrency".into(), json!("ARS"));
+        m.insert("aptCredit".into(), json!(true));
+        m.insert("acceptsSwap".into(), json!(true));
+        m.insert("condition".into(), json!("Excelente"));
+        m.insert("antiquity".into(), json!("8 años"));
+        m.insert("orientation".into(), json!("Norte"));
+        m.insert("surfaces".into(), json!("Sup. total: 78 m²\nSup. cubierta: 70 m²"));
+        m.insert("features".into(), json!("Dormitorios: 2 | Baños: 2 | Cocheras: 1"));
+        m.insert("services".into(), json!("Agua corriente · Gas natural · Ascensor · SUM · Pileta / Piscina"));
+        m.insert("description".into(), json!("Departamento semipiso al frente con ventilación cruzada y balcón corrido."));
+        let post = build_post_text(&m);
+        assert!(post.contains("USD 135.000 · Expensas: $ 65.000"), "post: {post}");
+        assert!(post.contains("Güemes 2400 · (entre Alvear y Santiago) · Pichincha, Rosario, Santa Fe"), "post: {post}");
+        assert!(post.contains("Apto crédito hipotecario"), "post: {post}");
+        assert!(post.contains("Acepta permuta"), "post: {post}");
+        assert!(post.contains("Estado: Excelente"), "post: {post}");
+        assert!(post.contains("Servicios y amenities:"), "post: {post}");
+        assert!(post.contains("Departamento semipiso al frente"), "post: {post}");
     }
 }
