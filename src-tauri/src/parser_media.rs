@@ -2867,7 +2867,12 @@ pub fn ingest_scraped_property(
                 }
                 if tech_pair_lbl_re.is_match(cur) && ri + 1 < rt_lines.len() {
                     let nxt = rt_lines[ri + 1];
-                    if !nxt.is_empty() && nxt.len() <= 45 && !nxt.contains(':') && !is_ui_noise(nxt) {
+                    if !nxt.is_empty()
+                        && nxt.len() <= 45
+                        && !nxt.contains(':')
+                        && !tech_pair_lbl_re.is_match(nxt)
+                        && !surf_pair_lbl_re.is_match(nxt)
+                    {
                         raw_text_tech_attrs.push(format!("{}: {}", cur.trim_end_matches(':').trim(), nxt));
                         ri += 2;
                         continue;

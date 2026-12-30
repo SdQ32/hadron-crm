@@ -1,3 +1,6 @@
+## [1.6.2-nightly.13] - 2026-12-30
+- **Corrección de compilación**: resuelta referencia faltante al filtrar valores de dos líneas en el extractor de atributos técnicos (`parser_media.rs`).
+
 ## [1.6.2-nightly.12] - 2026-12-30
 - **Exportación PDF (Compartido y Exposición)**: botón directo **"📂 Abrir carpeta"** en la notificación al terminar de exportar para abrir la carpeta exacta donde se guardó el archivo.
 - **Mapa en PDF Compartido**: resolución aumentada (`1120×490`, casi el doble de nitidez sin pixelado), encuadre más amplio para mostrar mejor el barrio y avenidas cercanas, nuevo pin estilizado de punto de interés en azul ejecutivo con ícono de propiedad y etiqueta inferior redondeada.
