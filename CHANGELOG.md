@@ -1,3 +1,6 @@
+## [1.6.2-nightly.14] - 2026-12-30
+- **Validador de servicios**: soporte completo de plurales (`Cloacas`, `Desagües`, `Estufas`, `Ascensores`, `Cocheras`, `Balcones`, etc.) en `clean_services_text` para que pasen todas las pruebas automáticas (55/55).
+
 ## [1.6.2-nightly.13] - 2026-12-30
 - **Corrección de compilación**: resuelta referencia faltante al filtrar valores de dos líneas en el extractor de atributos técnicos (`parser_media.rs`).
 
