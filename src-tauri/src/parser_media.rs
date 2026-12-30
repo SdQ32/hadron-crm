@@ -610,6 +610,9 @@ fn build_post_text(prop: &Map<String, Value>) -> String {
     if !s("orientation").is_empty() {
         cond_items.push(format!("Orientación: {}", s("orientation")));
     }
+    if !s("disposition").is_empty() {
+        cond_items.push(format!("Disposición: {}", s("disposition")));
+    }
     if !cond_items.is_empty() {
         lines.push(format!("Condiciones: {}", cond_items.join(" · ")));
     }
@@ -1063,7 +1066,35 @@ pub fn parse_property_text(
             grab_section(
                 &lines,
                 &["Servicios", "Servicios disponibles", "Comodidades y servicios", "Amenities"],
-                &["Descripción", "Descripcion", "Características", "Superficies", "Ubicación", "Nota importante", "Mapa", "Compartir"],
+                &[
+                    "Descripción",
+                    "Descripcion",
+                    "Características",
+                    "Caracteristicas",
+                    "Superficies",
+                    "Ubicación",
+                    "Ubicacion",
+                    "Ambientes",
+                    "Información del anunciante",
+                    "Informacion del anunciante",
+                    "Datos del anunciante",
+                    "Publicado hace",
+                    "Propiedades similares",
+                    "Avisos similares",
+                    "Más Zonaprop",
+                    "Mas Zonaprop",
+                    "Botón de arrepentimiento",
+                    "Defensa de las y los Consumidores",
+                    "Defensa del Consumidor",
+                    "Consultá por esta propiedad",
+                    "Contactar",
+                    "Denunciar",
+                    "Ver más en",
+                    "Ver mas en",
+                    "Nota importante",
+                    "Mapa",
+                    "Compartir",
+                ],
             )
         });
 
@@ -1304,6 +1335,7 @@ pub fn parse_property_text(
     obj.insert("condition".into(), json!(factors.condition));
     obj.insert("antiquity".into(), json!(factors.antiquity));
     obj.insert("orientation".into(), json!(factors.orientation));
+    obj.insert("disposition".into(), json!(factors.disposition));
     let effective_loc = if !factors.locality.is_empty() { &factors.locality } else { &loc_final };
     let featured_title = build_featured_sale_title(
         &contextual_ptype,
@@ -2803,12 +2835,15 @@ pub fn ingest_scraped_property(
             obj.insert("description".into(), json!(final_desc));
         }
 
-        // Rescatar superficies en formato etiqueta/valor en dos líneas desde raw_text (ej. "Sup. total:\n150 m²")
+        // Rescatar superficies y atributos técnicos/condiciones en formato etiqueta/valor en dos líneas o inline desde raw_text
         let mut raw_text_surfaces: Vec<String> = Vec::new();
+        let mut raw_text_tech_attrs: Vec<String> = Vec::new();
         if !raw_text.is_empty() {
             let rt_lines: Vec<&str> = raw_text.lines().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
             let surf_pair_lbl_re = rx(r"(?i)^(?:sup\.?\s*(?:total|cubierta|semicubierta|descubierta|terreno|del\s+terreno)|superficie\s*(?:total|cubierta|semicubierta|descubierta|terreno|del\s+terreno)|frente|fondo|largo(?:\s+del\s+terreno)?|ancho(?:\s+del\s+terreno)?|medidas?\s+de(?:l)?\s+terreno)\s*:?$");
             let surf_inline_re = rx(r"(?i)^(?:sup\.?\s*(?:total|cubierta|semicubierta|descubierta|terreno|del\s+terreno)|superficie\s*(?:total|cubierta|semicubierta|descubierta|terreno|del\s+terreno)|frente|fondo|largo|ancho)\s*[:\-]\s*\d[\d.,]*(?:\s*[xX×]\s*\d[\d.,]*)?\s*(?:m²|m2|m\b|mts?\b)?");
+            let tech_pair_lbl_re = rx(r"(?i)^(?:apto\s+(?:para\s+)?cr[eé]dito(?:\s+hipotecario)?|acepta\s+permuta|permuta|estado(?:\s+de\s+la\s+propiedad|\s+del\s+inmueble|\s+general)?|antig[uü]edad|disposici[oó]n|orientaci[oó]n|cantidad\s+de\s+pisos|pisos\s+del\s+edificio|plantas|luminosidad|agua\s+caliente|calefacci[oó]n|tipo\s+de\s+edificaci[oó]n|ascensores(?:\s+principales|\s+de\s+servicio)?|acepta\s+mascotas|mascotas|propiedad\s+ocupada|ocupada|condici[oó]n)\s*:?$");
+            let tech_inline_re = rx(r"(?i)^(?:apto\s+(?:para\s+)?cr[eé]dito(?:\s+hipotecario)?|acepta\s+permuta|permuta|estado(?:\s+de\s+la\s+propiedad|\s+del\s+inmueble|\s+general)?|antig[uü]edad|disposici[oó]n|orientaci[oó]n|cantidad\s+de\s+pisos|pisos\s+del\s+edificio|plantas|luminosidad|agua\s+caliente|calefacci[oó]n|tipo\s+de\s+edificaci[oó]n|ascensores(?:\s+principales|\s+de\s+servicio)?|acepta\s+mascotas|mascotas|propiedad\s+ocupada|ocupada|condici[oó]n)\s*[:\-]\s*.+$");
             let mut ri = 0usize;
             while ri < rt_lines.len() {
                 let cur = rt_lines[ri];
@@ -2825,21 +2860,36 @@ pub fn ingest_scraped_property(
                         continue;
                     }
                 }
+                if tech_inline_re.is_match(cur) && cur.len() <= 80 {
+                    raw_text_tech_attrs.push(cur.to_string());
+                    ri += 1;
+                    continue;
+                }
+                if tech_pair_lbl_re.is_match(cur) && ri + 1 < rt_lines.len() {
+                    let nxt = rt_lines[ri + 1];
+                    if !nxt.is_empty() && nxt.len() <= 45 && !nxt.contains(':') && !is_ui_noise(nxt) {
+                        raw_text_tech_attrs.push(format!("{}: {}", cur.trim_end_matches(':').trim(), nxt));
+                        ri += 2;
+                        continue;
+                    }
+                }
                 ri += 1;
             }
         }
 
         // Consolidar características y superficies/medidas sin pisar la limpieza ni la detección `??`
-        let merged_features_raw = if !features.is_empty() {
-            let cur_f = obj.get("features").and_then(|v| v.as_str()).unwrap_or("");
-            if cur_f.is_empty() || features.len() > cur_f.len() {
-                format!("{cur_f}\n{features}")
-            } else {
-                cur_f.to_string()
-            }
-        } else {
-            obj.get("features").and_then(|v| v.as_str()).unwrap_or("").to_string()
-        };
+        let mut feat_blocks: Vec<String> = Vec::new();
+        let cur_f = obj.get("features").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if !cur_f.is_empty() {
+            feat_blocks.push(cur_f);
+        }
+        if !features.is_empty() {
+            feat_blocks.push(features.clone());
+        }
+        if !raw_text_tech_attrs.is_empty() {
+            feat_blocks.push(raw_text_tech_attrs.join("\n"));
+        }
+        let merged_features_raw = feat_blocks.join("\n");
         let mut surf_blocks: Vec<String> = Vec::new();
         if !surfaces.is_empty() {
             surf_blocks.push(surfaces.clone());
@@ -2873,9 +2923,15 @@ pub fn ingest_scraped_property(
             }
         }
         if !between_scraped.is_empty() {
+            let clean_bw = rx(r"(?i)(?:\.\s*(?:barrio|zona|rosario|santa\s+fe|funes|rold[aá]n)\b.*|\s+(?:barrio|zona|rosario|santa\s+fe|funes|rold[aá]n)\b.*|[,;\(\n].*)$")
+                .replace(&between_scraped, "")
+                .trim()
+                .trim_end_matches(|c: char| c == '.' || c == ',' || c == ';' || c == '-')
+                .trim()
+                .to_string();
             let cur_bw = obj.get("betweenStreets").and_then(|v| v.as_str()).unwrap_or("").trim();
-            if cur_bw.is_empty() {
-                obj.insert("betweenStreets".into(), json!(between_scraped));
+            if cur_bw.is_empty() && !clean_bw.is_empty() {
+                obj.insert("betweenStreets".into(), json!(clean_bw));
             }
         }
         // Consolidar servicios y amenities desde portal + descripción + características (respetando negaciones)
@@ -2892,10 +2948,23 @@ pub fn ingest_scraped_property(
             }
         }
 
-        // Recalcular factores técnicos sobre los datos YA consolidados y limpios (Estado, Antigüedad, Orientación, Barrio, Localidad)
+        // Recalcular factores técnicos sobre los datos YA consolidados y limpios (Estado, Antigüedad, Orientación, Disposición, Barrio, Localidad)
         let eff_addr = obj.get("address").and_then(|v| v.as_str()).unwrap_or("").to_string();
         let eff_loc = obj.get("location").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let recon_factors = extract_property_factors(&final_feats, &desc_for_surfs, &eff_addr, &eff_loc);
+        let mut factor_hints: Vec<String> = vec![final_feats.clone()];
+        if !raw_text_tech_attrs.is_empty() {
+            factor_hints.push(raw_text_tech_attrs.join("\n"));
+        }
+        let sc_cond = get_str("condition");
+        if !sc_cond.is_empty() { factor_hints.push(format!("Estado de la propiedad: {sc_cond}")); }
+        let sc_ant = get_str("antiquity");
+        if !sc_ant.is_empty() { factor_hints.push(format!("Antigüedad: {sc_ant}")); }
+        let sc_disp = get_str("disposition");
+        if !sc_disp.is_empty() { factor_hints.push(format!("Disposición: {sc_disp}")); }
+        let sc_ori = get_str("orientation");
+        if !sc_ori.is_empty() { factor_hints.push(format!("Orientación: {sc_ori}")); }
+        let factors_input_feats = factor_hints.join("\n");
+        let recon_factors = extract_property_factors(&factors_input_feats, &desc_for_surfs, &eff_addr, &eff_loc);
         if !recon_factors.condition.is_empty() {
             obj.insert("condition".into(), json!(recon_factors.condition));
         }
@@ -2905,6 +2974,9 @@ pub fn ingest_scraped_property(
         if !recon_factors.orientation.is_empty() {
             obj.insert("orientation".into(), json!(recon_factors.orientation));
         }
+        if !recon_factors.disposition.is_empty() {
+            obj.insert("disposition".into(), json!(recon_factors.disposition));
+        }
         if !recon_factors.locality.is_empty() {
             obj.insert("location".into(), json!(recon_factors.locality));
         }
@@ -2913,13 +2985,15 @@ pub fn ingest_scraped_property(
             obj.insert("neighborhood".into(), json!(recon_factors.neighborhood));
         }
 
-        // Reforzar flags booleanos explícitos (Permuta / Crédito) si el extractor estructurado los detectó
+        // Reforzar flags booleanos explícitos (Permuta / Crédito) si el extractor estructurado o raw_text los detectó
         if let Some(swap_flag) = payload.get("accepts_swap").and_then(|v| v.as_bool()) {
             obj.insert("acceptsSwap".into(), json!(swap_flag));
+        } else if rx(r"(?i)(?:acepta\s+|apto\s+)?permuta\s*[:\-]\s*s[ií]\b").is_match(&factors_input_feats) {
+            obj.insert("acceptsSwap".into(), json!(true));
         }
         if let Some(credit_flag) = payload.get("apt_credit").and_then(|v| v.as_bool()) {
             obj.insert("aptCredit".into(), json!(credit_flag));
-        } else if recon_factors.apt_credit {
+        } else if recon_factors.apt_credit || rx(r"(?i)(?:apto\s+(?:para\s+)?)?cr[eé]dito(?:\s+hipotecario)?\s*[:\-]\s*s[ií]\b").is_match(&factors_input_feats) {
             let pt_low = obj.get("type").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
             if !pt_low.contains("terreno") && !pt_low.contains("lote") && !pt_low.contains("cochera") {
                 obj.insert("aptCredit".into(), json!(true));

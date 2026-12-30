@@ -405,7 +405,22 @@ pub fn split_and_clean_features_and_surfaces(raw_features: &str, raw_surfaces: &
             || low == "instalaciones"
             || low == "caracteristicas"
             || low == "caracteristicas de la propiedad"
+            || low == "caracteristicas del edificio"
             || low == "caracteristicas generales"
+            || low == "servicios del edificio"
+            || low == "datos del edificio"
+            || low == "informacion del edificio"
+            || low == "rentas municipales"
+            || low == "impuestos municipales"
+            || low == "tasa municipal"
+            || low == "impuestos"
+            || low == "tgi"
+            || low == "api"
+            || low == "aguas santafesinas"
+            || low == "otros datos"
+            || low == "adicionales"
+            || low == "comodidades"
+            || low == "generales"
             || low == "detalles"
             || low == "detalles de la propiedad"
             || low == "informacion basica"
@@ -586,7 +601,7 @@ pub fn clean_services_text(raw: &str) -> String {
         return String::new();
     }
     let normalized = normalize_m2_breaks(raw);
-    let split_glued = cached_regex(r"(?i)(?:Otros|Adicionales|Ambientes|Comodidades)\s*:\s*")
+    let split_glued = cached_regex(r"(?i)(?:Instalaciones|Servicios(?:\s+del\s+edificio)?|Amenities|Otros|Adicionales|Ambientes|Comodidades)\s*:\s*")
         .replace_all(&normalized, " | ")
         .to_string();
     let neg_suffix_re = cached_regex(
@@ -623,6 +638,7 @@ pub fn clean_services_text(raw: &str) -> String {
         let is_portal_junk = clean.len() > 42
             || clean.contains('?')
             || clean.contains('¿')
+            || clean.contains('©')
             || is_all_caps_slogan
             || folded.contains("publicar aviso")
             || folded.contains("valua tu propiedad")
@@ -650,7 +666,34 @@ pub fn clean_services_text(raw: &str) -> String {
             || folded.contains("corroborados")
             || folded.contains("aproximadas")
             || folded.contains("contractual")
+            || folded.contains("anunciante")
+            || folded.contains("calificaciones")
+            || folded.contains("visualizaciones")
+            || folded.contains("vendida")
+            || folded.contains("reservada")
+            || folded.contains("contactar")
+            || folded.contains("otros motivos")
+            || folded.contains("publicado hace")
+            || folded.contains("ver mas")
+            || folded.contains("ver telefono")
+            || folded.contains("zonaprop")
+            || folded.contains("argenprop")
+            || folded.contains("mercadolibre")
+            || folded.contains("adinco")
+            || folded.contains("arrepentimiento")
+            || folded.contains("baja de servicios")
+            || folded.contains("defensa de")
+            || folded.contains("consumidor")
+            || folded.contains("reclamos")
+            || folded.contains("denuncias")
+            || folded.contains("consultas")
+            || folded.contains("adhesion")
+            || folded.contains("ley n")
+            || folded.contains("copyright")
+            || folded.contains("privacidad")
             || folded.starts_with("etc")
+            || folded.starts_with("nivel ")
+            || folded.starts_with("ver ")
             || folded == "favorito"
             || folded == "otros servicios"
             || folded == "api"
@@ -658,8 +701,24 @@ pub fn clean_services_text(raw: &str) -> String {
             || folded == "aguas"
             || folded == "alquilar"
             || folded == "temporal"
-            || folded == "comprar";
+            || folded == "comprar"
+            || folded == "ambientes"
+            || folded == "cocina"
+            || folded == "comedor"
+            || folded == "living"
+            || folded == "living comedor"
+            || folded == "paises"
+            || folded == "seguinos"
+            || folded == "apps"
+            || folded == "e-mail"
+            || folded == "email"
+            || folded == "acepto";
+        let is_valid_service = cached_regex(
+            r"(?i)\b(?:agua|gas|luz|electricidad|energia|cloaca|desague|pavimento|asfalto|internet|wi-?fi|fibra|cable|videocable|telefono|calefaccion|caldera|losa\s+radiante|piso\s+radiante|radiador|estufa|tiro\s+balanceado|termotanque|calefon|aire\s+acondicionado|split|extractor|seguridad|vigilancia|camara|alarma|porteria|encargado|control\s+de\s+acceso|porton|cerco|grupo\s+electrogeno|ascensor|pileta|piscina|parrilla|parrillero|quincho|solarium|gimnasio|gym|sum|usos\s+multiples|sauna|jacuzzi|hidromasaje|laundry|lavadero|coworking|bicicletero|baulera|cochera|garage|jardin|parque|patio|terraza|balcon|galeria|deck|fogon|aberturas|dvh|doble\s+vidrio|placard|vestidor|riego|amueblado|amoblado|cocina\s+equipada|muebles\s+de\s+cocina|apto\s+mascotas|mascotas|apto\s+profesional|profesional|rampa|accesibilidad|juegos|cancha|microcine|domotica|solar|bomba|cisterna|tanque|hogar|salamandra|ventilador|rejas|persiana|cortina|mosquitero|blindada|cerradura|bodega|despensa|dependencia|altillo|entrepiso|sotano|vivienda\s+multifamiliar|pozo\s+ciego|red\s+cloacal|tv)\b",
+        )
+        .is_match(&folded);
         if is_portal_junk
+            || !is_valid_service
             || clean.len() < 2
             || low == "no"
             || low == "si"
@@ -1073,6 +1132,7 @@ pub struct PropertyFactors {
     pub apt_credit: bool,
     pub condition: String,
     pub antiquity: String,
+    pub disposition: String,
     pub orientation: String,
     pub locality: String,
     pub neighborhood: String,
@@ -1352,28 +1412,28 @@ pub fn extract_property_factors(
     // 1. Apto Crédito (con detección estricta de negaciones "Apto crédito: No" y sin preguntas de formulario)
     let apt_credit = detect_apt_credit(&full);
 
-    // 2. Estado (soporta "Estado:", "Estado de la propiedad:", "Condición:")
-    let condition = if norm.contains("en construccion") || norm.contains("en pozo") {
+    // 2. Estado (soporta "Estado:", "Estado de la propiedad:", "Estado del inmueble:", "Estado general:", "Condición:")
+    let condition = if cached_regex(r"(?i)(?:estado(?:\s+(?:de\s+la\s+propiedad|del\s+inmueble|general))?|condicion)\s*[:=\-]?\s*regular\b").is_match(&norm) {
+        "Regular".to_string()
+    } else if norm.contains("en construccion") || norm.contains("en pozo") {
         "En construcción".to_string()
     } else if norm.contains("a estrenar") {
         "A estrenar".to_string()
     } else if norm.contains("a reciclar") || norm.contains("para reciclar") || norm.contains("a refaccionar") {
         "A reciclar".to_string()
-    } else if cached_regex(r"(?i)(?:estado(?:\s+de\s+la\s+propiedad)?|condicion)\s*[:=]\s*excelente\b").is_match(&norm)
+    } else if cached_regex(r"(?i)(?:estado(?:\s+(?:de\s+la\s+propiedad|del\s+inmueble|general))?|condicion)\s*[:=\-]?\s*excelente\b").is_match(&norm)
         || norm.contains("excelente estado")
         || norm.contains("impecable estado")
     {
         "Excelente".to_string()
-    } else if cached_regex(r"(?i)(?:estado(?:\s+de\s+la\s+propiedad)?|condicion)\s*[:=]\s*muy\s+buen[oa]\b").is_match(&norm)
+    } else if cached_regex(r"(?i)(?:estado(?:\s+(?:de\s+la\s+propiedad|del\s+inmueble|general))?|condicion)\s*[:=\-]?\s*muy\s+buen[oa]\b").is_match(&norm)
         || norm.contains("muy buen estado")
     {
         "Muy bueno".to_string()
-    } else if cached_regex(r"(?i)(?:estado(?:\s+de\s+la\s+propiedad)?|condicion)\s*[:=]\s*buen[oa]\b").is_match(&norm)
+    } else if cached_regex(r"(?i)(?:estado(?:\s+(?:de\s+la\s+propiedad|del\s+inmueble|general))?|condicion)\s*[:=\-]?\s*buen[oa]\b").is_match(&norm)
         || norm.contains("buen estado")
     {
         "Bueno".to_string()
-    } else if cached_regex(r"(?i)(?:estado(?:\s+de\s+la\s+propiedad)?|condicion)\s*[:=]\s*regular\b").is_match(&norm) {
-        "Regular".to_string()
     } else {
         String::new()
     };
@@ -1430,7 +1490,34 @@ pub fn extract_property_factors(
         String::new()
     };
 
-    // 4. Orientación (soporta nombres completos y siglas N, S, E, O, NE, NO, SE, SO)
+    // 4a. Disposición (separada de Orientación: Al frente, Contrafrente, Interno, Lateral)
+    let normalize_disp = |raw: &str| -> String {
+        let low = fold_spanish_accents(raw.trim());
+        if low.contains("contrafrente") {
+            "Contrafrente".to_string()
+        } else if low.contains("frente") {
+            "Al frente".to_string()
+        } else if low.contains("interno") || low.contains("interna") {
+            "Interno".to_string()
+        } else if low.contains("lateral") {
+            "Lateral".to_string()
+        } else {
+            String::new()
+        }
+    };
+    let disposition = if let Some(cap) = cached_regex(r"(?i)disposici[oó]n\s*[:=\-]?\s*(al\s+frente|frente|contrafrente|interno|interna|lateral)\b").captures(&full) {
+        normalize_disp(&cap[1])
+    } else if norm.contains("contrafrente") {
+        "Contrafrente".to_string()
+    } else if norm.contains("al frente") {
+        "Al frente".to_string()
+    } else if cached_regex(r"(?i)(?:^|[\|\n·,;])\s*(?:interno|lateral)\s*(?:$|[\|\n·,;])").is_match(&norm) {
+        if norm.contains("lateral") { "Lateral".to_string() } else { "Interno".to_string() }
+    } else {
+        String::new()
+    };
+
+    // 4b. Orientación (exclusivamente puntos cardinales: N, S, E, O, NE, NO, SE, SO)
     let normalize_ori = |raw: &str| -> String {
         let up = raw.trim().trim_matches('.').to_uppercase();
         match up.as_str() {
@@ -1442,12 +1529,10 @@ pub fn extract_property_factors(
             "NO" | "NW" | "NOROESTE" => "Noroeste".to_string(),
             "SE" | "SURESTE" | "SUDESTE" => "Sureste".to_string(),
             "SO" | "SW" | "SUROESTE" | "SUDOESTE" => "Suroeste".to_string(),
-            "FRENTE" => "Frente".to_string(),
-            "CONTRAFRENTE" => "Contrafrente".to_string(),
-            _ => raw.trim().to_string(),
+            _ => String::new(),
         }
     };
-    let orientation = if let Some(cap) = cached_regex(r"(?i)orientaci[oó]n\s*[:=]?\s*(NE|NO|SE|SO|NW|SW|Noreste|Noroeste|Sureste|Suroeste|Sudeste|Sudoeste|Norte|Sur|Este|Oeste|Frente|Contrafrente|[NSEO])\b").captures(&full) {
+    let orientation = if let Some(cap) = cached_regex(r"(?i)orientaci[oó]n\s*[:=\-]?\s*(NE|NO|SE|SO|NW|SW|Noreste|Noroeste|Sureste|Suroeste|Sudeste|Sudoeste|Norte|Sur|Este|Oeste|[NSEO])\b").captures(&full) {
         normalize_ori(&cap[1])
     } else if let Some(cap) = cached_regex(r"(?i)(?:^|[\|\n·,;])\s*(NE|NO|SE|SO|[NSEO])\s*(?:$|[\|\n·,;])").captures(features) {
         normalize_ori(&cap[1])
@@ -1467,10 +1552,6 @@ pub fn extract_property_factors(
         "Este".to_string()
     } else if norm.contains("orientacion oeste") || norm.contains("al oeste") {
         "Oeste".to_string()
-    } else if norm.contains("contrafrente") {
-        "Contrafrente".to_string()
-    } else if norm.contains("al frente") {
-        "Frente".to_string()
     } else {
         String::new()
     };
@@ -1483,6 +1564,7 @@ pub fn extract_property_factors(
         apt_credit,
         condition,
         antiquity,
+        disposition,
         orientation,
         locality,
         neighborhood,
@@ -2039,5 +2121,36 @@ mod tests {
         assert!(svcs.contains("Aberturas DVH"), "svcs: {svcs}");
         assert!(!svcs.contains("Gas natural"), "no debe sumar gas si es sin gas: {svcs}");
         assert_eq!(resolve_specific_locality("Santa Fe", "Av. Luján 2400, Santo Tomé", ""), "Santo Tomé, Santa Fe");
+    }
+
+    #[test]
+    fn test_v162_n12_adinco_conditions_disposition_services_and_noise() {
+        let raw_feat = "Rentas municipales | Extractor Aire | Servicios del edificio | Características del edificio | Dormitorios: 2 | Baños: 1 | Cantidad de pisos: 8 | Luminosidad: Luminoso | Agua caliente: Calefón | Calefacción: Tiro balanceado | Tipo de edificación: PH | Ascensores principales: 1 | Acepta mascotas: Sí | Propiedad ocupada: No | Disposición: Al frente | Orientación: Este | Apto crédito: Sí | Estado de la propiedad: Regular | Antigüedad: 45 años";
+        let (feat, _surf) = split_and_clean_features_and_surfaces(raw_feat, "");
+        assert!(!feat.contains("Rentas municipales"), "feat: {feat}");
+        assert!(!feat.contains("Servicios del edificio"), "feat: {feat}");
+        assert!(!feat.contains("Características del edificio"), "feat: {feat}");
+        assert!(feat.contains("Cantidad de pisos: 8"), "feat: {feat}");
+        assert!(feat.contains("Agua caliente: Calefón"), "feat: {feat}");
+        assert!(feat.contains("Calefacción: Tiro balanceado"), "feat: {feat}");
+        assert!(feat.contains("Tipo de edificación: PH"), "feat: {feat}");
+
+        let svcs = clean_services_text("Instalaciones: Lavadero · Servicios del edificio: Ascensor · Gas natural");
+        assert!(svcs.contains("Lavadero") && !svcs.contains("Instalaciones:"), "svcs: {svcs}");
+        assert!(svcs.contains("Ascensor") && !svcs.contains("Servicios del edificio:"), "svcs: {svcs}");
+
+        let f = extract_property_factors(&feat, "", "Mitre 1200", "Rosario, Santa Fe");
+        assert!(f.apt_credit, "debe detectar Apto crédito: Sí");
+        assert_eq!(f.condition, "Regular");
+        assert_eq!(f.antiquity, "45 años");
+        assert_eq!(f.disposition, "Al frente");
+        assert_eq!(f.orientation, "Este");
+    }
+
+    #[test]
+    fn test_v162_n12_zonaprop_services_filters_ambientes_and_footer() {
+        let raw = "Internet / Wifi · Ambientes · Cocina · Comedor · Living · Living comedor · Información del anunciante · Nivel 4 · Ver 23 calificaciones · Ver teléfono · La propiedad está vendida o reservada · No me puedo contactar · Otros motivos · Publicado hace más de 1 año · 205 visualizaciones · Saavedra 2348 · Departamento de Pasillo 2 Dorm · Jorge Cura · Rosario · Ver más en Jorge Cura · Más Zonaprop · Anunciantes · Países · Seguinos · Apps · Botón de arrepentimiento · Botón de baja de servicios · Defensa de las y los Consumidores · Para reclamos ingrese aquí · Normativa de Defensa del Consumidor · E-mail · Contratos de adhesión · Ley N° 24.240 de Defensa del Consumidor · © Copyright 2026 zonaprop.com.ar · ver nuestra Política de Privacidad · Acepto";
+        let cleaned = clean_services_text(raw);
+        assert_eq!(cleaned, "Internet / Wifi");
     }
 }

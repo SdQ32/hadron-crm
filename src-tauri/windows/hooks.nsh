@@ -40,8 +40,13 @@
     RMDir /r "$R2\profiles"
     Goto hadron_purge_next_${UID}
   hadron_purge_full_${UID}:
-    IfFileExists "$R2\*.*" 0 hadron_purge_next_${UID}
-      RMDir /r "$R2"
+    ; Protección: nunca borrar carpetas de sistema raíz como Documentos, Escritorio o perfil de usuario
+    StrCmp "$R2" "$DOCUMENTS" hadron_purge_next_${UID}
+    StrCmp "$R2" "$DESKTOP" hadron_purge_next_${UID}
+    StrCmp "$R2" "$PROFILE" hadron_purge_next_${UID}
+    RMDir /r "$R2"
+    RMDir "$R2"
+    nsExec::ExecToLog 'cmd /c if exist "$R2" rd /s /q "$R2"'
     Goto hadron_purge_next_${UID}
   hadron_purge_close_${UID}:
     FileClose $0

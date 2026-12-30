@@ -530,9 +530,9 @@
   }
 
   async function openSharedPdfPreview(prop) {
-    const toastFn = (msg, kind) => {
+    const toastFn = (msg, kind, opts) => {
       if (window.HadronApp && typeof window.HadronApp.toast === 'function') {
-        window.HadronApp.toast(msg, kind || 'info');
+        window.HadronApp.toast(msg, kind || 'info', opts || null);
       }
     };
     const cfg = getBrokerSettings();
@@ -579,7 +579,19 @@
               });
             } catch (_) {}
           }
-          toastFn(`PDF comercial guardado en exportaciones (${data.filename || 'Ficha.pdf'}).`, 'success');
+          const pdfPath = data.path || '';
+          toastFn(
+            `PDF compartido guardado (${data.filename || 'Ficha.pdf'}).`,
+            'success',
+            pdfPath ? {
+              actionLabel: '📂 Abrir carpeta',
+              onAction: () => fetch('/api/open-path', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: pdfPath, reveal: true })
+              }).catch(() => {})
+            } : null
+          );
         }
         return;
       } catch (err) {

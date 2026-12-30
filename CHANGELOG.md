@@ -1,3 +1,18 @@
+## [1.6.2-nightly.12] - 2026-12-30
+- **Exportación PDF (Compartido y Exposición)**: botón directo **"📂 Abrir carpeta"** en la notificación al terminar de exportar para abrir la carpeta exacta donde se guardó el archivo.
+- **Mapa en PDF Compartido**: resolución aumentada (`1120×490`, casi el doble de nitidez sin pixelado), encuadre más amplio para mostrar mejor el barrio y avenidas cercanas, nuevo pin estilizado de punto de interés en azul ejecutivo con ícono de propiedad y etiqueta inferior redondeada.
+- **Desinstalador Windows**: en modo desinstalación completa ahora elimina también las carpetas personalizadas de datos (no solo los archivos internos), protegiendo carpetas del sistema (`Documentos`, `Escritorio`, perfil de usuario).
+- **Mapa de Ficha (Georreferenciación)**: la búsqueda automática ahora combina siempre **Dirección + Localidad** elegida (sin caer por defecto en Rosario cuando corresponde otra localidad).
+- **Motor de Captura Web (Universal + Adinco)**:
+  - Detección reforzada de **Apto crédito**, **Acepta permuta**, **Estado de la propiedad** (`Regular`, `Muy Bueno`, etc.) y **Antigüedad** (`45 años`, etc.) tanto desde la estructura del portal como desde etiquetas en dos líneas.
+  - Separación entre **Disposición** (`Al frente`, `Contrafrente`, `Interno`, `Lateral`) y **Orientación** cardinal (`Norte`, `Sur`, `Este`, `Oeste`, etc.) en la ficha y en el texto de publicación.
+  - Limpieza automática de prefijos de categoría en Servicios/Amenities (ej. `Instalaciones: Lavadero` pasa a `Lavadero`) y descarte de encabezados/ruido fiscal (`Rentas municipales`, `Servicios del edificio`, `Características del edificio`).
+  - Preservación de atributos técnicos clave en Características (`Cantidad de pisos` / `Plantas`, `Luminosidad`, `Agua caliente`, `Calefacción`, `Tipo de edificación`, `Ascensores principales`, `Acepta mascotas`, `Propiedad ocupada`).
+  - **Galería y conteo de fotos en ZonaProp**: filtrado estricto por carpeta exacta del aviso actual (evita contar hasta 40 fotos mezclando propiedades similares o duplicados `.jpg`/`.webp`/`resize`), prioridad automática a la galería abierta ("Ver todas las fotos") y actualización automática del contador al abrirla.
+  - **Servicios en ZonaProp y portales**: corte estricto al detectar `Ambientes`, `Información del anunciante` o pie legal del portal, más validación por vocabulario real de servicios/instalaciones/amenities (evita arrastrar ambientes sueltos, calificaciones, visualizaciones, dirección o links de Defensa del Consumidor).
+  - **Entre calles y orientación abreviada (`N`, `S`, `E`, `O`)**: el detector de entre calles ahora frena en punto, coma o palabras como `Barrio`/`Zona` (ej. `Amenábar y Gaboto` sin arrastrar el barrio), y los íconos de orientación de una letra (`O`, `E`, `N`, `S`) se reconocen y traducen automáticamente a `Oeste`, `Este`, `Norte` o `Sur`.
+- **Diccionario ortográfico interno ampliado**: incorporadas más de 400 palabras habituales del programa y del rubro inmobiliario (portales como `zonaprop`, `argenprop`, `adinco`, `mercadolibre`; términos como `amenities`, `mail`, `whatsapp`, `pdf`, `crm`; instalaciones, materiales, impuestos/legal, barrios de Rosario, localidades de Santa Fe y voseo argentino).
+
 ## [1.6.2-nightly.11] - 2026-12-29
 ### Corrección de prueba automática en generación de códigos web
 - **Pruebas unitarias (`src-tauri/src/parser_media.rs`)**:

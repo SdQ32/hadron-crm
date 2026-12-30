@@ -194,14 +194,39 @@
     return [...new Set(hints.filter(Boolean))];
   }
 
+  function extractPrimaryLocalityName(rawLoc) {
+    const clean = String(rawLoc || '').trim();
+    if (!clean) return 'Rosario';
+    const parts = clean.split(',').map((s) => s.trim()).filter(Boolean);
+    const first = parts[0] || '';
+    const low = foldAccents(first);
+    if (!first || low === 'santa fe' || low === 'argentina') {
+      return parts.length > 1 && foldAccents(parts[1]) !== 'argentina' ? parts[1] : 'Rosario';
+    }
+    if (low === 'santa fe capital' || low === 'ciudad de santa fe') return 'Santa Fe';
+    return first;
+  }
+
   function buildGeocodeQueries(p) {
-    const addrHints = extractAddressHintsFromCard(p);
-    const rawLoc = String(p.location || '').trim();
+    const liveAddrEl = document.getElementById('fAddress');
+    const liveLocEl = document.getElementById('fLocation');
+    const liveNbEl = document.getElementById('fNeighborhood');
+    const effProp = {
+      ...p,
+      address: (liveAddrEl && liveAddrEl.value.trim()) || p.address || '',
+      location: (liveLocEl && liveLocEl.value.trim()) || p.location || '',
+      neighborhood: (liveNbEl && liveNbEl.value.trim()) || p.neighborhood || ''
+    };
+    const addrHints = extractAddressHintsFromCard(effProp);
+    const rawLoc = String(effProp.location || '').trim();
     const lowLoc = foldAccents(rawLoc);
-    const nb = String(p.neighborhood || '').trim();
-    const effectiveLoc = (!rawLoc || lowLoc === 'santa fe' || lowLoc === 'santa fe, argentina' || lowLoc === 'argentina')
+    const nb = String(effProp.neighborhood || '').trim();
+    const hasExplicitLoc = Boolean(rawLoc && lowLoc !== 'santa fe' && lowLoc !== 'santa fe, argentina' && lowLoc !== 'argentina');
+    const effectiveLoc = !hasExplicitLoc
       ? 'Rosario, Santa Fe, Argentina'
-      : (lowLoc.includes('argentina') ? rawLoc : `${rawLoc}, Argentina`);
+      : (lowLoc.includes('argentina')
+        ? rawLoc
+        : (lowLoc.includes('santa fe') ? `${rawLoc}, Argentina` : `${rawLoc}, Santa Fe, Argentina`));
 
     const queries = [];
     for (const h of addrHints) {
@@ -213,9 +238,6 @@
       if (streetOnly && streetOnly.length >= 4 && streetOnly !== h) {
         queries.push(`${streetOnly}, ${effectiveLoc}`);
       }
-      if (!foldAccents(effectiveLoc).includes('rosario') && !foldAccents(h).includes(',')) {
-        queries.push(`${h}, Rosario, Santa Fe, Argentina`);
-      }
     }
     if (!queries.length && nb) queries.push(`${nb}, ${effectiveLoc}`);
     if (!queries.length && rawLoc) queries.push(effectiveLoc);
@@ -226,18 +248,15 @@
     return Number.isFinite(lat) && Number.isFinite(lng) && lat >= -55.5 && lat <= -21.0 && lng >= -74.0 && lng <= -53.0;
   }
 
-  async function queryGeocoders(query) {
-    // 1. API oficial Georef Argentina (datos.gob.ar): máxima precisión para calles y alturas argentinas
+  async function queryGeocoders(query, targetLocality) {
+    const parts = String(query || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const streetPart = normalizeRosarioStreetAlias(parts[0] || '');
+    const fullLow = foldAccents(query);
+    const cityPart = targetLocality || extractPrimaryLocalityName(parts.slice(1).join(', '));
+    const cityLow = foldAccents(cityPart);
+    // 1. API oficial Georef Argentina: contempla Dirección + Localidad exacta
     try {
-      const parts = String(query || '').split(',').map((s) => s.trim()).filter(Boolean);
-      const streetPart = normalizeRosarioStreetAlias(parts[0] || '');
-      const fullLow = foldAccents(query);
-      const cityPart = fullLow.includes('rosario') ? 'Rosario'
-        : (fullLow.includes('funes') ? 'Funes'
-        : (fullLow.includes('roldan') ? 'Roldán'
-        : (fullLow.includes('baigorria') ? 'Granadero Baigorria'
-        : (parts[1] || 'Rosario'))));
-      const deptParam = cityPart === 'Rosario' ? '&departamento=Rosario' : '';
+      const deptParam = cityLow === 'rosario' ? '&departamento=Rosario' : '';
       if (streetPart && /\d/.test(streetPart)) {
         const gUrl = `https://apis.datos.gob.ar/georef/api/direcciones?direccion=${encodeURIComponent(streetPart)}&localidad=${encodeURIComponent(cityPart)}${deptParam}&provincia=Santa%20Fe&max=5`;
         const rg = await fetch(gUrl);
@@ -264,11 +283,17 @@
       if (r.ok) {
         const data = await r.json();
         const feats = Array.isArray(data && data.features) ? data.features : [];
-        const arFeat = feats.find((f) => {
+        const arFeats = feats.filter((f) => {
           const cc = String(f && f.properties && f.properties.countrycode || '').toUpperCase();
           const coords = f && f.geometry && f.geometry.coordinates;
           return (!cc || cc === 'AR') && Array.isArray(coords) && isValidArgentinaCoord(Number(coords[1]), Number(coords[0]));
         });
+        const cityMatch = arFeats.find((f) => {
+          const props = f.properties || {};
+          const hay = foldAccents([props.city, props.county, props.district, props.locality, props.name].filter(Boolean).join(' '));
+          return cityLow && hay.includes(cityLow);
+        });
+        const arFeat = cityMatch || arFeats[0];
         if (arFeat) {
           const lng = Number(arFeat.geometry.coordinates[0]);
           const lat = Number(arFeat.geometry.coordinates[1]);
@@ -283,8 +308,9 @@
       if (r2.ok) {
         const arr = await r2.json();
         if (Array.isArray(arr) && arr.length > 0) {
-          const lat = parseFloat(arr[0].lat);
-          const lng = parseFloat(arr[0].lon);
+          const best = arr.find((it) => cityLow && foldAccents(it.display_name || '').includes(cityLow)) || arr[0];
+          const lat = parseFloat(best.lat);
+          const lng = parseFloat(best.lon);
           if (isValidArgentinaCoord(lat, lng)) {
             return { lat, lng, provider: 'OSM' };
           }
@@ -322,8 +348,10 @@
       return true;
     };
 
+    const liveLocEl = document.getElementById('fLocation');
+    const targetLocality = extractPrimaryLocalityName((liveLocEl && liveLocEl.value.trim()) || p.location || '');
     for (const q of queries) {
-      const key = q.toLowerCase();
+      const key = `${q.toLowerCase()}|${targetLocality.toLowerCase()}`;
       if (geocodeCache.has(key)) {
         const cached = geocodeCache.get(key);
         if (cached) return applyResult(cached.lat, cached.lng, isAuto ? 'Precargado desde dirección' : 'Ubicado');
@@ -332,12 +360,12 @@
       if (currentPropId === reqPropId && st) {
         st.textContent = isAuto
           ? 'Precargando ubicación en el mapa desde la dirección...'
-          : 'Buscando coordenadas en el mapa...';
+          : `Buscando en ${targetLocality}...`;
       }
-      const hit = await queryGeocoders(q);
+      const hit = await queryGeocoders(q, targetLocality);
       if (hit) {
         geocodeCache.set(key, hit);
-        return applyResult(hit.lat, hit.lng, isAuto ? 'Precargado desde dirección' : 'Ubicado');
+        return applyResult(hit.lat, hit.lng, isAuto ? 'Precargado desde dirección' : `Ubicado (${hit.provider})`);
       }
       geocodeCache.set(key, null);
     }
@@ -452,6 +480,12 @@
         const p = getSelectedProp();
         if (!p) return;
         p.antiquity = e.target.value;
+        markDirtyAndSave(false);
+      });
+      bindChange('fDisposition', (e) => {
+        const p = getSelectedProp();
+        if (!p) return;
+        p.disposition = e.target.value;
         markDirtyAndSave(false);
       });
       bindChange('fOrientation', (e) => {
@@ -688,6 +722,9 @@
     const antEl = document.getElementById('fAntiquity');
     if (antEl && document.activeElement !== antEl) antEl.value = p.antiquity || '';
 
+    const dispEl = document.getElementById('fDisposition');
+    if (dispEl && document.activeElement !== dispEl) dispEl.value = p.disposition || '';
+
     const oriEl = document.getElementById('fOrientation');
     if (oriEl && document.activeElement !== oriEl) oriEl.value = p.orientation || '';
 
@@ -757,11 +794,13 @@
     const pxOffY = (yTileFloat - cyTile) * 256;
 
     const canvas = document.createElement('canvas');
-    const W = 640;
-    const H = 280;
+    const W = 1120;
+    const H = 490;
     canvas.width = W;
     canvas.height = H;
     const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.fillStyle = '#e5e7eb';
     ctx.fillRect(0, 0, W, H);
 
@@ -773,44 +812,114 @@
       img.src = `https://tile.openstreetmap.org/${zoom}/${cxTile + dx}/${cyTile + dy}.png`;
     });
 
+    const originX = W / 2 - pxOffX;
+    const originY = H / 2 - pxOffY;
+    const dxStart = Math.floor(-originX / 256);
+    const dxEnd = Math.floor((W - originX) / 256);
+    const dyStart = Math.floor(-originY / 256);
+    const dyEnd = Math.floor((H - originY) / 256);
     const jobs = [];
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = dxStart; dx <= dxEnd; dx++) {
+      for (let dy = dyStart; dy <= dyEnd; dy++) {
         jobs.push(loadTile(dx, dy));
       }
     }
     const tiles = await Promise.all(jobs);
     let drawn = 0;
-    const originX = W / 2 - pxOffX;
-    const originY = H / 2 - pxOffY;
     tiles.forEach((t) => {
       if (!t) return;
-      ctx.drawImage(t.img, originX + t.dx * 256, originY + t.dy * 256, 256, 256);
+      ctx.drawImage(t.img, Math.round(originX + t.dx * 256), Math.round(originY + t.dy * 256), 256, 256);
       drawn++;
     });
 
     if (drawn === 0) return '';
 
+    // Marcador de punto de interés (pin estilizado con ícono de propiedad y sombra suave)
     const mx = W / 2;
     const my = H / 2;
+
+    // Halo sutil de ubicación y sombra en el piso
     ctx.beginPath();
-    ctx.arc(mx, my, 16, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(10, 132, 255, 0.25)';
+    ctx.arc(mx, my, 24, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(29, 78, 216, 0.16)';
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(mx, my, 8, 0, Math.PI * 2);
-    ctx.fillStyle = '#d70015';
+    ctx.ellipse(mx, my + 2, 13, 5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
     ctx.fill();
-    ctx.lineWidth = 2.5;
+
+    // Cuerpo del pin (gota invertida cuya punta apoya exacto en mx, my)
+    const pinR = 19;
+    const pinCy = my - 30;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(mx, my);
+    ctx.bezierCurveTo(mx - 10, my - 11, mx - pinR, pinCy + 7, mx - pinR, pinCy);
+    ctx.arc(mx, pinCy, pinR, Math.PI, 0, false);
+    ctx.bezierCurveTo(mx + pinR, pinCy + 7, mx + 10, my - 11, mx, my);
+    ctx.closePath();
+    const pinGrad = ctx.createLinearGradient(mx, pinCy - pinR, mx, my);
+    pinGrad.addColorStop(0, '#2563eb');
+    pinGrad.addColorStop(1, '#1e3a5f');
+    ctx.fillStyle = pinGrad;
+    ctx.fill();
+    ctx.lineWidth = 3;
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
 
-    if (label) {
-      ctx.fillStyle = 'rgba(28, 28, 30, 0.86)';
-      ctx.fillRect(10, H - 30, Math.min(W - 20, 420), 22);
+    // Ícono minimalista de casa dentro del pin
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(mx, pinCy - 8.5);
+    ctx.lineTo(mx + 8.5, pinCy - 1);
+    ctx.lineTo(mx + 6, pinCy - 1);
+    ctx.lineTo(mx + 6, pinCy + 7);
+    ctx.lineTo(mx + 2, pinCy + 7);
+    ctx.lineTo(mx + 2, pinCy + 2.5);
+    ctx.lineTo(mx - 2, pinCy + 2.5);
+    ctx.lineTo(mx - 2, pinCy + 7);
+    ctx.lineTo(mx - 6, pinCy + 7);
+    ctx.lineTo(mx - 6, pinCy - 1);
+    ctx.lineTo(mx - 8.5, pinCy - 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    if (label) { 
+      const txt = String(label).slice(0, 68);
+      ctx.font = '600 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      const padX = 16;
+      const badgeH = 34;
+      const badgeW = Math.min(W - 32, Math.max(160, Math.ceil(ctx.measureText(txt).width) + padX * 2 + 18));
+      const bx = 16;
+      const by = H - badgeH - 14;
+      const r = 10;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(bx + r, by);
+      ctx.lineTo(bx + badgeW - r, by);
+      ctx.quadraticCurveTo(bx + badgeW, by, bx + badgeW, by + r);
+      ctx.lineTo(bx + badgeW, by + badgeH - r);
+      ctx.quadraticCurveTo(bx + badgeW, by + badgeH, bx + badgeW - r, by + badgeH);
+      ctx.lineTo(bx + r, by + badgeH);
+      ctx.quadraticCurveTo(bx, by + badgeH, bx, by + badgeH - r);
+      ctx.lineTo(bx, by + r);
+      ctx.quadraticCurveTo(bx, by, bx + r, by);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.stroke();
+      // Punto celeste indicador dentro de la etiqueta
+      ctx.beginPath();
+      ctx.arc(bx + 14, by + badgeH / 2, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#60a5fa';
+      ctx.fill();
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 11px sans-serif';
-      ctx.fillText(`📍 ${String(label).slice(0, 62)}`, 18, H - 15);
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, bx + 26, by + badgeH / 2 + 0.5);
+      ctx.restore();
     }
 
     try {
@@ -830,11 +939,15 @@
         setTimeout(() => syncFieldsFromSelectedProp(true), 80);
       }
     });
-    // Si el usuario cambia dirección o localidad y la propiedad no tiene pin manual, re-geocodificar al salir del campo
+    // Si el usuario cambia dirección o localidad, actualizar ambos en el objeto y re-geocodificar considerando dirección + localidad
     ['fAddress', 'fLocation'].forEach((id) => {
       document.getElementById(id)?.addEventListener('change', () => {
         const p = getSelectedProp();
         if (!p) return;
+        const aEl = document.getElementById('fAddress');
+        const lEl = document.getElementById('fLocation');
+        if (aEl) p.address = aEl.value.trim();
+        if (lEl) p.location = lEl.value.trim();
         if (!p.neighborhood) {
           const inferred = inferNeighborhoodFromProp(p);
           if (inferred) {

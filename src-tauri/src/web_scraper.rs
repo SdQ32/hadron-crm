@@ -827,13 +827,24 @@ mod desktop_impl {
     return u;
   }
 
+  function extractZonaPropAvisoFolder(url) {
+    const m = String(url || '').toLowerCase().replace(/\/resize\//g, '/').match(/(\/avisos\/\d+(?:\/\d{2})+)/);
+    return m ? m[1] : '';
+  }
+
   function canonicalPhotoKey(url) {
     const clean = String(url || '').split('?')[0].toLowerCase();
+    if (/zonapropcdn/i.test(clean)) {
+      const idM = clean.match(/\/(\d{7,14})\.(?:jpe?g|webp|png)$/);
+      if (idM) return 'zp:' + idM[1];
+    }
     return clean
+      .replace(/\/resize\//g, '/')
       .replace(/\/(?:extra_large|large|medium|small|thumb)_u_/g, '/u_')
       .replace(/\/\d+x\d+\//g, '/size/')
       .replace(/_u_(?:small|medium|large)(?=\.[a-z]+$)/g, '')
-      .replace(/-[a-z](?=\.(?:jpg|jpeg|webp)$)/g, '');
+      .replace(/-[a-z](?=\.(?:jpg|jpeg|webp|png)$)/g, '')
+      .replace(/\.(?:jpe?g|webp|png)$/g, '');
   }
 
   function parseNextDataProperty() {
@@ -896,9 +907,39 @@ mod desktop_impl {
   function collectPhotoUrls(portal, ldList, nextProp) {
     const urls = [];
     const seen = new Set();
+    const isZonaProp = portal === 'ZonaProp';
+
+    // En ZonaProp identificar la carpeta exacta de este aviso (desde og:image, galería principal o ID al final de la URL)
+    const allPathIds = location.pathname.match(/\d{6,10}/g) || [];
+    const postingDigits = allPathIds.length ? allPathIds[allPathIds.length - 1] : '';
+    let zpAvisoFolder = '';
+    if (isZonaProp) {
+      const ogMeta = document.querySelector('meta[property="og:image"]');
+      if (ogMeta) zpAvisoFolder = extractZonaPropAvisoFolder(ogMeta.getAttribute('content'));
+      if (!zpAvisoFolder) {
+        const heroImg = document.querySelector('[data-qa="GALLERY_IMAGE"] img, [class*="Multimedia"] img, [class*="multimedia"] img');
+        if (heroImg) zpAvisoFolder = extractZonaPropAvisoFolder(heroImg.currentSrc || heroImg.src || heroImg.getAttribute('data-src'));
+      }
+    }
+
+    const belongsToCurrentListing = (u) => {
+      if (!isZonaProp && !/zonapropcdn/i.test(u)) return true;
+      if (/zonapropcdn/i.test(u)) {
+        const folder = extractZonaPropAvisoFolder(u);
+        if (zpAvisoFolder) {
+          if (folder && folder !== zpAvisoFolder) return false;
+        } else if (postingDigits) {
+          const digitsOnly = u.replace(/[^\d]/g, '');
+          if (!digitsOnly.includes(postingDigits)) return false;
+        }
+      }
+      return true;
+    };
+
     const pushUrl = (raw) => {
       const u = upgradePhotoUrl(raw, portal);
       if (!u) return;
+      if (!belongsToCurrentListing(u)) return;
       const key = canonicalPhotoKey(u);
       if (!seen.has(key)) {
         seen.add(key);
@@ -906,7 +947,34 @@ mod desktop_impl {
       }
     };
 
-    // 0. Datos estructurados __NEXT_DATA__ (portales Next.js modernos como Adinco público)
+    const extractImgCand = (img) => {
+      const srcset = img.getAttribute('data-srcset') || img.getAttribute('srcset') || '';
+      const bestSrcset = srcset ? srcset.split(',').map((s) => s.trim().split(/\s+/)[0]).filter(Boolean).pop() : '';
+      return img.getAttribute('data-zoom')
+        || img.getAttribute('data-zoom-image')
+        || img.getAttribute('data-original')
+        || img.getAttribute('data-full')
+        || img.getAttribute('data-lazy')
+        || img.getAttribute('data-src')
+        || img.getAttribute('data-flickity-lazyload')
+        || bestSrcset
+        || img.currentSrc
+        || img.src;
+    };
+
+    // 0a. Si hay un modal/lightbox de galería abierto (ej. "Ver todas las fotos"), priorizar esas fotos limpias
+    const modalImgs = document.querySelectorAll('dialog[open] img, [role="dialog"] img, [class*="gallery-modal"] img, [class*="GalleryModal"] img, [class*="MultimediaModal"] img, [class*="PhotoModal"] img, [class*="lightbox"] img, [class*="Lightbox"] img');
+    if (modalImgs.length >= 2) {
+      modalImgs.forEach((img) => {
+        if (isInsideRecommendedSection(img)) return;
+        pushUrl(extractImgCand(img));
+      });
+      if (urls.length >= 2) {
+        return urls.slice(0, 40);
+      }
+    }
+
+    // 0b. Datos estructurados __NEXT_DATA__ (portales Next.js modernos como Adinco público)
     if (nextProp) {
       const mediaArrs = [nextProp.multimedia, nextProp.photos, nextProp.images, nextProp.pictures].filter(Array.isArray);
       mediaArrs.forEach((arr) => {
@@ -925,9 +993,6 @@ mod desktop_impl {
       '[data-qa="GALLERY_IMAGE"] img',
       '[class*="Multimedia"] img',
       '[class*="multimedia"] img',
-      '[class*="gallery-modal"] img',
-      '[class*="GalleryModal"] img',
-      '[role="dialog"] img',
       '.ui-pdp-gallery__figure img',
       '.ui-pdp-gallery img',
       '.gallery-content img',
@@ -948,19 +1013,7 @@ mod desktop_impl {
     for (const sel of gallerySelectors) {
       document.querySelectorAll(sel).forEach((img) => {
         if (isInsideRecommendedSection(img)) return;
-        const srcset = img.getAttribute('data-srcset') || img.getAttribute('srcset') || '';
-        const bestSrcset = srcset ? srcset.split(',').map((s) => s.trim().split(/\s+/)[0]).filter(Boolean).pop() : '';
-        const cand = img.getAttribute('data-zoom')
-          || img.getAttribute('data-zoom-image')
-          || img.getAttribute('data-original')
-          || img.getAttribute('data-full')
-          || img.getAttribute('data-lazy')
-          || img.getAttribute('data-src')
-          || img.getAttribute('data-flickity-lazyload')
-          || bestSrcset
-          || img.currentSrc
-          || img.src;
-        pushUrl(cand);
+        pushUrl(extractImgCand(img));
       });
     }
 
@@ -984,11 +1037,12 @@ mod desktop_impl {
     });
 
     // 4. Scripts de hidratación genéricos cuando la galería DOM usa lazy-load parcial
-    if (urls.length < 18) {
-      const pageUrlIdMatch = location.pathname.match(/(\d{6,10})/);
-      const postingDigits = pageUrlIdMatch ? pageUrlIdMatch[1] : '';
+    //    En ZonaProp solo si tenemos carpeta/ID exacto del aviso actual (evita mezclar avisos recomendados)
+    if (urls.length < 18 && (!isZonaProp || zpAvisoFolder || postingDigits)) {
       const genericImgRe = /https?:\/\/[^\s"'<>\\]+?\.(?:jpe?g|webp)(?:\?[^\s"'<>\\]*)?/gi;
-      const photoPathHintRe = /(?:_u_|extra_large|avisos\/|D_NQ_NP_|static-content\/|\/photos\/|\/fotos\/|\/images\/prop)/i;
+      const photoPathHintRe = isZonaProp
+        ? /zonapropcdn\.com\/avisos\//i
+        : /(?:_u_|extra_large|avisos\/|D_NQ_NP_|static-content\/|\/photos\/|\/fotos\/|\/images\/prop)/i;
       document.querySelectorAll('script').forEach((sc) => {
         const txt = sc.textContent || '';
         if (txt.length < 200 || txt.length > 600000) return;
@@ -997,10 +1051,6 @@ mod desktop_impl {
         while ((m = genericImgRe.exec(txt)) !== null) {
           const rawU = m[0];
           if (!photoPathHintRe.test(rawU)) continue;
-          if (/zonapropcdn/i.test(rawU) && postingDigits) {
-            const digitsOnly = rawU.replace(/[^\d]/g, '');
-            if (!digitsOnly.includes(postingDigits)) continue;
-          }
           pushUrl(rawU);
           if (urls.length >= 40) break;
         }
@@ -1025,12 +1075,7 @@ mod desktop_impl {
         const w = img.naturalWidth || img.width || 0;
         const h = img.naturalHeight || img.height || 0;
         if (w < 320 || h < 220) return;
-        const cand = img.getAttribute('data-zoom')
-          || img.getAttribute('data-original')
-          || img.getAttribute('data-src')
-          || img.currentSrc
-          || img.src;
-        pushUrl(cand);
+        pushUrl(extractImgCand(img));
       });
     }
 
@@ -1082,6 +1127,9 @@ mod desktop_impl {
     if (/(?:m²|m2|superficie|\bsup\.?\b|\bfrente\b|\bfondo\b|\blargo\b|\bancho\b|medidas?\s+de(?:l)?\s+(?:terreno|lote)|dimensiones|hect[aá]rea|\b\d+(?:[.,]\d+)?\s*(?:m|mts?)?\s*[x×]\s*\d+(?:[.,]\d+)?)/i.test(low)) {
       return 'surface';
     }
+    if (/^(?:cantidad\s+de\s+pisos|pisos\s+del\s+edificio|plantas|luminosidad|agua\s+caliente|calefacci[oó]n|tipo\s+de\s+edificaci[oó]n|ascensores(?:\s+principales|\s+de\s+servicio)?|acepta\s+mascotas|mascotas|propiedad\s+ocupada|ocupada|disposici[oó]n|orientaci[oó]n|estado(?:\s+de\s+la\s+propiedad|\s+del\s+inmueble|\s+general)?|antig[uü]edad|apto\s+(?:para\s+)?cr[eé]dito|acepta\s+permuta|permuta)\s*[:\-]/i.test(low)) {
+      return 'feature';
+    }
     if (/(?:agua\s+corriente|agua\s+potable|agua\s+caliente|gas\s+natural|gas\s+envasado|^gas$|luz|electricidad|energ[ií]a\s+el[eé]ctrica|cloaca|desag[uü]e|pavimento|asfalto|internet|wi-?fi|fibra\s+[oó]ptica|cable|videocable|tel[eé]fono|calefacci[oó]n|caldera|losa\s+radiante|radiadores|termotanque|calef[oó]n|aire\s+acondicionado|split|extractor\s+de?\s*aire|seguridad|vigilancia|c[aá]maras|control\s+de\s+acceso|porter[ií]a|encargado|port[oó]n\s+autom[aá]tico|grupo\s+electr[oó]geno|ascensor|pileta|piscina|parrilla|parrillero|quincho|sol[aá]rium|gimnasio|\bsum\b|sal[oó]n\s+de\s+usos\s+m[uú]ltiples|sauna|jacuzzi|hidromasaje|laundry|coworking|bicicletero|lavadero|baulera|balc[oó]n|patio|jard[ií]n|parque|terraza|galer[ií]a|deck|fog[oó]n|vestidor|placard|aberturas\s+dvh|vidrio\s+doble|alarma|cerco\s+el[eé]ctrico|riego|cocina\s+equipada|vivienda\s+multifamiliar)/i.test(low) && !/:\s*no$/i.test(low)) {
       return 'service';
     }
@@ -1110,14 +1158,18 @@ mod desktop_impl {
     let neighborhood = '';
     let acceptsSwap = null;
     let aptCredit = null;
+    let condition = '';
+    let antiquity = '';
+    let disposition = '';
+    let orientation = '';
 
     const addItem = (raw) => {
-      const txt = cleanText(raw);
+      let txt = cleanText(raw);
       if (isJunkSpecText(txt)) return;
       const low = txt.toLowerCase();
 
-      // Descartar líneas que son solo etiquetas sin valor (ej. "Sup. Total:" o "Ancho del terreno")
-      if (/^(?:sup\.?\s*(?:total|cubierta|semicubierta|descubierta|del?\s*terreno)|superficie\s*(?:total|cubierta|terreno)|ancho\s+del\s+terreno|largo\s+del\s+terreno|medidas?\s+de(?:l)?\s+terreno|identificador)\s*:?$/i.test(low)) {
+      // Descartar encabezados de sección, impuestos municipales y etiquetas sin valor
+      if (/^(?:sup\.?\s*(?:total|cubierta|semicubierta|descubierta|del?\s*terreno)|superficie\s*(?:total|cubierta|terreno)|ancho\s+del\s+terreno|largo\s+del\s+terreno|medidas?\s+de(?:l)?\s+terreno|identificador|rentas\s+municipales|impuestos\s+municipales|tasa\s+municipal|impuestos|tgi|api|servicios\s+del\s+edificio|caracter[ií]sticas\s+del\s+edificio|caracter[ií]sticas\s+de\s+la\s+propiedad|caracter[ií]sticas\s+generales|datos\s+del\s+edificio|informaci[oó]n\s+del\s+edificio|datos\s+b[aá]sicos|instalaciones|servicios|amenities|comodidades|adicionales|otros\s+datos|generales)\s*:?$/i.test(low)) {
         return;
       }
 
@@ -1131,10 +1183,23 @@ mod desktop_impl {
       if (/^(?:apto\s+(?:para\s+)?)?cr[eé]dito(?:\s+hipotecario)?\s*[:\-]\s*(s[ií]|no)\b/i.test(low)) {
         aptCredit = /[:\-]\s*s[ií]\b/i.test(low);
       }
+      const condM = txt.match(/^estado(?:\s+de\s+la\s+propiedad|\s+del\s+inmueble|\s+general)?\s*[:\-]\s*(.+)$/i);
+      if (condM && !condition) condition = condM[1].trim();
+      const antM = txt.match(/^antig[uü]edad\s*[:\-]\s*(.+)$/i);
+      if (antM && !antiquity) antiquity = antM[1].trim();
+      const dispM = txt.match(/^disposici[oó]n\s*[:\-]\s*(.+)$/i);
+      if (dispM && !disposition) disposition = dispM[1].trim();
+      const oriM = txt.match(/^orientaci[oó]n\s*[:\-]\s*(.+)$/i);
+      if (oriM && !orientation) orientation = oriM[1].trim();
 
-      if (seen.has(low)) return;
-      seen.add(low);
       const kind = classifySpecLine(txt);
+      if (kind === 'service') {
+        txt = txt.replace(/^(?:instalaciones|servicios(?:\s+del\s+edificio)?|amenities|comodidades|adicionales)\s*[:\-]\s*/i, '').trim();
+        if (!txt || isJunkSpecText(txt)) return;
+      }
+      const dedupeKey = txt.toLowerCase();
+      if (seen.has(dedupeKey)) return;
+      seen.add(dedupeKey);
       if (kind === 'surface') surfaces.push(txt);
       else if (kind === 'service') services.push(txt);
       else features.push(txt);
@@ -1144,10 +1209,10 @@ mod desktop_impl {
       if (!box || isInsideChromeOrRecommended(box)) return;
       box.querySelectorAll('li, [class*="item"], [class*="row"], [class*="col"], [class*="spec"], [class*="attr"], [class*="chip"], p').forEach((item) => {
         if (isInsideChromeOrRecommended(item)) return;
-        const directChildren = Array.from(item.children).filter((ch) => cleanText(ch.textContent));
-        if (directChildren.length === 2) {
-          const k = cleanText(directChildren[0].textContent).replace(/:$/, '');
-          const v = cleanText(directChildren[1].textContent);
+        const textChildren = Array.from(item.children).filter((ch) => !/^(?:svg|i|img)$/i.test(ch.tagName) && cleanText(ch.textContent));
+        if (textChildren.length === 2) {
+          const k = cleanText(textChildren[0].textContent).replace(/:$/, '');
+          const v = cleanText(textChildren[1].textContent);
           if (k && v && k.length <= 42 && v.length <= 55 && k.toLowerCase() !== v.toLowerCase() && !k.includes(':') && !v.includes(':')) {
             if (/^identificador$/i.test(k)) return;
             addItem(k + ': ' + v);
@@ -1201,7 +1266,7 @@ mod desktop_impl {
     );
     specContainers.forEach(extractFromContainer);
 
-    return { surfaces, features, services, neighborhood, acceptsSwap, aptCredit };
+    return { surfaces, features, services, neighborhood, acceptsSwap, aptCredit, condition, antiquity, disposition, orientation };
   }
 
   function extractNeighborhoodFromAddressParts(addrRaw, crumbs) {
@@ -1271,10 +1336,18 @@ mod desktop_impl {
       }
     } catch (_) {}
 
+    const oriAbbrMap = { N: 'Norte', S: 'Sur', E: 'Este', O: 'Oeste', W: 'Oeste', NE: 'Noreste', NO: 'Noroeste', NW: 'Noroeste', SE: 'Sureste', SO: 'Suroeste', SW: 'Suroeste' };
     const featNodes = Array.from(document.querySelectorAll(
       '.section-icon-features li, .icon-feature, [data-qa="MAIN_FEATURES"] li, #react-general-features li, [data-qa="GENERAL_FEATURES"] li, [class*="generalFeatures"] li, [class*="section-features"] li'
     )).filter((el) => !isInsideChromeOrRecommended(el));
-    const feats = featNodes.map((el) => cleanText(el.textContent)).filter((t) => !isJunkSpecText(t));
+    const feats = featNodes.map((el) => {
+      const rawT = cleanText(el.textContent);
+      const up = rawT.toUpperCase();
+      if (oriAbbrMap[up] && (rawT === up || /orient|compass|brujula/i.test(el.innerHTML || ''))) {
+        return 'Orientación: ' + oriAbbrMap[up];
+      }
+      return rawT;
+    }).filter((t) => !isJunkSpecText(t));
     const surfaces = feats.filter((f) => classifySpecLine(f) === 'surface').join('\n');
     const features = feats.filter((f) => classifySpecLine(f) === 'feature').join(' | ');
     const services = feats.filter((f) => classifySpecLine(f) === 'service' && f.length <= 42).join(' · ');
@@ -1308,7 +1381,11 @@ mod desktop_impl {
     const desc = cleanMultilineText((document.querySelector('.section-description--content, #section-description') || {}).innerText);
     const feats = Array.from(document.querySelectorAll('.property-main-features li, .property-features li, .property-description-features li'))
       .filter((el) => !isInsideChromeOrRecommended(el))
-      .map((el) => cleanText(el.textContent))
+      .map((el) => {
+        const rawT = cleanText(el.textContent);
+        const map = { N: 'Norte', S: 'Sur', E: 'Este', O: 'Oeste', NE: 'Noreste', NO: 'Noroeste', SE: 'Sureste', SO: 'Suroeste' };
+        return map[rawT] ? ('Orientación: ' + map[rawT]) : rawT;
+      })
       .filter((t) => !isJunkSpecText(t));
     const surfaces = feats.filter((f) => classifySpecLine(f) === 'surface').join('\n');
     const features = feats.filter((f) => classifySpecLine(f) === 'feature').join(' | ');
@@ -1540,6 +1617,10 @@ mod desktop_impl {
     if (!res.neighborhood && uni.neighborhood) res.neighborhood = uni.neighborhood;
     let acceptsSwap = uni.acceptsSwap;
     let aptCredit = uni.aptCredit;
+    const scrapedCondition = uni.condition || '';
+    const scrapedAntiquity = uni.antiquity || '';
+    const scrapedDisposition = uni.disposition || '';
+    const scrapedOrientation = uni.orientation || '';
 
     // Enriquecimiento universal desde __NEXT_DATA__ (Adinco público y portales Next.js) — FUSIONANDO sin descartar
     if (nextProp) {
@@ -1775,11 +1856,31 @@ mod desktop_impl {
       }
     }
 
-    // Rescate universal de Entre calles
+    // Rescate universal de Entre calles (sin cruzar punto, coma, salto de línea ni arrastrar Barrio/Localidad)
     let betweenStreets = '';
     const bwSrc = [res.address, res.features, res.description, bodyText.slice(0, 3000)].join('\n');
-    const bwm = bwSrc.match(/(?:entre\s+calles\s*[:\-]?\s*|\bentre\s+)([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ0-9.\s]{2,28}\s+y\s+[A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ0-9.\s]{2,28})/);
-    if (bwm) betweenStreets = cleanText(bwm[1]).replace(/[.,;]+$/, '');
+    const stTok = '(?:(?:Av|Bv|Dr|Gral|Pte|Ing|Prof|Cnel|Pres|Sta|Sto)\\.\\s*)?[A-ZÁÉÍÓÚÑ0-9][A-Za-zÁÉÍÓÚÑáéíóúñ0-9 ]{1,24}';
+    const bwRe = new RegExp('(?:entre\\s+calles\\s*[:\\-]?\\s*|\\bentre\\s+)(' + stTok + '\\s+y\\s+' + stTok + ')');
+    const bwm = bwSrc.match(bwRe);
+    if (bwm) {
+      betweenStreets = cleanText(bwm[1])
+        .replace(/\s+(?:barrio|zona|rosario|santa\s+fe|funes|rold[aá]n|p[eé]rez|a\s+metros|a\s+cuadras|en\s+el|en\s+la|ubicad|cerca).*$/i, '')
+        .replace(/[.,;:\-\(]+$/, '')
+        .trim();
+    }
+    // Rescate universal de orientación abreviada (O, E, N, S, NE, NO, SE, SO) cuando aparece en íconos de ficha
+    let finalScrapedOrientation = scrapedOrientation;
+    if (!finalScrapedOrientation) {
+      const abbrMap = { N: 'Norte', S: 'Sur', E: 'Este', O: 'Oeste', W: 'Oeste', NE: 'Noreste', NO: 'Noroeste', SE: 'Sureste', SO: 'Suroeste' };
+      const oriNodes = document.querySelectorAll('.icon-feature, .section-icon-features li, [data-qa="MAIN_FEATURES"] li, [class*="orient"]');
+      for (const el of oriNodes) {
+        if (isInsideChromeOrRecommended(el)) continue;
+        const t = cleanText(el.textContent);
+        if (abbrMap[t]) { finalScrapedOrientation = abbrMap[t]; break; }
+        const mOri = t.match(/^orientaci[oó]n\s*[:\-]?\s*(NE|NO|SE|SO|[NSEOW])$/i);
+        if (mOri && abbrMap[mOri[1].toUpperCase()]) { finalScrapedOrientation = abbrMap[mOri[1].toUpperCase()]; break; }
+      }
+    }
 
     if (!res.location && /rosario/i.test(res.description || location.pathname)) {
       res.location = 'Rosario, Santa Fe';
@@ -1810,6 +1911,10 @@ mod desktop_impl {
     };
     if (typeof acceptsSwap === 'boolean') out.accepts_swap = acceptsSwap;
     if (typeof aptCredit === 'boolean') out.apt_credit = aptCredit;
+    if (scrapedCondition) out.condition = scrapedCondition;
+    if (scrapedAntiquity) out.antiquity = scrapedAntiquity;
+    if (scrapedDisposition) out.disposition = scrapedDisposition;
+    if (finalScrapedOrientation) out.orientation = finalScrapedOrientation;
     return out;
   }
 
@@ -2014,8 +2119,19 @@ mod desktop_impl {
         host.style.pointerEvents = 'auto';
       } catch (_) {}
     }
+    let galleryRescanTimer = null;
+    let lastModalImgCount = 0;
+    function onDomMutation() {
+      keepHostOnTop();
+      const modalCount = document.querySelectorAll('dialog[open] img, [role="dialog"] img, [class*="gallery-modal"] img, [class*="GalleryModal"] img, [class*="MultimediaModal"] img').length;
+      if (modalCount !== lastModalImgCount) {
+        lastModalImgCount = modalCount;
+        clearTimeout(galleryRescanTimer);
+        galleryRescanTimer = setTimeout(() => { try { refreshScan(); } catch (_) {} }, 450);
+      }
+    }
     try {
-      const mo = new MutationObserver(keepHostOnTop);
+      const mo = new MutationObserver(onDomMutation);
       mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'class', 'style'] });
     } catch (_) {}
     window.addEventListener('keydown', (e) => {

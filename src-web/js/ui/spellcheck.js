@@ -304,6 +304,54 @@
     expansion emplaza emplazado emplazamiento consolidada consolidado proyeccion urbanistica urbanistico entorno
     catastral catastro mensura subdivision loteo parcelario escrituracion fideicomiso medianera contrafrente
     cloacal pavimentado vereda consorcio copropiedad honorarios matricula locacion garante preventa
+
+    amenities amenity mail mails email emails zonaprop argenprop adinco mercadolibre meli propia tokko xintel properati remax mapaprop
+    facebook marketplace instagram linkedin youtube google maps drive gmail outlook zoom meet telegram hadron gemini
+    android ios macos linux excel word pdf pdfs csv zip json html url urls link links site app apps crm crms sig gps lan
+    backup backups cloud offline online sync hash token login logout perfil perfiles chat chats inbox spam tag tags hashtag hashtags
+    post posts feed reel reels story stories banner flyer brochure render renders tour drone dron thumbnail preview scroll pin pins
+    clip clips toast modal card cards badge dashboard widget widgets popup tooltip sidebar header footer dropdown checkbox slider carousel lightbox
+    template templates prompt prompts script scripts log logs debug cache cookie cookies proxy server localhost wifi bluetooth usb pendrive ssd ram cpu
+    jpg jpeg png webp heic svg mp4 docx xlsx pptx
+
+    parrillas fogon fogones pileta piletas piscina piscinas climatizada climatizado jacuzzi hidromasaje hidromasajes sauna spa gimnasio laundry
+    tender coworking bicicletero bicicleteros garaje garajes estacionamiento decks pergolas galerias aterrazado aterrazada
+    luminosidad orientacion disposicion calefon termotanque caldera radiador radiadores estufa estufas balanceado split splits multisplit inverter
+    preinstalacion calefaccion refrigeracion losa radiante hogar salamandra extractor purificador anafe horno empotrable empotrado mesada
+    alacena alacenas bacha griferia monocomando vanitory mampara banera ducha bidet toilettes suite placards ropero comodin escritorio playroom
+    palier recepcion estar desayunador isla despensa bodega dependencia altillo entrepiso subsuelo mansarda lofts duplex triplex
+    monoambiente monoambientes plantas pasillo quintas chalets cabanas campos fraccion galpon galpones depositos nave industrial
+    locales oficinas consultorios emprendimiento emprendimientos desarrollo desarrollos pozo fideicomisos inmediata posesion estrenar
+    refaccionado refaccionada refaccionar demoler oportunidad inversion renta alquilado alquilada ocupado ocupada desocupado desocupada
+    amueblado amueblada mascotas petfriendly profesional comercial residencial multifamiliar unifamiliar
+
+    porcelanatos ceramicos ceramica silestone cuarzo microcemento alisado entablonado pinotea vinilico anodizado modena hermetico blindex templado
+    mosquitero mosquiteros persiana persianas blackout screen roller cortina cortinas reja rejas porton automatizado automatica automatico
+    ascensor ascensores montacargas rampa accesibilidad electrogeno fotovoltaico domotica cerradura electronica biometrica portero visor videoportero
+    camaras monitoreo alarma cerco garita vigilancia encargado porteria totem cisterna bomba presurizadora tanque perforacion biodigestor
+    desague desagues pluvial adoquinado cordon cuneta luminaria luminarias dicroicas cielorraso durlock yeso revoque ladrillo hormigon armado
+    chapa teja tejas membrana impermeabilizado medianeras contrapiso carpeta ochava retiro edificabilidad fot fos
+
+    corredor corredora corretaje inmobiliario inmobiliaria inmobiliarias matriculado matriculada tasaciones tasador valuacion relevamiento relevar
+    captacion captar cartera exposicion comercializacion publicacion publicaciones aviso avisos fichas dossier informes visitas recorrido guardia
+    lead leads prospecto prospectos compradora vendedora propietaria locador locadora locatario locataria inquilino inquilina garantes garantias
+    fiador caucion escriturado escriturada boleto compraventa sena contraoferta aceptacion rescision prorroga renovacion cesion permutas
+    financiacion financiado financiada hipotecario hipoteca creditos procrear bancario escriturable planos reglamento expensas ordinarias extraordinarias
+    arba rentas municipales provinciales litoral aguas santafesinas partida dominio inhibicion gravamen embargo usufructo sucesion declaratoria
+    herederos tracto abreviado escribano escribana escribania comisiones sellado sellados impuestos alias transferencia billete dolar dolares pesos
+    icl ipc ajuste trimestral cuatrimestral semestral comodato autorizacion exclusividad exclusiva compartida colega colegas
+
+    macrocentro microcentro refineria azcuenaga remedios escalada luduena matheu cura alem lisandro torre florida hostal aldeas fighiera
+    bermudez beltran lagos galvez canada gomez reconquista esperanza santo tome sauce viejo rincon coronda sunchales avellaneda firmat rufino
+    constitucion zavalla pujato acebal alvarez pinero sanford armstrong tortugas totoras serodino andino oliveros maciel monje pergamino caba gba
+    circunvalacion rondeau francia paraguay roca alvarado callao riccheri suipacha mujica cafferata castellanos maipu laprida ayacucho necochea
+    chacabuco colon pasco cochabamba montevideo zeballos segui uriburu batlle ordonez ayolas amenabar rueda virasoro wheelwright illia brown
+
+    elegi buscas queres tenes podes haces venis decis sabes tomas subis bajas abris cerras guardas editas borras copias pegas exportas importas
+    compartis envias agendas revisas probas tocas fijate chequear chequea chequeo loguear loguearse logueado logueada escaneado escaneada
+    escanear reescanear geocodificar georreferenciar georreferenciacion sincronizar sincronizacion desinstalar desinstalador reinstalar
+    actualizador respaldar restaurar cifrar cifrado descifrar desbloquear bloquear filtrar ordenar etiquetar etiquetado archivar desarchivar
+    duplicar vincular desvincular adjuntar previsualizar
   `;
 
   // Tabla de correcciones frecuentes (solo errores reales de tipeo en ES/EN)

@@ -702,7 +702,7 @@
                     <span>🔄 Acepta Permuta</span>
                   </label>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-white/5">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-white/5">
                   <div>
                     <label for="fCondition" class="block text-[11px] text-[#98989d] mb-1">Estado / Conservación</label>
                     <select id="fCondition" class="cu-input w-full px-2.5 py-1.5 text-xs">
@@ -721,6 +721,16 @@
                     <input id="fAntiquity" type="text" placeholder="Ej. 10 años, A estrenar" class="cu-input w-full px-2.5 py-1.5 text-xs" />
                   </div>
                   <div>
+                    <label for="fDisposition" class="block text-[11px] text-[#98989d] mb-1">Disposición</label>
+                    <select id="fDisposition" class="cu-input w-full px-2.5 py-1.5 text-xs">
+                      <option value="">Sin especificar</option>
+                      <option value="Al frente">Al frente</option>
+                      <option value="Contrafrente">Contrafrente</option>
+                      <option value="Interno">Interno</option>
+                      <option value="Lateral">Lateral</option>
+                    </select>
+                  </div>
+                  <div>
                     <label for="fOrientation" class="block text-[11px] text-[#98989d] mb-1">Orientación</label>
                     <select id="fOrientation" class="cu-input w-full px-2.5 py-1.5 text-xs">
                       <option value="">Sin especificar</option>
@@ -732,8 +742,6 @@
                       <option value="Noroeste">Noroeste</option>
                       <option value="Sureste">Sureste</option>
                       <option value="Suroeste">Suroeste</option>
-                      <option value="Frente">Frente</option>
-                      <option value="Contrafrente">Contrafrente</option>
                     </select>
                   </div>
                 </div>
@@ -2521,7 +2529,7 @@
   <script src="./js/features/notes/notes_md.js"></script>
     <!-- HUD FLOTANTE INFERIOR IZQUIERDO: VERSIÓN + GUARDADO (AUTO-FADE) -->
   <div id="hadronStatusHud" class="fixed bottom-0 left-0 z-40 px-2.5 py-1 rounded-tr-xl bg-[#1c1c1e]/90 backdrop-blur-md border-t border-r border-white/10 shadow-lg flex items-center gap-2 text-[10.5px] select-none">
-    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.2-nightly.11</span>
+    <span id="appVersionBadge" class="font-mono-code text-[#98989d]">v1.6.2-nightly.12</span>
     <span class="w-px h-3 bg-white/15"></span>
     <span id="saveDot" class="w-1.5 h-1.5 rounded-full bg-[#30d158]" title="Todo guardado"></span>
     <span id="saveText" class="text-[#aeaeb2] font-mono-code">Guardado</span>

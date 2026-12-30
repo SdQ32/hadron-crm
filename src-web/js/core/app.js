@@ -73,13 +73,29 @@
       }
       window.HadronSetLoading = setLoading;
 
-      function toast(msg, type = 'info') {
+      function toast(msg, type = 'info', opts = null) {
         const colors = { info: 'bg-[#2c2c2e] border-white/15 text-white', success: 'bg-[#1c3323] border-[#30d158]/40 text-[#30d158]', warn: 'bg-[#332914] border-[#ff9f0a]/40 text-[#ff9f0a]', error: 'bg-[#3a1917] border-[#ff453a]/40 text-[#ff6961]' };
         const el = document.createElement('div');
-        el.className = `${colors[type] || colors.info} border px-4 py-2.5 rounded-xl shadow-2xl text-xs font-medium backdrop-blur-md`;
-        el.textContent = msg;
+        el.className = `${colors[type] || colors.info} pointer-events-auto border px-4 py-2.5 rounded-xl shadow-2xl text-xs font-medium backdrop-blur-md flex items-center gap-3`;
+        const txt = document.createElement('span');
+        txt.textContent = msg;
+        el.appendChild(txt);
+        const hasAction = opts && opts.actionLabel && typeof opts.onAction === 'function';
+        if (hasAction) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'shrink-0 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold transition cursor-pointer';
+          btn.textContent = opts.actionLabel;
+          btn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            try { opts.onAction(); } catch (_) {}
+            el.remove();
+          });
+          el.appendChild(btn);
+        }
         document.getElementById('toastBox').appendChild(el);
-        setTimeout(() => el.remove(), 4200);
+        const duration = (opts && Number(opts.durationMs)) || (hasAction ? 9000 : 4200);
+        setTimeout(() => el.remove(), duration);
       }
 
       function daysBetween(d1, d2) {
@@ -2558,7 +2574,19 @@
                   });
                 } catch (_) {}
               }
-              toast(`PDF Exposición guardado en exportaciones (${data.filename || 'Exposicion.pdf'}).`, 'success');
+              const pdfPath = data.path || '';
+              toast(
+                `PDF Exposición guardado (${data.filename || 'Exposicion.pdf'}).`,
+                'success',
+                pdfPath ? {
+                  actionLabel: '📂 Abrir carpeta',
+                  onAction: () => fetch('/api/open-path', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: pdfPath, reveal: true })
+                  }).catch(() => {})
+                } : null
+              );
             }
             return;
           } catch (err) {
